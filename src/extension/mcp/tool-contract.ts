@@ -15,42 +15,34 @@ function formatBackendItem(entry: ReturnType<typeof inspectAcpBackends>[number],
   return tags.length ? `${entry.backend}（${tags.join("，")}）` : entry.backend;
 }
 
-function summarizeBackends(commands: AcpCommands = {}, defaultBackend?: string) {
-  const entries = inspectAcpBackends(commands);
-  const available = entries.filter(item => item.available);
-  const unavailable = entries.filter(item => !item.available);
-  const availableText = available.map(item => formatBackendItem(item, defaultBackend)).join("、");
-  const unavailableText = unavailable.map(item => formatBackendItem(item, defaultBackend)).join("、");
-  const overview = available.length
-    ? unavailable.length
-      ? `当前可用助手：${availableText}；暂不可用：${unavailableText}。`
-      : `当前可用助手：${availableText}。`
-    : `当前无可用外部助手（暂不可用：${unavailableText}）。`;
-  const availableIds = available.map(item => item.backend).join("、");
-  return { overview, availableIds };
-}
-
 function workspaceProperty(workspaceBound: boolean) {
   return {
     type: "string",
     description: workspaceBound
-      ? "工作区根目录绝对路径；默认当前工作区，通常省略。"
-      : "目标工作区根目录绝对路径；请传入环境中的 workspaceRoot。",
+      ? "工作区根目录的绝对路径，默认当前绑定的工作区。"
+      : "传目标工作区的绝对路径（workspaceRoot）。省略时使用服务的当前目录。",
   };
 }
 
 export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?: string, workspaceBound = false) {
-  const { overview, availableIds } = summarizeBackends(commands, defaultBackend);
-  const modelsBackendHint = defaultBackend
-    ? `省略时默认查 ${defaultBackend}`
-    : "必填";
+  const available = inspectAcpBackends(commands).filter(item => item.available);
+  const overview = available.length
+    ? "可用助手：" + available.map(item => formatBackendItem(item, defaultBackend)).join("、") + "。"
+    : "当前没有可用助手。用 worker_discover 的 backends 查看接入状态。";
   const workspace = workspaceProperty(workspaceBound);
+  const workerId = { type: "string", description: "助手会话 ID。" };
+  const waitMs = {
+    type: "integer",
+    minimum: 0,
+    maximum: maxWaitMs,
+    description: `等待本轮结果的毫秒数，默认 ${defaultWaitMs}。0 表示不等待结果。`,
+  };
 
   return [
     {
       name: "worker_create" as const,
       description:
-        "启动独立的外部助手会话并返回 workerId（不发送任务，随后用 worker_request 派发）。未指定其他助手或特定模型时，优先自行完成或使用当前内置子代理。\n" +
+        "新建独立助手会话，返回 workerId。用 worker_request 发送首个任务。\n" +
         overview,
       annotations: {
         title: "Create Worker",
@@ -66,15 +58,15 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
         properties: {
           backend: {
             type: "string",
-            description: "目标外部助手标识（不区分大小写，支持常见别名如 claude-code、agy）。",
+            description: "助手标识或别名，如 claude-code、agy。",
           },
           model: {
             type: "string",
-            description: "目标模型（模型 ID、显示名或 provider/model，不区分大小写）；未明确指定时省略以用默认模型，不确定可选值时先查 worker_discover(target=\"models\")。",
+            description: "模型 ID、显示名或 provider/model。未指定模型时省略，使用助手默认模型。",
           },
           thinking: {
             type: "string",
-            description: "思考深度（如 low / medium / high / xhigh / max，不区分大小写）；未明确指定时省略以用默认设置。",
+            description: "思考深度，如 high。未指定时省略，使用助手默认设置。",
           },
           workspace,
         },
@@ -83,7 +75,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     {
       name: "worker_close" as const,
       description:
-        "结束外部助手会话并释放进程。若该会话支持恢复（capabilities.resume），后续仍可直接用 worker_request 续接。",
+        "任务结束后关闭助手。提前关闭会中断执行。创建结果中 resume 为 true 时，可用原 workerId 续接。",
       annotations: {
         title: "Close Worker",
         readOnlyHint: false,
@@ -96,18 +88,14 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
         additionalProperties: false,
         required: ["workerId"],
         properties: {
-          workerId: {
-            type: "string",
-            description: "助手会话 ID（来自 worker_create 或 worker_discover）。",
-          },
+          workerId,
         },
       },
     },
     {
       name: "worker_request" as const,
       description:
-        "向外部助手派发任务或在同一上下文中追问（已关闭且支持恢复的会话会自动续接）。" +
-        `默认最多等待 ${defaultWaitMs / 1000} 秒（waitMs 设为 0 可立即转后台并行）；返回 timedOut 或 nextOffset 用 worker_output，返回 needsResponse 先向用户确认再用 worker_response。`,
+        "向助手派发任务或在同一会话追问。后台结果用 worker_output 收取。",
       annotations: {
         title: "Send Request to Worker",
         readOnlyHint: false,
@@ -120,28 +108,19 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
         additionalProperties: false,
         required: ["workerId", "message"],
         properties: {
-          workerId: {
-            type: "string",
-            description: "助手会话 ID（来自 worker_create 或 worker_discover）。",
-          },
+          workerId,
           message: {
             type: "string",
-            description: "任务说明或追问内容。外部助手看不到当前会话历史，首次派发需写清背景、目标、相关文件路径、约束和期望产出。",
+            description: "任务或追问。助手看不到主会话历史，首次派发时写明背景、目标、文件路径、约束和交付要求。",
           },
-          waitMs: {
-            type: "integer",
-            minimum: 0,
-            maximum: maxWaitMs,
-            description: `最多等待毫秒数（默认 ${defaultWaitMs}）；0 表示立即返回转后台执行。`,
-          },
+          waitMs,
         },
       },
     },
     {
       name: "worker_response" as const,
       description:
-        "回复外部助手暂停时发出的待处理请求（needsResponse: true），支持操作授权、表单问答与链接确认。" +
-        `提交前先向用户确认；提交后默认等待最多 ${defaultWaitMs / 1000} 秒返回后续结果。`,
+        "收到 needsResponse 时，将权限选项、表单问题或链接交给用户确认，再提交用户的决定。",
       annotations: {
         title: "Respond to Worker Request",
         readOnlyHint: false,
@@ -154,41 +133,33 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
         additionalProperties: false,
         required: ["workerId", "action"],
         properties: {
-          workerId: {
-            type: "string",
-            description: "等待回复的助手会话 ID。",
-          },
+          workerId,
           action: {
             type: "string",
             enum: [...acpElicitationActions],
-            description: "accept 同意/提交表单/确认链接；decline 拒绝；cancel 取消请求。",
+            description: "accept 同意或提交答案，decline 拒绝，cancel 取消请求。",
           },
           requestId: {
             type: "string",
-            description: "请求 ID（pendingRequests[].requestId）；仅一条待处理请求时可省略，多条时必填。",
+            description: "待回复的请求 ID。仅有一条待处理请求时可省略。",
           },
           optionId: {
             type: "string",
-            description: "仅 permission 请求且 action≠cancel 时可用：指定 pendingRequests[].options[].optionId，省略则按 action 单次允许或拒绝。",
+            description: "允许或拒绝操作时填用户所选权限的 ID。省略时优先单次，缺少单次选项时可能采用长期选项。",
           },
           content: {
             type: "object",
             additionalProperties: true,
-            description: "仅 form 请求且 action=\"accept\" 时可用：按 pendingRequests[].schema.properties 填写回答对象（值为字符串、数字、布尔值或字符串数组）。",
+            description: "接受表单时，按表单字段填写答案。值可为字符串、数字、布尔值或字符串数组。",
           },
-          waitMs: {
-            type: "integer",
-            minimum: 0,
-            maximum: maxWaitMs,
-            description: `提交后最多等待毫秒数（默认 ${defaultWaitMs}）；0 表示立即返回。`,
-          },
+          waitMs,
         },
       },
     },
     {
       name: "worker_output" as const,
       description:
-        "获取或等待外部助手的最新结果，用于收取后台产出、timedOut 后继续等待，或按 nextOffset 分页续读。任务已结束时立即返回，运行中最多等待 waitMs。",
+        "读取助手最近一轮的结果。后台执行或返回 timedOut 时，用原 workerId 继续等待。",
       annotations: {
         title: "Get Worker Output",
         readOnlyHint: true,
@@ -201,28 +172,20 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
         additionalProperties: false,
         required: ["workerId"],
         properties: {
-          workerId: {
-            type: "string",
-            description: "助手会话 ID。",
-          },
+          workerId,
           offset: {
             type: "integer",
             minimum: 0,
-            description: "读取起始位置（默认 0）；翻页续读时传上次返回的 nextOffset。",
+            description: "续读传上页的 nextOffset，默认从 0 开始。",
           },
-          waitMs: {
-            type: "integer",
-            minimum: 0,
-            maximum: maxWaitMs,
-            description: `运行中最多等待毫秒数（默认 ${defaultWaitMs}）；已结束或翻页时立即返回。`,
-          },
+          waitMs,
         },
       },
     },
     {
       name: "worker_discover" as const,
       description:
-        "查询可用外部助手、已有会话状态，或某个助手支持的模型与思考深度。默认（overview）返回可用助手与已有会话；仅需核对模型或思考深度可选值时再查 models（需启动探测，耗时较长）。",
+        "查找可复用的会话、查看助手状态或核对模型选项。查询模型会临时启动目标助手。",
       annotations: {
         title: "Discover Workers, Backends & Models",
         readOnlyHint: true,
@@ -238,21 +201,19 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
           target: {
             type: "string",
             enum: [...discoverTargets],
-            description: "overview（默认，可用助手与已有会话）、workers（全部或单个会话状态）、backends（可用助手）、models（指定助手的模型与思考深度）。",
+            description: "overview（默认）列助手及当前会话拥有的 worker，workers 只查会话，backends 只查助手可用情况，models 查模型与思考深度。",
           },
           workerId: {
             type: "string",
-            description: "仅 target=\"workers\" 可用：指定单个会话 ID，省略列全部。",
+            description: "查 workers 时可指定单个会话，省略列出全部所属会话。",
           },
           backend: {
             type: "string",
-            description: availableIds
-              ? `仅 target="models" 可用（${modelsBackendHint}）：目标助手标识，支持别名；当前可用：${availableIds}。`
-              : `仅 target="models" 可用（${modelsBackendHint}）：目标助手标识，支持别名。`,
+            description: defaultBackend ? `查 models 时选择助手，默认 ${defaultBackend}。` : "查 models 时必填助手标识。",
           },
           model: {
             type: "string",
-            description: "仅 target=\"models\" 可用：指定模型以查看其支持的思考深度选项。",
+            description: "查 models 时可指定模型以查看它支持的思考深度。",
           },
           workspace,
         },
@@ -267,7 +228,7 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
     {
       name: "workspace_mcp_discover" as const,
       description:
-        "查询当前工作区共享 MCP 服务（.pbot/mcp.json）。省略 server 列出服务；传入 server 返回其工具列表与参数说明。",
+        "查找工作区共享的 MCP 服务，以及服务提供的工具和参数。",
       annotations: {
         title: "Discover Workspace MCP Servers & Tools",
         readOnlyHint: true,
@@ -282,7 +243,7 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
         properties: {
           server: {
             type: "string",
-            description: "服务名称；省略列出工作区全部已配置服务。",
+            description: "填服务名列出其工具，省略则列出已配置的服务。",
           },
           workspace,
         },
@@ -291,11 +252,11 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
     {
       name: "workspace_mcp_call" as const,
       description:
-        "调用工作区共享 MCP 服务中的指定工具。不确定工具名或参数时先用 workspace_mcp_discover(server) 查询。",
+        "执行工作区共享 MCP 服务的工具，读写效果取决于所选工具。工具名和参数可用 workspace_mcp_discover 查询。",
       annotations: {
         title: "Call Workspace MCP Tool",
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: true,
       },
@@ -306,16 +267,16 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
         properties: {
           server: {
             type: "string",
-            description: "服务名称（来自 workspace_mcp_discover）。",
+            description: "工作区中登记的服务名。",
           },
           tool: {
             type: "string",
-            description: "工具名称。",
+            description: "该服务提供的工具名。",
           },
           arguments: {
             type: "object",
             additionalProperties: true,
-            description: "传给目标工具的参数对象，默认空对象。",
+            description: "按所选工具的参数定义填写，默认 {}。",
           },
           workspace,
         },
@@ -330,7 +291,7 @@ export function buildHistoryMcpTools(workspaceBound = false) {
     {
       name: "history_search" as const,
       description:
-        "搜索当前工作区跨宿主历史问答与摘要归档（不含工具调用日志）。省略 query 列出各会话或指定维度摘要；传入 query 按不区分大小写的连续关键词匹配。",
+        "查找工作区各宿主归档的问答或摘要。用命中项的 id 调用 history_read 可读全文。",
       annotations: {
         title: "Search Workspace History",
         readOnlyHint: true,
@@ -345,38 +306,38 @@ export function buildHistoryMcpTools(workspaceBound = false) {
         properties: {
           host: {
             type: "string",
-            description: "来源宿主筛选（如 pi、dsh、claude、antigravity、codex、qoder）；省略查全部。",
+            description: "按来源宿主筛选，如 pi 或 claude。默认查全部来源。",
           },
           dimension: {
             type: "string",
-            description: "范围筛选：raw 仅原文，或指定摘要维度（如 monthly、session）；省略查全部。",
+            description: "raw 为原始问答，session、monthly 等为摘要维度。关键词搜索默认查全部。",
           },
           query: {
             type: "string",
-            description: "连续关键词（不区分大小写）；省略列会话或指定维度摘要。",
+            description: "匹配连续文本，忽略大小写。省略时列会话，指定摘要维度则列该维度的摘要。",
           },
           sessionId: {
             type: "string",
-            description: "限定在指定原始会话 ID 内搜索。",
+            description: "按原始会话 ID 筛选。",
           },
           from: {
             type: "string",
-            description: "ISO 日期或时间下界。",
+            description: "时间区间起点（含），用 ISO 日期或时间。",
           },
           to: {
             type: "string",
-            description: "ISO 日期或时间上界。",
+            description: "时间区间终点（含），仅填 ISO 日期表示该日 UTC 零点。",
           },
           offset: {
             type: "integer",
             minimum: 0,
-            description: "结果偏移，默认 0。",
+            description: "结果起点，默认 0。翻页传上页的 nextOffset。",
           },
           limit: {
             type: "integer",
             minimum: 1,
             maximum: historyPageLimits.search.max,
-            description: `返回条数（1–${historyPageLimits.search.max}），默认 ${historyPageLimits.search.default}。`,
+            description: `每页条数，默认 ${historyPageLimits.search.default}。`,
           },
           workspace,
         },
@@ -385,7 +346,7 @@ export function buildHistoryMcpTools(workspaceBound = false) {
     {
       name: "history_read" as const,
       description:
-        "按节点 id 读取历史正文与上下级（可从 monthly 汇总下钻至 session 摘要和 exchange 原文）。正文分页传 nextOffset，子节点分页传 nextChildrenOffset。",
+        "读取历史节点的正文和上下级。沿子节点可从月度汇总找到会话摘要和原始问答。",
       annotations: {
         title: "Read Workspace History Node",
         readOnlyHint: true,
@@ -400,27 +361,27 @@ export function buildHistoryMcpTools(workspaceBound = false) {
         properties: {
           id: {
             type: "string",
-            description: "节点 id（来自 history_search 或上下级）。",
+            description: "搜索结果、父节点或子节点的 id。",
           },
           host: {
             type: "string",
-            description: "跨宿主 id 冲突时指定来源宿主。",
+            description: "节点 id 重名时填来源宿主。",
           },
           offset: {
             type: "integer",
             minimum: 0,
-            description: "正文字符偏移，默认 0；续读传上次 nextOffset。",
+            description: "正文字符偏移，默认 0。续读传上页的 nextOffset。",
           },
           limit: {
             type: "integer",
             minimum: 1,
             maximum: historyPageLimits.read.max,
-            description: `正文字符数（1–${historyPageLimits.read.max}），默认 ${historyPageLimits.read.default}。`,
+            description: `每页正文字符数，默认 ${historyPageLimits.read.default}。`,
           },
           childrenOffset: {
             type: "integer",
             minimum: 0,
-            description: "子节点偏移，默认 0；续读传上次 nextChildrenOffset。",
+            description: "子节点起点，默认 0。翻页传上页的 nextChildrenOffset。",
           },
           workspace,
         },

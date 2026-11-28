@@ -305,8 +305,9 @@ export class HistoryFiles {
       summaryCount,
       total,
       message:
-        `检测到 ${total} 个未迁移的平铺历史文件（raw ${rawCount}，summaries ${summaryCount}）；当前为年月目录布局（history.layout: monthly），未迁移文件不会被读取。` +
-        `请在终端运行 pbot history migrate 整理到 YYYY/MM/ 目录（Pi/dsh 可用 /pbot history migrate），或在 .pbot/config.json 中设置 "history": { "layout": "flat" } 切回平铺布局。`,
+        `当前按年月读取历史，平铺目录中的 ${rawCount} 份原文和 ${summaryCount} 份摘要尚未纳入检索。` +
+        "可在工作区根目录用 pbot history migrate --dry-run 预览，用 pbot history migrate 执行（Pi、dsh 可用 /pbot history migrate）。" +
+        '要继续使用平铺目录，可在 .pbot/config.json 中设置 "history": { "layout": "flat" }。',
     };
   }
 

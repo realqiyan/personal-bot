@@ -1,53 +1,40 @@
 ---
 name: provider-connections
-description: 接入或修复工作区共享 MCP 与原生 CLI/MCP，核对认证与可用性，维护精简的工作区工具手册。
+description: 接入或排查 CLI 和 MCP，选择工作区或宿主配置，并更新工具手册。
 ---
 
-# 工具与 MCP 接入
+# CLI 与 MCP 接入
 
-先查看工作区 `providers/AGENTS.md`、`providers/<id>/GUIDE.md`、`.pbot/mcp.json` 和当前宿主原生 MCP 列表，优先复用已有接入；同一个 MCP 服务只在一处注册，不同时写入 `.pbot/mcp.json` 与宿主原生配置。
+沿用工作区现有的工具索引和手册，默认位置为 `providers/AGENTS.md` 和 `providers/<id>/GUIDE.md`。CLI 沿用现有登录和 profile，按已安装版本的子命令 `--help` 核对参数。
 
-## CLI
+## 确定 MCP 放在哪里
 
-确认已安装版本，用本次所需子命令的 `--help` 核对参数、默认值和校验规则，沿用原生登录与 profile。
+先查工作区和宿主已配置的服务，复用已有接入。一个服务只登记一处。
 
-## MCP 归属判断
+- 给当前工作区的多个宿主和受派助手共用，写入 `.pbot/mcp.json`。适合能接受并发连接、通过 stdio 或 Streamable HTTP 提供工具调用的 MCP 服务。
+- 跨项目通用的工具，或依赖宿主浏览器 OAuth、配套插件、MCP resources/prompts、主动通知或独占本地资源的服务，使用宿主原生配置。工具很多、需要频繁直接调用，或用户明确要求绑定宿主时，也用原生入口。
 
-接入新 MCP 前先判断归属；边界不明确或用户未说明作用域时，写入前先向用户确认放工作区共享还是当前宿主原生：
+范围明确就按该范围配置。两处都适用、用户意图不清时，先问要给当前工作区共用还是绑定宿主。
 
-- **工作区共享 MCP（`.pbot/mcp.json`）**：归属当前工作区业务、需要跨宿主（Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 及 ACP worker）共用，使用 stdio 或 Streamable HTTP + 环境变量/本地凭据，纯 `tools/list` + `tools/call` 请求-响应且可并发连接的服务。
-- **宿主原生 MCP（全局或项目级）**：满足以下任一条件时走当前宿主原生入口，不写入 `.pbot/mcp.json`：
-  1. 跨项目通用的本机全局基础设施或开发工具（如浏览器调试、全局调度）；
-  2. 依赖宿主浏览器交互式 OAuth 登录；
-  3. 依赖宿主配套插件、斜杠命令、原生技能、MCP resources/prompts 或服务端主动事件推送；
-  4. 工具极多且高频交互，或独占本机端口/浏览器目录、不宜自动透传给 ACP worker；
-  5. 用户明确要求绑定到当前宿主原生配置。
+## 工作区共享 MCP
 
-## 工作区共享 MCP（`.pbot/mcp.json`）
+将 `<workspaceRoot>` 换成工作区根目录。`pbot mcp add` 新建或替换同名服务，`pbot` 是保留服务名。配置用环境变量引用凭据。给命令参数加单引号，保留字面量 `${TOKEN}` 供连接时读取。
 
-不保存明文凭据，使用 `${ENV_VAR}` 引用，保留无关项，不能使用保留名 `pbot`：
+```sh
+pbot mcp list --workspace "<workspaceRoot>"
+pbot mcp add <name> --workspace "<workspaceRoot>" --env 'KEY=${TOKEN}' --cwd . -- <command> [args...]
+pbot mcp add <name> --workspace "<workspaceRoot>" --url <url> --header 'Authorization=Bearer ${TOKEN}'
+pbot mcp remove <name> --workspace "<workspaceRoot>"
+```
 
-- **查看**：`pbot mcp list --workspace "<workspaceRoot>"`（若当前环境提供 `workspace_mcp_discover` 也可直接查询）
-- **新增 / 更新 stdio**：`pbot mcp add <name> --workspace "<workspaceRoot>" [--env 'K=${VAR}'] [--cwd .] [--description "..."] -- <command> [args...]`
-- **新增 / 更新 HTTP**：`pbot mcp add <name> --workspace "<workspaceRoot>" --url https://... [--header 'Authorization=Bearer ${TOKEN}'] [--description "..."]`
-- **删除**：`pbot mcp remove <name> --workspace "<workspaceRoot>"`
-
-生效方式（原生挂载与桥接二选一，不重复暴露）：
-- Pi 执行 `/reload`、dsh 重启会话后由宿主直接原生挂载（不暴露 `workspace_mcp_*`）；
-- 通过 `workspace_mcp_discover` / `workspace_mcp_call` 桥接的宿主即改即生效，无需重启；
-- ACP worker 在下次新建或恢复会话时自动加载最新 `.pbot/mcp.json`。
+终端没有 `pbot` 时，用 `node "<resourceRoot>/../lib/extension/cli.js"` 运行相同子命令。修改后，Pi 执行 `/reload`，dsh 打开新会话，再直接调用服务的工具。提供 `workspace_mcp_discover` 的宿主可立即查询该服务，并用 `workspace_mcp_call` 调用。受派助手在新建或恢复会话时加载服务，HTTP 接入需要该助手支持。
 
 ## 宿主原生 MCP
 
-- **`host = pi`**：项目级用 `pi mcp add --local <server> ...`（写入 `.pi/mcp.json`），全局省略 `--local`；改完后请用户在会话中执行 `/reload` 并用 `/mcp` 检查。
-- **`host = dsh`**：通过原生界面或 profile 配置管理（注意同一 profile 可能被多工作区共用）。
-- **`host = claude`**：`claude mcp add --scope project --transport http <server> <url>`（写入 `.mcp.json`），改完后请用户在会话中用 `/mcp` 核对认证与工具。
-- **`host = antigravity`**：全局使用 `agy mcp add <name> <commandOrUrl> [args...]` / `agy mcp remove <name>`（管理 `~/.gemini/config/mcp_config.json`），通过 `agy mcp list` 或 UI 面板核对。
-- **其他宿主（如 `codex`、`qoder`）**：使用该宿主自身的原生 MCP 命令或配置入口管理。
+- Pi 用 `pi mcp add <name> --local ...` 配置当前项目，全局配置省略 `--local`。用 `/reload` 重新加载，用 `/mcp` 查看状态。
+- dsh 使用原生界面或 profile 配置，先确认该 profile 的使用范围。
+- Claude Code 的项目级 HTTP 服务用 `claude mcp add --scope project --transport http <name> <url>`，在会话的 `/mcp` 中核对认证。
+- Antigravity 的全局服务用 `agy mcp add <name> <commandOrUrl> [args...]` 注册，用 `agy mcp list` 查看，删除用 `agy mcp remove <name>`。
+- 其他宿主使用其原生 MCP 命令或配置入口。
 
-## 验证与手册
-
-用一个简单的只读查询验证所需能力（例如 `workspace_mcp_discover(server)` + 只读 `workspace_mcp_call` 或原生工具调用），失败时按实际错误排障。
-
-- `providers/<id>/GUIDE.md`：保留用途、接入方式（`.pbot/mcp.json` 或原生入口）、适用版本，以及原生 help/schema 未写明但影响结果的口径和限制；不抄录完整参数表，更新时直接替换过时内容。
-- `providers/AGENTS.md`：只做能力导航和选用约定。
+用一个能覆盖本次需求的只读查询验证接入。在工具索引中登记能力和适用场景，在手册中更新接入位置、适用版本，以及原生帮助未说明的数据口径和限制。

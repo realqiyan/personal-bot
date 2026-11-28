@@ -108,11 +108,11 @@ export class AgentService {
     }
     const target = input.requestId ? pending.find(item => item.requestId === input.requestId) : pending[0];
     requireThat(target, input.requestId
-      ? "没有待回复的请求：" + input.requestId + "；用 worker_discover 查看 pendingRequests。"
+      ? `没有待回复的请求 ${input.requestId}。用 worker_discover 查询 target="workers"、workerId="${id}" 的当前请求。`
       : "当前没有待回复的请求。");
     this.files.ensureSubdirectory(id, "interactions");
     if (target.kind === "permission") {
-      requireThat(input.content === undefined, "权限请求不使用 content；请用 action（accept / decline / cancel）或指定 optionId。");
+      requireThat(input.content === undefined, "请移除 content。权限请求用 action 回复，选择具体权限范围时加上 optionId。");
       let resolved: string | null = null;
       if (input.action === "cancel") {
         requireThat(input.optionId === undefined, "action 为 cancel 时不能同时指定 optionId。");

@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -11,7 +11,7 @@
     "registry": "https://registry.npmjs.org/",
     "tag": "latest"
   },
-  "description": "A personal assistant connecting knowledge, research, and action for Pi, DeepSeek Harness, Claude Code, and Antigravity.",
+  "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
   "type": "module",
   "bin": {
     "pbot": "./bin/pbot.mjs"

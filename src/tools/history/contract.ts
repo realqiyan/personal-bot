@@ -10,7 +10,7 @@ const node = Type.Object({
   host: identifier,
   id: Type.String(),
   kind: Type.Union([Type.Literal("session"), Type.Literal("exchange"), Type.Literal("summary")], {
-    description: "session=会话根；summary=维度摘要；exchange=单轮问答原文。",
+    description: "session 为会话，summary 为摘要，exchange 为单轮问答原文。",
   }),
   dimension: Type.Optional(identifier),
   sessionId: Type.String(),
@@ -19,7 +19,7 @@ const node = Type.Object({
   from: Type.String(),
   to: Type.String(),
   ready: Type.Boolean({ description: "正文或摘要是否已生成。" }),
-  completed: Type.Boolean({ description: "该对话或问答是否正常结束（false 表示中断或未完）。" }),
+  completed: Type.Boolean({ description: "false 表示会话或问答中断或未完成。" }),
 });
 
 export const historyResultSchema = Type.Object({
@@ -50,24 +50,22 @@ export const historyResultSchema = Type.Object({
 });
 
 export const historyDescription =
-  "查询当前工作区跨宿主历史问答与摘要归档。" +
-  "search 按不区分大小写的连续关键词匹配原文与摘要，省略 query 列出各会话或指定维度摘要；" +
-  "read 按 id 读取正文与上下级（可从 monthly 汇总下钻至 session 摘要和 exchange 原文），用 nextOffset 与 nextChildrenOffset 分页续读。";
+  "查找工作区各宿主归档的问答和摘要。沿子节点可从月度汇总查到会话摘要和原始问答。";
 
 export const historyParameters = Type.Object({
   action: Type.Union([Type.Literal("search"), Type.Literal("read")], {
-    description: "search 搜索或列表；read 按 id 读取正文与上下级。仅读取对应动作参数，其余忽略。",
+    description: "search 搜索或列出记录，read 按 id 读取正文和上下级。",
   }),
-  host: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "来源宿主筛选（如 pi、dsh、claude、antigravity、codex、qoder）；省略查全部。" })),
-  dimension: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "仅 search：raw 仅原文，或指定摘要维度（如 monthly、session）；省略查全部。" })),
-  query: nullable(Type.String({ description: "仅 search：连续关键词（不区分大小写）；省略列会话或指定维度摘要。" })),
-  sessionId: nullable(Type.String({ description: "仅 search：限定在指定原始会话 ID 内搜索。" })),
-  from: nullable(Type.String({ description: "仅 search：ISO 日期或时间下界。" })),
-  to: nullable(Type.String({ description: "仅 search：ISO 日期或时间上界。" })),
-  id: nullable(Type.String({ description: "仅 read，必填：节点 id（来自 search 或上下级）。" })),
-  offset: nullable(Type.Integer({ minimum: 0, description: "search 为结果偏移，read 为正文字符偏移；默认 0。" })),
-  limit: nullable(Type.Integer({ minimum: 1, maximum: historyPageLimits.read.max, description: `search：返回条数（1–${historyPageLimits.search.max}，默认 ${historyPageLimits.search.default}）；read：正文字符数（默认 ${historyPageLimits.read.default}）。` })),
-  childrenOffset: nullable(Type.Integer({ minimum: 0, description: "仅 read：子节点偏移，默认 0；续读传上次 nextChildrenOffset。" })),
+  host: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "来源宿主，如 pi 或 claude。可筛选搜索结果或区分重名节点。" })),
+  dimension: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "search 的范围。raw 为原始问答，session、monthly 等为摘要维度。关键词搜索默认查全部。" })),
+  query: nullable(Type.String({ description: "search 匹配连续文本，忽略大小写。省略时列会话，指定摘要维度则列该维度的摘要。" })),
+  sessionId: nullable(Type.String({ description: "search 按原始会话 ID 筛选。" })),
+  from: nullable(Type.String({ description: "search 时间区间起点（含），用 ISO 日期或时间。" })),
+  to: nullable(Type.String({ description: "search 时间区间终点（含），仅填日期表示该日 UTC 零点。" })),
+  id: nullable(Type.String({ description: "read 必填。使用搜索结果、父节点或子节点的 id。" })),
+  offset: nullable(Type.Integer({ minimum: 0, description: "翻页传上页的 nextOffset。search 按条目，read 按正文字符，默认从 0 开始。" })),
+  limit: nullable(Type.Integer({ minimum: 1, maximum: historyPageLimits.read.max, description: `search 每页默认 ${historyPageLimits.search.default} 条，最多 ${historyPageLimits.search.max} 条。read 每页默认 ${historyPageLimits.read.default} 个字符。` })),
+  childrenOffset: nullable(Type.Integer({ minimum: 0, description: "read 的子节点起点，默认 0。翻页传上页的 nextChildrenOffset。" })),
 }, { additionalProperties: false });
 
 export type HistoryInput =

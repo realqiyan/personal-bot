@@ -44,7 +44,10 @@ export class DshWorkspace {
       inject: dshDependencies,
       apply: async ctx => {
         if (this.features.skills) registerDshSkills(ctx, this.agent, { workspaceRoot: this.root });
-        if (this.features.prompts) await dshResources(ctx, this.agent, this.root, "coordinator", this.check, "history-coordinator.md");
+        if (this.features.prompts) {
+          const historyPrompt = this.features.history ? "history-coordinator.md" : null;
+          await dshResources(ctx, this.agent, this.root, "coordinator", this.check, historyPrompt);
+        }
         registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
         if (this.features.history) {
           registerDshHistoryTool(ctx, this.agent, this.root, this.lifetime.signal, this.check);

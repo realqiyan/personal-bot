@@ -24,7 +24,7 @@ src/extension/hosts/plugin-runtime.ts (唯一核心逻辑：init/status/hook 引
 - `nativeRootAgents: boolean`：宿主是否原生加载工作区根 `AGENTS.md`（为 `false` 时由上下文拼装附带）。
 - `nativeWorkspaceSkills?: boolean`：宿主是否原生扫描 `.agents/skills/`（为 `false` 或省略时，在 `features.skills` 开启下由上下文拼装附带技能元数据索引）。
 - `indexBundledSkills?: boolean`：宿主只注册管理技能时，通过 hook 按工作区的 `features.skills` 提供包内方法索引。Codex 与 Qoder CLI 使用此方式，其原生技能发现负责工作区自有技能。
-- `coordinatorPrompt?: string`：主会话协调者操作导航文件（默认使用宿主无关的 `plugin-coordinator.md`）。
+- `coordinatorPrompt?: string` 可指定主会话协调者的补充提示。省略时，仅在历史功能开启时加载 `plugin-coordinator.md` 中的摘要命令。
 - `resolveRoot(cwd, rawPayload)`：从宿主环境变量或 hook 载荷解析绑定工作区根目录。
 - 宿主通过环境变量绑定工作区时，`boundWorkspaceRoot?()` 向命令、hook 与 stdio MCP 提供同一根目录。Qoder CLI 优先使用 `QODER_PROJECT_DIR`。
 - `parseEvent(payload)` 将宿主原生 hook 映射为 `ignore`、`inject-context`、`record-history` 或 `check-skill`。宿主负责原生子代理的生命周期。

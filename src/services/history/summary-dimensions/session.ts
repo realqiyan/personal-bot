@@ -46,7 +46,7 @@ function isStrictUnchangedPrefix(
 export const sessionSummaryDimension: SummaryDimension = {
   id: "session",
   title: "会话任务摘要",
-  description: "按单个会话提炼任务目标、关键决定、结果与未决事项，支持去重跳过与增量滚动更新。",
+  description: "汇总单次会话的目标、决定、结果和未决事项。",
 
   plan(
     raws: readonly RawHistory[],
@@ -119,9 +119,12 @@ export const sessionSummaryDimension: SummaryDimension = {
         ...heading,
         `【已有摘要（${task.existing.from} — ${task.existing.to}）】\n${task.existing.text}`,
         `【新增对话】\n${formatExchanges(task.addedExchanges)}`,
-        "在已有摘要基础上合并新增对话，输出更新后的完整摘要：保留仍有效的事实，用新决定覆盖旧决定，去重并保持简洁。",
       ].join("\n\n");
-      return { system, prompt, maxTokens: 2048 };
+      return {
+        system: system + "\n合并已有摘要与新增对话，输出完整摘要。保留仍有效的事实，用后续明确的决定更新相应结论。",
+        prompt,
+        maxTokens: 2048,
+      };
     }
     const prompt = [
       ...heading,

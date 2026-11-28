@@ -1,17 +1,9 @@
-# 工作区资料入口
-
-## 目录树
-
-```text
-./
-├── areas/          # 长期目标、约束、建议、决策与复盘
-├── projects/       # 任务定义、结论、交付物与源码
-├── knowledge/      # 可复用的概念、方法与口径
-├── providers/      # 能力提供方导航与手册
-├── scratch/        # 临时脚本、查询与计算数据、下载及运行环境
-└── agents/         # coordinator.md 与 general-purpose.md 的职责补充
-```
+# 工作区导航
 
 ## 项目速查
 
-项目默认入口为 `projects/<目录名>/README.md`。
+用项目目录名和常用称呼登记项目。默认入口为 `projects/<目录名>/README.md`，其他项目链接到实际入口。
+
+## 资料目录
+
+[项目](projects/) · [长期事务](areas/) · [可复用知识](knowledge/) · [工具手册](providers/) · [临时文件](scratch/) · [角色补充](agents/)

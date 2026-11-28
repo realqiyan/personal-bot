@@ -82,7 +82,7 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
     host: adapter.host,
     root,
     role: event.role,
-    ...(adapter.coordinatorPrompt ? { coordinatorPrompt: adapter.coordinatorPrompt } : {}),
+    coordinatorPrompt: adapter.coordinatorPrompt ?? (features.history ? "plugin-coordinator.md" : null),
     includePrompts,
     includeRootAgents: includePrompts && !adapter.nativeRootAgents,
     ...(event.localRoleOnly ? { localRoleOnly: true } : {}),

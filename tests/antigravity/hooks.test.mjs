@@ -192,10 +192,17 @@ test("Antigravity skips duplicate .agents/skills injection and honors optional f
   await mkdir(join(workspace, ".agents/skills/native-skill"), { recursive: true });
   await writeFile(join(workspace, ".agents/skills/native-skill/SKILL.md"), "---\nname: native-skill\ndescription: Native Antigravity skill\n---\nBody\n");
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
+  const historyHint = randomUUID();
+  await writeFile(join(pluginDir, "resources/prompts/plugin-coordinator.md"), historyHint);
 
   const started = await hook("SessionStart");
   const message = started.injectSteps[0].systemMessage.systemMessage;
   assert.equal(message.includes("native-skill"), false);
+  assert.ok(message.includes(historyHint));
+
+  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { history: false } }));
+  const withoutHistory = await hook("SessionStart");
+  assert.equal(withoutHistory.injectSteps[0].systemMessage.systemMessage.includes(historyHint), false);
 
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { prompts: false, skills: false, mcp: false } }));
   assert.deepEqual(await hook("SessionStart"), {});

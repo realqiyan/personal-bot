@@ -19,7 +19,7 @@ const mcpUsage =
   "  pbot mcp add <name> --url <url> [--header K=V]... [--description <说明>] [--timeout <秒>] [--disabled] [--workspace <目录>]\n" +
   "  pbot mcp add <name> [--env K=V]... [--cwd <目录>] [--description <说明>] [--timeout <秒>] [--disabled] [--workspace <目录>] -- <command> [args...]\n" +
   "  pbot mcp remove <name> [--workspace <目录>]\n\n" +
-  "无参数时启动统一 stdio MCP 服务（暴露 worker_* 与 workspace_mcp_*）；带 list/add/remove 时管理工作区 .pbot/mcp.json。";
+  "不带子命令时启动 stdio MCP 服务。用 list、add、remove 管理工作区的 .pbot/mcp.json。";
 
 async function runMcpServer(): Promise<number> {
   const entry = join(packageRoot, "lib/extension/mcp.js");

@@ -1,1 +1,1 @@
-未指定其他程序时，默认直接处理或使用当前宿主原生子代理；需要委派其他程序（或按工作区 `AGENTS.md`、`agents/coordinator.md` 分工约定）时，使用 `pbot` MCP 的 `worker_*` 工具。调用 `.pbot/mcp.json` 中的工作区 MCP 用 `workspace_mcp_discover` / `workspace_mcp_call`，回溯旧讨论用 `history_search` / `history_read`；更新历史摘要运行 `pbot history summary --workspace "<workspaceRoot>"`（未安装全局 `pbot` 时用 `node "<resourceRoot>/../lib/extension/cli.js"` 替换 `pbot`）。
+生成历史摘要用 `node "<resourceRoot>/../lib/extension/cli.js" history summary --workspace "<workspaceRoot>"`。指定维度时写在 `summary` 后，保留用户选项。

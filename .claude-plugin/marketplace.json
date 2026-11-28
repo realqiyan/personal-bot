@@ -6,12 +6,12 @@
   "plugins": [
     {
       "name": "personal-bot",
-      "version": "0.4.0",
-      "description": "Workspace materials, skills, and cross-harness MCP worker delegation.",
+      "version": "0.4.1",
+      "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
       "source": {
         "source": "npm",
         "package": "personal-bot",
-        "version": "0.4.0"
+        "version": "0.4.1"
       }
     }
   ]

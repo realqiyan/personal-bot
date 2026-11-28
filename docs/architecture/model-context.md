@@ -8,7 +8,8 @@
 | --- | --- |
 | 公共约定与资料目录用途 | `resources/prompts/workspace.md`，已启用主会话与 ACP worker 加载 |
 | 协调者 / 通用专家职责 | `resources/agents/coordinator.md`、`general-purpose.md`，叠加工作区 `agents/<role>.md` |
-| 协调者操作导航 | Pi/dsh 加载 `resources/prompts/history-coordinator.md`；轻插件宿主加载 `resources/prompts/plugin-coordinator.md` |
+| 协调者的摘要命令 | 内置宿主在 `features.prompts` 和 `features.history` 都开启时加载。Pi/dsh 使用 `resources/prompts/history-coordinator.md`，插件宿主使用 `resources/prompts/plugin-coordinator.md` |
+| MCP 服务、工具与参数说明 | stdio 服务在 `initialize` 中说明当前可用能力，在 `tools/list` 中提供操作和参数。Pi/dsh 的原生历史工具使用 `src/tools/history/contract.ts` |
 | 工作区自有技能 | `<workspace>/.agents/skills/*/SKILL.md`，Pi/dsh/Antigravity/Codex/Qoder CLI 原生发现；Claude Code 与未声明原生发现的 ACP worker 按需注入元数据索引（受 `features.skills` 控制） |
 | 专业方法技能 | `resources/skills/`（`project-maintenance`、`provider-connections`），只暴露元数据，按任务读取正文（受 `features.skills` 控制） |
 | 历史摘要专用提示 | `resources/prompts/history-summary.md`、`history-monthly-summary.md`，仅用于独立历史摘要调用，不注入普通对话会话 |

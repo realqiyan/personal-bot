@@ -23,7 +23,7 @@ function formatHistoryStatusLine(root: string): string[] {
 
 export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirmations: Confirmations) {
   pi.registerCommand("pbot", {
-    description: "工作区初始化、状态、历史摘要与跨 Harness worker 管理",
+    description: "初始化或检查工作区，查询历史、更新摘要、管理委派的助手。",
     getArgumentCompletions: prefix => {
       if (/\s/.test(prefix)) return null;
       return ["init", "status", "history", "worker"]

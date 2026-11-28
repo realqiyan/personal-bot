@@ -42,7 +42,7 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
         host: "pi",
         root: instance.root,
         role: "coordinator",
-        coordinatorPrompt: "history-coordinator.md",
+        coordinatorPrompt: instance.features.history ? "history-coordinator.md" : null,
       });
       instance.check();
       Object.assign(event.systemPromptOptions.sections, {

@@ -40,21 +40,19 @@ const progressIntervalMs = 5_000;
 export type ProgressReporter = (message: string) => void;
 
 const workerCapabilityInstruction =
-  "跨助手委派（worker_*）：启动并调度其他外部助手在当前工作区独立执行任务；无需外部助手时优先自行完成或使用内置子代理。" +
-  "流程：worker_create 启动（或 worker_discover 复用）→ worker_request 派发/追问 → 完成后 worker_close；" +
-  "后台取结果、超时续等（timedOut）或翻页（nextOffset）用 worker_output；返回 needsResponse 时先向用户确认，再用 worker_response 回复。";
+  "用户或工作区分工指定其他助手或特定模型时，可在当前工作区委派任务。常规任务优先自行处理或使用宿主内置子代理。";
 
 const workspaceMcpCapabilityInstruction =
-  "工作区共享 MCP（workspace_mcp_*）：先用 workspace_mcp_discover 查 .pbot/mcp.json 中的服务与工具，再用 workspace_mcp_call 调用。";
+  "可调用本工作区 .pbot/mcp.json 中登记的 MCP 工具。";
 
 const historyCapabilityInstruction =
-  "跨宿主历史（history_search / history_read）：只读检索当前工作区跨宿主记录的历史问答与摘要归档。";
+  "可检索本工作区各宿主归档的问答和摘要。";
 
 export function buildMcpInstructions(options: { workspaceMcp: boolean; history: boolean }): string {
   const parts = [workerCapabilityInstruction];
   if (options.workspaceMcp) parts.push(workspaceMcpCapabilityInstruction);
   if (options.history) parts.push(historyCapabilityInstruction);
-  return parts.length === 1 ? parts[0]! : parts.map((text, index) => `${index + 1}. ${text}`).join("\n");
+  return parts.join("\n");
 }
 
 export const mcpWorkerOnlyInstructions = buildMcpInstructions({ workspaceMcp: false, history: false });
@@ -401,7 +399,7 @@ export class McpWorkerRuntime {
     switch (name) {
       case "workspace_mcp_discover":
       case "workspace_mcp_call": {
-        requireThat(!this.#nativeWorkspaceMcp, "当前宿主已原生挂载工作区 .pbot/mcp.json 服务，请直接调用对应原生 MCP 工具，勿重复经由 workspace_mcp_* 桥接。");
+        requireThat(!this.#nativeWorkspaceMcp, "当前宿主已原生挂载工作区 MCP 服务，请直接调用对应工具。");
         requireThat(workspaceFeatures(configuration).mcp, `工作区统一 MCP 功能已在 ${configuration.path} 中停用（features.mcp: false）。`);
         if (name === "workspace_mcp_discover") return this.#bridge.discover(root, asString(rawArgs, "server"));
         const server = asString(rawArgs, "server", true)!;

@@ -3,6 +3,9 @@ import { resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { bundleNode, compileProject, root } from "./compile-project.mjs";
 import { workspaceCliShim } from "./build-cli.mjs";
+
+const { version, repository, description } = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
+
 async function copyLicenseAndDisclaimer(directory) {
   for (const file of ["LICENSE", "DISCLAIMER.md"]) {
     await cp(resolve(root, file), resolve(directory, file));
@@ -17,10 +20,12 @@ async function buildClaudePlugin({ version }) {
     if (file.endsWith("marketplace.json")) {
       for (const entry of manifest.plugins) {
         entry.version = version;
+        if (entry.name === "personal-bot") entry.description = description;
         if (entry.source.source === "npm") entry.source.version = version;
       }
     } else {
       manifest.version = version;
+      manifest.description = description;
     }
     await writeFile(path, JSON.stringify(manifest, null, 2) + "\n");
   }
@@ -49,7 +54,7 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
     name: "personal-bot",
     displayName: "Personal Bot",
     version,
-    description: "Workspace materials, skills, and cross-harness MCP worker delegation.",
+    description,
     ...(repoUrl ? { repository: repoUrl } : {}),
   }, null, 2) + "\n");
 
@@ -114,7 +119,7 @@ async function buildPromptPlugin(host, directory, version) {
   await mkdir(resolve(directory, "hooks"), { recursive: true });
   await copyLicenseAndDisclaimer(directory);
   await writeJson(resolve(manifestDir, "plugin.json"), {
-    name: "personal-bot", version, description: "Personal Bot workspace context and cross-harness workers.",
+    name: "personal-bot", version, description,
     skills: "./skills/", mcpServers: "./.mcp.json",
   });
   // Version-aware CLIs check the bound workspace before updating. Older launchers need the pinned runtime.
@@ -158,7 +163,6 @@ const pluginTargets = [
   { id: "antigravity", build: buildAntigravityPlugin },
 ];
 
-const { version, repository } = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
 const repoUrl = typeof repository === "string"
   ? repository
   : typeof repository?.url === "string"

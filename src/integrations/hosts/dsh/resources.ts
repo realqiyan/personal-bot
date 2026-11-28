@@ -17,7 +17,7 @@ export async function dshResources(
   root: string,
   role: "coordinator" | "general-purpose",
   check: () => void,
-  coordinatorPrompt = "history-coordinator.md",
+  coordinatorPrompt: string | null = "history-coordinator.md",
 ) {
   const read = () => Promise.all([agentText(role, root, coordinatorPrompt), readFile(join(resourceRoot, "prompts/workspace.md"), "utf8")]);
   const [text, workspace] = await read();

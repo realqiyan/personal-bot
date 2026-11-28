@@ -57,7 +57,7 @@ function formatSessionSummaries(summaries: readonly SummaryArtifact[]): string {
 export const monthlySummaryDimension: SummaryDimension = {
   id: "monthly",
   title: "月度历史汇总",
-  description: "按自然月（UTC YYYY/MM）归纳当月单会话摘要，提炼月度主题、关键决定与产出，支持逐层下钻。",
+  description: "按会话开始的 UTC 月份汇总会话摘要，可从月度结果查回各会话。",
   requiresMonthlyLayout: true,
 
   plan(

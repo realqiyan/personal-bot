@@ -21,7 +21,7 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 ## 6 个 MCP 工具契约
 
-MCP 服务在 `initialize` 返回服务级流程说明 `instructions`，`tools/list` 根据已注册预设与当前工作区 `.pbot/config.json` 的 `acp` 配置动态探测本机可用 `backend`，为每个工具提供独立的严格 Schema 与 MCP `annotations`（读写与破坏性标记）：
+`initialize` 的 `instructions` 说明当前可用能力及适用场景。一组工具的操作和参数见 `tools/list`。其中 `worker_create` 列出本机可用的预设及工作区 `.pbot/config.json` 中配置的可用助手。各工具提供独立的参数 Schema 和 MCP `annotations`（读写与破坏性标记）。
 
 | 工具 | 读写属性 | 必填参数 | 可选参数 | 职责与行为 |
 | --- | --- | --- | --- | --- |

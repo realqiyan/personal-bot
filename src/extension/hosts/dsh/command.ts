@@ -10,7 +10,7 @@ const usage = '用法：/pbot status | init | history [summary [维度] [--force
 export function registerDshCommand(ctx: Context, workspaces: DshWorkspaces) {
   ctx.commands.register({
     name: "pbot",
-    description: "Personal Bot 工作区、历史摘要与跨 Harness worker 管理",
+    description: "初始化或检查工作区，查询历史、更新摘要、管理委派的助手。",
     recordInput: false,
     input: { hint: "status | init | history ... | worker ...", attachments: false },
     async handler({ agent, rawInput, signal }) {

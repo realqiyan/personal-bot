@@ -1,8 +1,8 @@
 {
   "name": "personal-bot",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
-  "description": "Workspace materials, skills, and cross-harness MCP worker delegation.",
+  "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
   "skills": [
     "./resources/skills",
     "./resources/claude/skills"

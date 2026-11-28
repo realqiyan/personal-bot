@@ -369,6 +369,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.deepEqual(tools.workspace_mcp_call.inputSchema.required, ["server", "tool"]);
   assert.deepEqual(Object.keys(tools.workspace_mcp_call.inputSchema.properties), ["server", "tool", "arguments", "workspace"]);
   assert.equal(tools.workspace_mcp_call.annotations.readOnlyHint, false);
+  assert.equal(tools.workspace_mcp_call.annotations.destructiveHint, true);
 
   // Legacy monolithic tool name and per-tool unknown/cross-target parameters fail fast.
   const legacyCall = await mcp.call("pbot_worker", { action: "status", workspace });

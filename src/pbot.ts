@@ -5,7 +5,7 @@ import { Lifecycle, WorkspaceInstance } from "./extension/hosts/pi/lifecycle.js"
 import { registerCommand } from "./extension/hosts/pi/command.js";
 import { registerEvents } from "./extension/hosts/pi/events.js";
 import { registerHistoryEvents } from "./extension/hosts/pi/history.js";
-import { McpWorkerRuntime, defaultWorkerDirectory } from "./extension/mcp/workers.js";
+import { McpWorkerRuntime, defaultWorkerDirectory, mcpWorkerOnlyInstructions } from "./extension/mcp/workers.js";
 import { workspaceFeatures } from "./services/workspace/workspace-config.js";
 import { loadNativeWorkspaceServers } from "./extension/hosts/workspace-mcp.js";
 import { toPiMcpConfig } from "./integrations/hosts/pi/mcp.js";
@@ -34,7 +34,7 @@ export default function pbot(pi: ExtensionAPI) {
           ...server,
           exposure: "direct",
           timeout: 600,
-          description: "跨助手委派（worker_*）",
+          description: mcpWorkerOnlyInstructions,
         });
         registeredMcpServers.push(mcpServerName);
       }
