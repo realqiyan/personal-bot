@@ -20,9 +20,11 @@
 | --- | --- | --- | --- |
 | **Pi** | `before_agent_start` 刷新 section；`resources_discover` 提供包内技能路径；`registerMcpServer` 挂载 `worker_*` | Pi 原生加载与去重 | 不干预 |
 | **dsh** | `system-prompt/assemble` 当次刷新 section；技能 provider 仅注册到启用主会话；`dsh-mcp-client` 挂载 `mcp__pbot__worker_*` | dsh 原生加载与去重 | 不干预原生 `subagent`/`subagent_fork` |
-| **Claude Code** | `UserPromptSubmit` 注入主会话上下文；`PreToolUse(Skill)` / `UserPromptExpansion` 门控未启用技能；`.mcp.json` 挂载 `worker_*` | 宿主不自动加载，由 hook 拼装附带 | 含 `agent_id` 的原生子代理直接放行，不注入 |
+| **Claude Code** | 新主会话在 `SessionStart` 接收上下文。`PreToolUse(Skill)` / `UserPromptExpansion` 检查技能开关。`.mcp.json` 挂载 `worker_*` | 由启动 hook 加载 | 含 `agent_id` 的事件跳过角色注入 |
 | **Antigravity** | `SessionStart` 通过 `injectSteps` 一次性注入；`PreToolUse(read_file)` 门控未启用技能；`mcp_config.json` 挂载 `worker_*` | Antigravity 原生加载与去重 | 不拦截 `invoke_subagent`，不覆盖 Prompt |
-| **Codex / Qoder CLI** | `SessionStart` 按需提供历史提醒；`UserPromptSubmit` 刷新协调者上下文和包内方法索引；插件挂载 `pbot mcp` | 宿主原生加载 | 含 `agent_id` 的子代理事件直接放行 |
+| **Codex / Qoder CLI** | 新主会话在 `SessionStart` 接收协调者上下文、包内方法索引和适用的历史提醒。插件挂载 `pbot mcp` | 宿主原生加载 | 含 `agent_id` 的子代理事件直接放行 |
+
+Claude Code、Codex 和 Qoder CLI 在恢复会话或压缩上下文时跳过启动注入。`UserPromptSubmit` 和 `Stop` 分别用于记录用户输入和助手回复。
 
 所有宿主在 `PBOT_SUBAGENT_RUN_ID` 存在时（作为 ACP worker 运行）自动跳过主会话上下文注入，避免重复叠加。
 

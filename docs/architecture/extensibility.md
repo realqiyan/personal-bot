@@ -36,11 +36,11 @@ src/extension/hosts/plugin-runtime.ts (唯一核心逻辑：init/status/hook 引
 | --- | --- | --- |
 | 工作区根目录 | `CLAUDE_PROJECT_DIR`（回退 `cwd`） | `workspacePaths[0]`（回退 `cwd`） |
 | 根 `AGENTS.md` | 拼装附带（`nativeRootAgents: false`） | 宿主原生加载（`nativeRootAgents: true`） |
-| 协调者上下文 | `UserPromptSubmit`（含 `agent_id` 的原生子代理直接忽略） | `SessionStart` → `injectSteps[].systemMessage` |
+| 协调者上下文 | 新主会话的 `SessionStart` → `hookSpecificOutput.additionalContext` | `SessionStart` → `injectSteps[].systemMessage` |
 | 未启用技能门控 | `PreToolUse(Skill)` 与 `UserPromptExpansion` 拦截工作方法，放行 `pbot` | `PreToolUse(read_file)` 拦截插件工作方法技能，放行 `pbot`；其余返回 `{ decision: "allow" }` |
 | 原生 subagent | 完全不拦截、不提供覆盖性静态 agent | 完全不拦截、不提供覆盖性静态 agent |
 
-Codex 与 Qoder CLI 在 `SessionStart` 投递历史提示，在 `UserPromptSubmit` 注入协调者上下文，在 `Stop` 归档回复。Codex 提供原生回合 ID，用于关联同一回合的追加输入与最终回复。两个适配器共用这些事件的解析和输出。安装与工作区配置见[宿主指南](../hosts/codex-qoder.md)。
+Claude Code、Codex 与 Qoder CLI 共用启动、提交和结束事件的解析。新主会话在 `SessionStart` 接收上下文和适用的历史提醒。`UserPromptSubmit` 和 `Stop` 归档问答。Codex 通过回合 ID 关联同一回合的追加输入与最终回复。安装与工作区配置见[宿主指南](../hosts/codex-qoder.md)。
 
 ### 接入新插件宿主的步骤
 

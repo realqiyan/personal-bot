@@ -58,11 +58,11 @@ try {
   assert.equal(status.version, manifest.version);
   assert.equal(status.configuration.enabled, false);
   assert.equal(status.workspaceRoot, workspace);
-  const hook = hooks.hooks.UserPromptSubmit[0].hooks[0];
+  const hook = hooks.hooks.SessionStart[0].hooks[0];
   assert.equal(hook.command, "node");
   const args = hook.args.map(value => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", raw));
   const result = JSON.parse(execFileSync(process.execPath, args, { cwd: workspace, env, encoding: "utf8", timeout: 10_000,
-    input: JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: workspace }) }));
+    input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: workspace }) }));
   assert.deepEqual(result, {});
   const expansion = hooks.hooks.UserPromptExpansion[0].hooks[0];
   const blocked = JSON.parse(execFileSync(expansion.command, expansion.args.map(value => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", raw)),
@@ -73,10 +73,10 @@ try {
   await writeFile(join(enabled, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   const enabledPrompt = JSON.parse(execFileSync(process.execPath, args,
     { cwd: enabled, env, encoding: "utf8", timeout: 30_000,
-      input: JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: enabled }) }));
+      input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: enabled }) }));
   const environment = JSON.parse(enabledPrompt.hookSpecificOutput.additionalContext.split("\n\n").at(-1));
   assert.deepEqual(environment, { host: "claude", workspaceRoot: enabled, resourceRoot: join(raw, "resources") + "/" });
-  assert.equal(enabledPrompt.hookSpecificOutput.hookEventName, "UserPromptSubmit");
+  assert.equal(enabledPrompt.hookSpecificOutput.hookEventName, "SessionStart");
   await assert.rejects(stat(join(workspace, ".pbot")), { code: "ENOENT" });
   console.log(`Packed Claude command hooks, native plugin validation and standalone CLI passed; extracted Claude hooks and CLI ran without node_modules: personal-bot@${version}, Node ${process.version}.`);
 } finally {

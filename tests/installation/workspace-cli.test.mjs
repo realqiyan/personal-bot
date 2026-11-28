@@ -180,7 +180,7 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   const cached = await run(["status", "--workspace", workspace, "--json"], { env: offline });
   assert.equal(JSON.parse(cached.stdout).version, version);
   const hook = await jsonStdin(run, ["plugin", "codex", "hook"], {
-    hook_event_name: "UserPromptSubmit", cwd: workspace, session_id: "updated", prompt: "input",
+    hook_event_name: "SessionStart", source: "startup", cwd: workspace, session_id: "updated",
   }, { env: offline });
   const context = JSON.parse(hook.hookSpecificOutput.additionalContext.split("\n\n").at(-1));
   assert.equal(context.workspaceRoot, workspace);

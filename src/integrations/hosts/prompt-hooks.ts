@@ -18,12 +18,9 @@ export function parsePromptEvent(value: unknown): HostEvent {
   if (name !== "Stop" && name !== "UserPromptSubmit" && name !== "SessionStart") return { kind: "ignore" };
   if (typeof value.agent_id === "string") return { kind: "ignore" };
   requireThat(typeof value.cwd === "string", "插件 hook 缺少工作目录。");
-  if (name === "Stop") return { kind: "record-history", cwd: value.cwd, raw: value };
-  if (name === "SessionStart") {
-    if (value.source === "resume" || value.source === "compact") return { kind: "ignore" };
-    return { kind: "inject-context", role: "coordinator", isSessionStart: true, noticesOnly: true, cwd: value.cwd, raw: value };
-  }
-  return { kind: "inject-context", role: "coordinator", cwd: value.cwd, raw: value };
+  if (name !== "SessionStart") return { kind: "record-history", cwd: value.cwd, raw: value };
+  if (value.source === "resume" || value.source === "compact") return { kind: "ignore" };
+  return { kind: "inject-context", role: "coordinator", isSessionStart: true, cwd: value.cwd, raw: value };
 }
 
 export const promptHooks = {

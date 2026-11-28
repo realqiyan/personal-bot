@@ -140,5 +140,5 @@ pbot update [--workspace <目录>]
 | --- | --- |
 | Pi | 执行 `/reload` 或重启 Pi |
 | dsh | 重启 dsh 服务或桌面应用 |
-| Claude Code | 下次 hook 与 CLI/MCP 调用直接读取当前文件 |
+| Claude Code、Codex、Qoder CLI | 新主会话在 `SessionStart` 加载角色提示和技能索引。历史 hook 与 CLI/MCP 调用各自读取当前配置 |
 | Antigravity | 新会话 `SessionStart`、后续 `PreToolUse` 及 CLI/MCP 调用直接读取当前文件 |

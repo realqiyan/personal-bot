@@ -32,6 +32,7 @@ test("disabled command hooks use the bound root and leave workspace and user dat
   const status = await run(["status"]);
   assert.equal(status.workspaceRoot, workspace);
   assert.equal(status.configuration.enabled, false);
+  assert.deepEqual(await hook("SessionStart", { source: "startup" }), {});
   assert.deepEqual(await hook("UserPromptSubmit"), {});
   const skill = skill => hook("PreToolUse", { tool_name: "Skill", tool_input: { skill } });
   assert.equal((await skill("personal-bot:project-maintenance")).hookSpecificOutput.permissionDecision, "deny");
@@ -66,11 +67,14 @@ test("init preserves user configuration and materials without interfering with n
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "User workspace guidance\n");
   assert.equal(await readFile(join(workspace, "CLAUDE.md"), "utf8"), "Native user instructions\n");
   for (const directory of ["areas", "projects", "knowledge", "providers", "scratch", "agents"]) await access(join(workspace, directory));
-  const context = (await hook("UserPromptSubmit")).hookSpecificOutput;
-  assert.equal(context.hookEventName, "UserPromptSubmit");
+  const context = (await hook("SessionStart", { source: "startup" })).hookSpecificOutput;
+  assert.equal(context.hookEventName, "SessionStart");
   const environment = JSON.parse(context.additionalContext.slice(context.additionalContext.lastIndexOf("\n\n") + 2));
   assert.deepEqual(environment, { host: "claude", workspaceRoot: workspace, resourceRoot });
+  for (const prompt of ["first", "second"]) assert.deepEqual(await hook("UserPromptSubmit", { prompt }), {});
+  for (const source of ["resume", "compact"]) assert.deepEqual(await hook("SessionStart", { source }), {});
   // Native Claude subagents (bearing agent_id) are left untouched.
+  assert.deepEqual(await hook("SessionStart", { agent_id: "native-subagent-1" }), {});
   assert.deepEqual(await hook("UserPromptSubmit", { agent_id: "native-subagent-1" }), {});
   assert.deepEqual(await hook("PreToolUse", { tool_name: "Skill", tool_input: { skill: "personal-bot:project-maintenance" } }), {});
   assert.deepEqual(await hook("UserPromptExpansion", { expansion_type: "slash_command", command_name: "personal-bot:project-maintenance" }), {});
@@ -86,7 +90,10 @@ test("invalid configuration remains read-only and managed ACP targets skip dupli
   assert.equal((await run(["status"])).configuration.enabled, false);
   await assert.rejects(run(["init"]));
   assert.equal(await readFile(join(workspace, ".pbot/config.json"), "utf8"), invalid);
+  assert.deepEqual(await hook("SessionStart"), {});
+  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   env.PBOT_SUBAGENT_RUN_ID = "managed-target";
+  assert.deepEqual(await hook("SessionStart"), {});
   assert.deepEqual(await hook("UserPromptSubmit"), {});
 });
 
@@ -98,7 +105,7 @@ test("Claude hooks inject workspace .agents/skills metadata and honor optional f
   await writeFile(join(workspace, "AGENTS.md"), "ROOT_AGENTS_MARKER\n");
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
 
-  const full = (await hook("UserPromptSubmit")).hookSpecificOutput.additionalContext;
+  const full = (await hook("SessionStart")).hookSpecificOutput.additionalContext;
   assert.ok(full.includes("ROOT_AGENTS_MARKER"));
   assert.ok(full.includes("data-audit"));
   assert.ok(full.includes(".agents/skills/data-audit/SKILL.md"));
@@ -108,13 +115,14 @@ test("Claude hooks inject workspace .agents/skills metadata and honor optional f
 
   // Prompts disabled, skills still enabled -> injects workspace skills index only, omits workspace/AGENTS prompts.
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { prompts: false, skills: true } }));
-  const skillsOnly = (await hook("UserPromptSubmit")).hookSpecificOutput.additionalContext;
+  const skillsOnly = (await hook("SessionStart")).hookSpecificOutput.additionalContext;
   assert.equal(skillsOnly.includes("ROOT_AGENTS_MARKER"), false);
   assert.ok(skillsOnly.includes("data-audit"));
   assert.deepEqual(await hook("PreToolUse", { tool_name: "Skill", tool_input: { skill: "personal-bot:project-maintenance" } }), {});
 
   // Worker-only mode (prompts: false, skills: false, mcp: false) -> skips prompt injection and gates bundled skills.
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { prompts: false, skills: false, mcp: false } }));
+  assert.deepEqual(await hook("SessionStart"), {});
   assert.deepEqual(await hook("UserPromptSubmit"), {});
   assert.equal((await hook("PreToolUse", { tool_name: "Skill", tool_input: { skill: "personal-bot:project-maintenance" } })).hookSpecificOutput.permissionDecision, "deny");
   assert.deepEqual(await hook("PreToolUse", { tool_name: "Skill", tool_input: { skill: "personal-bot:pbot" } }), {});

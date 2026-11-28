@@ -3,7 +3,7 @@ import { requireThat } from "../../../common/validation.js";
 import type { HostEvent, PluginHostAdapter } from "../../../model/plugin-host.js";
 import { parsePromptEvent, pluginWorkspaceRoot, promptHooks } from "../prompt-hooks.js";
 
-const supportedEvents = ["UserPromptSubmit", "PreToolUse", "UserPromptExpansion", "Stop"];
+const supportedEvents = ["SessionStart", "UserPromptSubmit", "PreToolUse", "UserPromptExpansion", "Stop"];
 const boundWorkspaceRoot = () => process.env.CLAUDE_PROJECT_DIR;
 
 export async function claudeWorkspaceRoot(cwd: string, projectDirectory = boundWorkspaceRoot()): Promise<string> {
