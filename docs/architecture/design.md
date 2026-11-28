@@ -64,7 +64,7 @@
 | `<workspace>/AGENTS.md`、`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/` | 用户工作区资料（`init` 只补缺、不覆盖） |
 | `<workspace>/.pbot/history/raw/[<YYYY>/<MM>/]<id>.json` | 全宿主（Pi、dsh、Claude Code、Antigravity 等）原始问答与已知分支（默认按 UTC `YYYY/MM/` 分层，可配置 `history.layout: "flat"` 切回平铺；各自只写本宿主来源） |
 | `<workspace>/.pbot/history/summaries/<dimension>/[<YYYY>/<MM>/]<id>.json` | 按维度派生的摘要产物（内置 `session` 与 `monthly` 月度汇总，由 `SummaryRunner` 按 `.write-summary-<dimension>` 锁并发生成，携带来源指纹支持去重与增量更新，可独立重建，损坏不影响原始问答查询） |
-| `~/.pbot/subagents/<id>/`（或 `PBOT_MCP_AGENT_DIR` / `PLUGIN_DATA/subagents`） | MCP `worker_*` 的控制记录（`descriptor.json`、`launch.json`、`acp-session.json`、`acp-process.json`、`acp-model.json`、`inbox/`、`completions/`、`reports/`、`permissions/`、`elicitations/`） |
+| `<workspace>/.pbot/subagents/<id>/`（或 `PBOT_MCP_AGENT_DIR`） | MCP `worker_*` 的控制记录（`descriptor.json`、`launch.json`、`acp-session.json`、`acp-process.json`、`acp-model.json`、`inbox/`、`completions/`、`reports/`、`permissions/`、`elicitations/`） |
 
 - `atomic-json` 先校验对象再写入临时文件并原子替换，拒绝符号链接、路径越界与特殊文件；短目录锁（`.control` / `.write-<host>`）串行化控制写操作。
 - 兼容线规则：发布版本遵循 `package.json` 的 `MAJOR.MINOR.PATCH`，1.0 前按次版本、之后按主版本判断控制记录兼容性，不引入自动迁移或存储版本计数器。
@@ -73,7 +73,7 @@
 
 `bin/pbot.mjs` 直接委派给独立打包的 `lib/extension/cli.js`（同时保留 `lib/extension/workspace-cli.js` 兼容入口供既有插件技能调用），由 `src/extension/cli/index.ts` 统一负责参数提取（`--workspace`、`--json`、`--help`）、本地探针（`--version`、`--at-least`）、工作区版本自动更新中间件与声明式命令分发：
 - `pbot init|status` 与 `pbot history status|list|summary|migrate|search|read`：与 Pi/dsh 共用 `src/extension/history/command.ts`。根目录、精确版本和输出契约见[历史与 CLI 指南](../guides/history.md)。
-- `pbot upgrade|update [--workspace <dir>] [--version <ver>] [--hosts <h1,h2>] [--dsh-profile <name>] [--json]`：统一升级全局 CLI 与当前工作区已绑定的各宿主插件。
+- `pbot upgrade|update [--workspace <dir>] [--version <ver>] [--hosts <h1,h2>] [--dsh-profile <name>] [--json]`：统一升级全局 CLI 与本机/当前工作区已安装的各宿主插件。
 - `pbot mcp [list|add|remove ...]`：无参数时运行独立打包的 `lib/extension/mcp.js` 供任意 MCP 客户端连接；带子命令时管理工作区 `.pbot/mcp.json`。
 - `pbot plugin <host> hook|init|status`：经 `PluginHostRegistry` 运行轻插件宿主的无状态 hook 或工作区命令。
 - `pbot install <host|all> [--workspace <dir>] [--dsh-profile <name>] [--json]`：经 `HostInstallerRegistry` 为指定宿主或本机已安装的各宿主统一安装插件。

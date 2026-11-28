@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { object } from "../../common/json.js";
@@ -62,10 +61,9 @@ export const mcpWorkerOnlyInstructions = buildMcpInstructions({ workspaceMcp: fa
 
 export const mcpInstructions = buildMcpInstructions({ workspaceMcp: true, history: true });
 
-export function defaultWorkerDirectory(): string {
+export function defaultWorkerDirectory(workspaceRoot: string): string {
   if (process.env.PBOT_MCP_AGENT_DIR) return process.env.PBOT_MCP_AGENT_DIR;
-  if (process.env.PLUGIN_DATA) return join(process.env.PLUGIN_DATA, "subagents");
-  return join(homedir(), ".pbot/subagents");
+  return join(workspaceRoot, ".pbot", "subagents");
 }
 
 function workerCommandTool(name: string): McpWorkerToolName | undefined {
@@ -185,14 +183,14 @@ export class McpWorkerRuntime {
   readonly #services = new Map<string, { service: AgentService; host: AcpWorkerHost; owner: AgentOwner }>();
   readonly #bridge = new WorkspaceMcpBridge();
   readonly #sessionId: string;
-  readonly #directory: string;
+  readonly #directory: string | undefined;
   readonly #defaultBackend: string | undefined;
   readonly #nativeWorkspaceMcp: boolean;
   readonly #nativeHistory: boolean;
   #closing: Promise<void> | undefined;
 
   constructor(
-    directory = defaultWorkerDirectory(),
+    directory?: string,
     sessionId = process.env.PBOT_MCP_SESSION_ID || ("mcp-" + randomUUID()),
     defaultBackend = process.env.PBOT_HOST || undefined,
     nativeWorkspaceMcp = /^(1|true)$/i.test(process.env.PBOT_NATIVE_WORKSPACE_MCP ?? ""),
@@ -216,7 +214,7 @@ export class McpWorkerRuntime {
       env: {
         PBOT_HOST: this.#defaultBackend,
         PBOT_WORKSPACE_ROOT: root,
-        PBOT_MCP_AGENT_DIR: this.#directory,
+        PBOT_MCP_AGENT_DIR: this.#directory ?? defaultWorkerDirectory(root),
         PBOT_MCP_SESSION_ID: this.#sessionId,
         PBOT_NATIVE_WORKSPACE_MCP: "1",
         PBOT_NATIVE_HISTORY: "1",
@@ -251,10 +249,11 @@ export class McpWorkerRuntime {
   private workerService(root: string, commands: AcpCommands = {}) {
     let entry = this.#services.get(root);
     if (!entry) {
-      const host = new AcpWorkerHost(this.#directory, commands);
+      const directory = this.#directory ?? defaultWorkerDirectory(root);
+      const host = new AcpWorkerHost(directory, commands);
       entry = {
         host,
-        service: new AgentService(root, this.#directory, host),
+        service: new AgentService(root, directory, host),
         owner: { sessionId: this.#sessionId, leaf: null, branch: [] },
       };
       this.#services.set(root, entry);

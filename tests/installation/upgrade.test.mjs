@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { HostUpgraderRegistry, listHostUpgraders } from "../../dist/integrations/installation/upgraders/registry.js";
-import { inferDshProfile } from "../../dist/integrations/installation/upgraders/dsh.js";
 import { executeWorkspaceUpgrade, parseUpgradeArgs } from "../../dist/services/installation/upgrade-service.js";
-import { workspacePluginDrift } from "../../dist/services/workspace/plugin-releases.js";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const cliEntry = resolve(repoRoot, "bin/pbot.mjs");
@@ -26,13 +23,6 @@ async function writeExecutable(dir, name, content) {
   return path;
 }
 
-async function bindHost(home, workspace, host, binding) {
-  const key = createHash("sha256").update(workspace).digest("hex");
-  const dir = join(home, ".pbot", "workspaces", key);
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, `${encodeURIComponent(host)}.json`), JSON.stringify(binding), "utf8");
-}
-
 test("parseUpgradeArgs parses flags and rejects invalid inputs", () => {
   assert.deepEqual(parseUpgradeArgs([]), { help: false, json: false });
   assert.deepEqual(
@@ -44,29 +34,17 @@ test("parseUpgradeArgs parses flags and rejects invalid inputs", () => {
   assert.throws(() => parseUpgradeArgs(["--unknown"]));
 });
 
-test("workspacePluginDrift detects version mismatch across hosts", () => {
-  assert.equal(workspacePluginDrift({}).outOfSync, false);
-  assert.equal(workspacePluginDrift({ claude: "0.3.3" }).outOfSync, false);
-  assert.equal(workspacePluginDrift({ claude: "0.3.3", codex: "0.3.3" }).outOfSync, false);
-  const drift = workspacePluginDrift({ claude: "0.3.3", codex: "0.3.1" });
-  assert.equal(drift.outOfSync, true);
-  assert.equal(drift.highest, "0.3.3");
-  assert.equal(drift.lowest, "0.3.1");
-});
-
 test("HostUpgraderRegistry isolates hosts and supports custom upgrader extension without modifying core orchestration", async () => {
   const builtIns = listHostUpgraders();
   for (const host of ["pi", "claude", "antigravity", "codex", "qoder", "dsh"]) {
     assert.ok(builtIns.includes(host), `missing built-in upgrader: ${host}`);
   }
-  assert.equal(inferDshProfile("/Users/me/.dsh/profiles/pbot/node_modules/personal-bot/package.json"), "pbot");
-  assert.equal(inferDshProfile("/Users/me/other/package.json"), undefined);
 
   const registry = new HostUpgraderRegistry();
   registry.register({
     host: "custom-host",
     async upgrade(ctx) {
-      return { host: "custom-host", state: "updated", previousVersion: ctx.currentVersion, version: ctx.targetVersion, detail: "custom upgraded" };
+      return { host: "custom-host", state: "updated", version: ctx.targetVersion, detail: "custom upgraded" };
     },
   });
   registry.register({
@@ -82,15 +60,14 @@ test("HostUpgraderRegistry isolates hosts and supports custom upgrader extension
     targetVersion: "0.3.3",
     cli: { state: "up-to-date", previousVersion: "0.3.3", version: "0.3.3", detail: "ok" },
     targets: [
-      { host: "failing-host", currentVersion: "0.3.1" },
-      { host: "custom-host", currentVersion: "0.3.1" },
-      { host: "unregistered-host", currentVersion: "0.3.1" },
+      { host: "failing-host" },
+      { host: "custom-host" },
+      { host: "unregistered-host" },
     ],
     resolveUpgrader: host => registry.get(host),
-    createContext: target => ({
+    createContext: () => ({
       workspace: "/tmp/ws",
       targetVersion: "0.3.3",
-      ...(target.currentVersion ? { currentVersion: target.currentVersion } : {}),
       packageRoot: repoRoot,
       env: process.env,
       signal: controller.signal,
@@ -109,31 +86,21 @@ test("HostUpgraderRegistry isolates hosts and supports custom upgrader extension
   assert.equal(summary.results[2].state, "skipped");
 });
 
-test("pbot upgrade and update unify bound hosts in a workspace while preserving scopes and isolating failures", async () => {
+test("pbot update discovers installed hosts via official host CLIs without runtime bindings", async () => {
   const home = await makeTempDir("pbot-upgrade-home-");
   const workspace = await makeTempDir("pbot-upgrade-ws-");
   const binDir = await makeTempDir("pbot-upgrade-bin-");
   const logFile = join(home, "invocations.log");
 
   try {
-    // Enable workspace
     await mkdir(join(workspace, ".pbot"), { recursive: true });
     await writeFile(join(workspace, ".pbot", "config.json"), JSON.stringify({ enabled: true }), "utf8");
 
-    // Create a fake dsh profile binding manifest
-    const dshManifest = join(home, ".dsh", "profiles", "pbot", "node_modules", "personal-bot", "package.json");
-    await mkdir(resolve(dshManifest, ".."), { recursive: true });
-    await writeFile(dshManifest, JSON.stringify({ name: "personal-bot", version: "0.3.1" }), "utf8");
+    // Local Pi workspace installation at older version
+    const piManifest = join(workspace, ".pi", "npm", "node_modules", "personal-bot", "package.json");
+    await mkdir(resolve(piManifest, ".."), { recursive: true });
+    await writeFile(piManifest, JSON.stringify({ name: "personal-bot", version: "0.3.1" }), "utf8");
 
-    // Bind multiple hosts at older/mixed versions to trigger drift
-    await bindHost(home, workspace, "claude", "0.3.1");
-    await bindHost(home, workspace, "antigravity", "0.3.1");
-    await bindHost(home, workspace, "codex", "0.3.1");
-    await bindHost(home, workspace, "qoder", currentVersion); // already up-to-date
-    await bindHost(home, workspace, "pi", "0.3.1");
-    await bindHost(home, workspace, "dsh", dshManifest);
-
-    // Fake host CLIs that record invocations
     const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
     await writeExecutable(binDir, "claude", `#!/bin/sh
 ${logger}
@@ -143,11 +110,39 @@ if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
 fi
 exit 0
 `);
-    await writeExecutable(binDir, "agy", `#!/bin/sh\n${logger}\nexit 0\n`);
-    await writeExecutable(binDir, "codex", `#!/bin/sh\n${logger}\nexit 0\n`);
-    await writeExecutable(binDir, "qodercli", `#!/bin/sh\n${logger}\nexit 0\n`);
+    await writeExecutable(binDir, "agy", `#!/bin/sh
+${logger}
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '[{"name":"personal-bot","version":"0.3.1","enabled":true}]\\n'
+  exit 0
+fi
+exit 0
+`);
+    await writeExecutable(binDir, "codex", `#!/bin/sh
+${logger}
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '{"installed":[{"pluginId":"personal-bot@pbot-local","name":"personal-bot","version":"0.3.1","installed":true}],"available":[]}\\n'
+  exit 0
+fi
+exit 0
+`);
+    await writeExecutable(binDir, "qodercli", `#!/bin/sh
+${logger}
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '[{"id":"personal-bot@local","name":"personal-bot","version":"%s","scope":"user"}]\\n' ${JSON.stringify(currentVersion)}
+  exit 0
+fi
+exit 0
+`);
     await writeExecutable(binDir, "pi", `#!/bin/sh\n${logger}\nexit 0\n`);
-    await writeExecutable(binDir, "dsh", `#!/bin/sh\n${logger}\nexit 0\n`);
+    await writeExecutable(binDir, "dsh", `#!/bin/sh
+${logger}
+if [ "$1" = "plugin" ] && [ "$4" = "list" ]; then
+  printf '[{"name":"dsh-profile-pbot","dependencies":{"personal-bot":{"version":"0.3.1"}}}]\\n'
+  exit 0
+fi
+exit 0
+`);
 
     const env = {
       ...process.env,
@@ -155,16 +150,6 @@ exit 0
       PATH: `${binDir}:${process.env.PATH ?? ""}`,
     };
 
-    // 1. pbot status should report outOfSync: true
-    const statusRun = spawnSync(process.execPath, [cliEntry, "status", "--workspace", workspace, "--json"], {
-      env,
-      encoding: "utf8",
-    });
-    assert.equal(statusRun.status, 0, statusRun.stderr);
-    const statusJson = JSON.parse(statusRun.stdout);
-    assert.equal(statusJson.outOfSync, true);
-
-    // 2. pbot update (alias for upgrade) with --version <currentVersion>
     const upgradeRun = spawnSync(
       process.execPath,
       [cliEntry, "update", "--workspace", workspace, "--version", currentVersion, "--json"],
@@ -202,17 +187,22 @@ exit 0
   }
 });
 
-test("pi upgrader skips non-npm custom sources and dsh skips when profile cannot be inferred", async () => {
+test("upgraders skip hosts where personal-bot is not installed or uses non-npm custom source", async () => {
   const home = await makeTempDir("pbot-upgrade-skip-home-");
   const workspace = await makeTempDir("pbot-upgrade-skip-ws-");
   const binDir = await makeTempDir("pbot-upgrade-skip-bin-");
+  const logFile = join(home, "invocations.log");
   try {
     await mkdir(join(workspace, ".pi"), { recursive: true });
     await writeFile(join(workspace, ".pi", "settings.json"), JSON.stringify({ packages: ["/local/dev/personal-bot"] }), "utf8");
-    await bindHost(home, workspace, "pi", "0.3.1");
-    await bindHost(home, workspace, "dsh", "0.3.1");
-    await writeExecutable(binDir, "pi", "#!/bin/sh\nexit 1\n");
-    await writeExecutable(binDir, "dsh", "#!/bin/sh\nexit 1\n");
+
+    const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
+    await writeExecutable(binDir, "claude", `#!/bin/sh\n${logger}\nprintf '[]\\n'\nexit 0\n`);
+    await writeExecutable(binDir, "agy", `#!/bin/sh\n${logger}\nprintf '[]\\n'\nexit 0\n`);
+    await writeExecutable(binDir, "codex", `#!/bin/sh\n${logger}\necho "marketplace not found" >&2\nexit 1\n`);
+    await writeExecutable(binDir, "qodercli", `#!/bin/sh\n${logger}\nprintf '[]\\n'\nexit 0\n`);
+    await writeExecutable(binDir, "pi", `#!/bin/sh\n${logger}\nexit 1\n`);
+    await writeExecutable(binDir, "dsh", `#!/bin/sh\n${logger}\nprintf '[{"name":"dsh-profile-pbot","dependencies":{}}]\\n'\nexit 0\n`);
 
     const env = { ...process.env, HOME: home, PATH: `${binDir}:${process.env.PATH ?? ""}` };
     const run = spawnSync(
@@ -222,9 +212,13 @@ test("pi upgrader skips non-npm custom sources and dsh skips when profile cannot
     );
     assert.equal(run.status, 0, run.stderr + "\n" + run.stdout);
     const summary = JSON.parse(run.stdout);
+    assert.equal(summary.ok, true);
     const byHost = Object.fromEntries(summary.results.map(item => [item.host, item]));
-    assert.equal(byHost.pi.state, "skipped");
-    assert.equal(byHost.dsh.state, "skipped");
+    for (const host of ["pi", "claude", "antigravity", "codex", "qoder", "dsh"]) {
+      assert.equal(byHost[host].state, "skipped", `expected ${host} to be skipped`);
+    }
+    const log = await readFile(logFile, "utf8");
+    assert.doesNotMatch(log, /install|update|add/);
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(workspace, { recursive: true, force: true });

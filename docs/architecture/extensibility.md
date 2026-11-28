@@ -103,5 +103,5 @@ HostUpgraderRegistry (src/integrations/installation/upgraders/registry.ts)
 ```
 
 - `HostUpgrader` 契约定义在 `src/model/installation.ts`（`host: string` + `upgrade(context): Promise<HostUpgradeResult>`）。
-- 升级编排主链路只按当前工作区绑定的宿主列表（`~/.pbot/workspaces/<hash>/*.json` 与本地 `.pi/`）动态查表调用，不感知具体宿主实现；单宿主失败或跳过不阻塞其余宿主。
+- 升级编排主链路默认遍历 `HostUpgraderRegistry` 中已注册的全部宿主（或 `--hosts` 指定列表）动态查表调用，由各宿主适配器通过官方 CLI 自查是否安装与当前版本，不读取宿主私有文件，也不感知具体宿主实现；单宿主失败或跳过不阻塞其余宿主。
 - 接入新宿主升级能力只需新增 `src/integrations/installation/upgraders/<host>.ts` 并在 `registry.ts` 注册，无需修改 `upgrade-service.ts` 或 `upgrade.ts`。

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { access, chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -54,7 +54,6 @@ test("inactive workspaces and local version probes leave npm untouched", async t
     } else result = JSON.parse((await status).stdout);
     assert.equal(result.configuration.enabled, false);
     assert.equal(result.minimumCliVersion, null);
-    assert.deepEqual(result.plugins, {});
     await assert.rejects(run(["history", "status", "--workspace", workspace]), error => error.code === 1 && error.stderr.includes(config));
     assert.equal((await jsonStdin(run, ["mcp"], init, { env: hostEnv })).result.serverInfo.version, manifest.version);
     assert.deepEqual(await jsonStdin(run, ["plugin", "codex", "hook"], hook, { env: hostEnv }), {});
@@ -65,33 +64,6 @@ test("inactive workspaces and local version probes leave npm untouched", async t
     assert.equal((await run([flag], { cwd: workspace, env: hostEnv })).stdout.trim(), manifest.version);
   }
   await assert.rejects(access(env.npm_config_cache), { code: "ENOENT" });
-});
-
-test("a read-only binding cache allows host hooks and other readable bindings", async t => {
-  const { cwd, workspace, env, run } = await fixture(t);
-  await run(["init", "--workspace", workspace]);
-  const home = join(cwd, "readonly-home");
-  await mkdir(home, { mode: 0o555 });
-  const options = { cwd: workspace, env: { ...env, HOME: home, PBOT_PLUGIN_VERSION: manifest.version } };
-  const payload = { hook_event_name: "UserPromptSubmit", cwd: workspace, session_id: "readonly", prompt: "input" };
-  const hook = () => jsonStdin(run, ["plugin", "codex", "hook"], payload, options);
-  const status = async () => JSON.parse((await run(["status", "--json"], options)).stdout);
-  try {
-    assert.equal((await hook()).hookSpecificOutput.hookEventName, "UserPromptSubmit");
-    if (process.getuid() !== 0) assert.deepEqual(await readdir(home), []);
-  } finally { await chmod(home, 0o700); }
-  await hook();
-  await run(["plugin", "qoder", "init"], options);
-  const bindings = join(home, ".pbot/workspaces", createHash("sha256").update(workspace).digest("hex"));
-  const file = join(bindings, "codex.json");
-  assert.deepEqual((await status()).plugins, { codex: manifest.version, qoder: manifest.version });
-  await chmod(file, 0);
-  try {
-    assert.equal((await hook()).hookSpecificOutput.hookEventName, "UserPromptSubmit");
-    if (process.getuid() !== 0) assert.deepEqual((await status()).plugins, { qoder: manifest.version });
-  } finally { await chmod(file, 0o600); }
-  await writeFile(file, "invalid");
-  await assert.rejects(status(), error => error.stderr.includes("codex.json"));
 });
 
 test("workspace CLI binds roots, queries archives, reports partial failures, and migrates only on request", async t => {
@@ -240,23 +212,4 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   await assert.rejects(run(["init", "--workspace", fresh], { env: { ...offline, PBOT_PLUGIN_VERSION: `${major}.${minor + 11}.0` } }));
   await assert.rejects(access(fresh), { code: "ENOENT" });
   assert.equal((await run(["--version"])).stdout.trim(), manifest.version);
-});
-
-test("host bindings follow the installed manifest, drop removed installs and stay workspace-local", async t => {
-  const { cwd, workspace, env, run } = await fixture(t);
-  await run(["init", "--workspace", workspace]);
-  const plugin = join(cwd, "installed plugin.json");
-  const bind = async host => exec(process.execPath, [resolve("lib/plugin.js"), host, "init"], {
-    cwd: workspace, env: { ...env, PBOT_PLUGIN_MANIFEST: plugin },
-  });
-  await writeFile(plugin, JSON.stringify({ name: "personal-bot", version: "0.1.0" }));
-  await Promise.all([bind("codex"), bind("qoder")]);
-  const status = async () => JSON.parse((await run(["status", "--workspace", workspace, "--json"])).stdout);
-  assert.deepEqual((await status()).plugins, { codex: "0.1.0", qoder: "0.1.0" });
-  await writeFile(plugin, JSON.stringify({ name: "personal-bot", version: "0.2.0" }));
-  assert.equal((await status()).minimumCliVersion, "0.2.0");
-  assert.equal((await status()).version, manifest.version);
-  assert.deepEqual(JSON.parse((await run(["status", "--workspace", join(workspace, "projects")])).stdout).plugins, {});
-  await rm(plugin);
-  assert.deepEqual((await status()).plugins, {});
 });

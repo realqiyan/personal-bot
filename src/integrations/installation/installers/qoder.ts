@@ -22,7 +22,7 @@ export const qoderInstaller: HostInstaller = {
       return {
         host: this.host,
         state: context.explicit ? "failed" : "skipped",
-        scope: "user",
+        scope: "project",
         detail: "未找到 Qoder CLI（qodercli）。请先安装 Qoder CLI 后重试。",
       };
     }
@@ -32,17 +32,17 @@ export const qoderInstaller: HostInstaller = {
       return {
         host: this.host,
         state: "failed",
-        scope: "user",
+        scope: "project",
         detail: `缺少 Qoder CLI 插件构建产物：${pluginDir}。请先运行 npm run build。`,
       };
     }
-    await context.run(qodercli, ["plugin", "install", pluginDir], context.workspace);
+    await context.run(qodercli, ["plugin", "install", pluginDir, "--scope", "project"], context.workspace);
     return {
       host: this.host,
       state: "installed",
       version: bundledVersion,
-      scope: "user",
-      detail: `已通过 qodercli plugin install 安装 Qoder CLI 插件（${bundledVersion}）。`,
+      scope: "project",
+      detail: `已通过 qodercli plugin install（project 作用域）安装 Qoder CLI 插件（${bundledVersion}）。`,
       nextStep: "在目标工作区执行 pbot plugin qoder init 启用 Personal Bot。",
     };
   },

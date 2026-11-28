@@ -2,26 +2,21 @@ import { mkdir, stat } from "node:fs/promises";
 import { requireThat } from "../../../common/validation.js";
 import { packageVersion } from "../../../common/version.js";
 import { minimumCliRelease } from "../../../integrations/installation/cli-update.js";
-import { workspacePluginDrift, workspacePluginReleases } from "../../../services/workspace/plugin-releases.js";
 import { readWorkspaceConfig } from "../../../services/workspace/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import { printJson, requireNoExtraArgs, resolveCliWorkspace } from "../args.js";
 import type { CliCommand } from "../types.js";
 
 const initUsage = "用法：pbot init [--workspace <目录>] [--json]\n初始化共享工作区资料并启用 Personal Bot。";
-const statusUsage = "用法：pbot status [--workspace <目录>] [--json]\n查看工作区根目录、CLI 版本、各宿主插件版本、同步状态与配置。";
+const statusUsage = "用法：pbot status [--workspace <目录>] [--json]\n查看工作区根目录、CLI 版本与配置。";
 
 async function reportWorkspaceStatus(root: string, compact: boolean, checkRelease: boolean): Promise<number> {
   const configuration = await readWorkspaceConfig(root);
   const active = checkRelease || configuration.enabled;
-  const plugins = active ? workspacePluginReleases(root) : {};
-  const required = active ? await minimumCliRelease(root, plugins) : undefined;
-  const drift = workspacePluginDrift(plugins);
+  const required = active ? await minimumCliRelease(root) : undefined;
   printJson({
     workspaceRoot: root,
     version: packageVersion,
-    plugins,
-    outOfSync: drift.outOfSync,
     minimumCliVersion: required ?? null,
     configuration,
   }, compact);
@@ -54,7 +49,7 @@ export const initCommand: CliCommand = {
 
 export const statusCommand: CliCommand = {
   name: "status",
-  summary: "查看工作区状态、插件版本与配置",
+  summary: "查看工作区状态、CLI 版本与配置",
   usage: statusUsage,
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,

@@ -1,13 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { valid } from "semver";
-import { object } from "../../../common/json.js";
 import { checkStableVersion } from "../../../common/package-source.js";
 import { packageRoot } from "../../../common/paths.js";
 import { packageVersion } from "../../../common/version.js";
 import { execCliEntry, upgradeManagedGlobalCli } from "../../../integrations/installation/cli-update.js";
 import { findExecutable, SetupProcesses } from "../../../integrations/installation/processes.js";
-import { getHostUpgrader } from "../../../integrations/installation/upgraders/registry.js";
+import { getHostUpgrader, listHostUpgraders } from "../../../integrations/installation/upgraders/registry.js";
 import type { CliUpgradeSummary, HostUpgradeResult, WorkspaceUpgradeSummary } from "../../../model/installation.js";
 import {
   executeWorkspaceUpgrade,
@@ -15,7 +12,6 @@ import {
   upgradeUsage,
   type WorkspaceUpgradeTarget,
 } from "../../../services/installation/upgrade-service.js";
-import { workspacePluginBindings } from "../../../services/workspace/plugin-releases.js";
 import { CliError, resolveCliWorkspace, withSignals } from "../args.js";
 import type { CliCommand } from "../types.js";
 
@@ -29,31 +25,9 @@ async function latestStableVersion(processes: SetupProcesses, cwd: string): Prom
   return checkStableVersion(value.version, value.engines?.node);
 }
 
-async function discoverWorkspaceTargets(workspace: string, requestedHosts?: readonly string[]): Promise<WorkspaceUpgradeTarget[]> {
-  const bindings = workspacePluginBindings(workspace);
-  const byHost = new Map<string, WorkspaceUpgradeTarget>();
-  for (const [host, entry] of Object.entries(bindings)) {
-    byHost.set(host, {
-      host,
-      currentVersion: entry.version,
-      ...(entry.bindingPath ? { bindingPath: entry.bindingPath } : {}),
-    });
-  }
-  if (!byHost.has("pi")) {
-    const localPiManifest = join(workspace, ".pi", "npm", "node_modules", "personal-bot", "package.json");
-    try {
-      const manifest: unknown = JSON.parse(await readFile(localPiManifest, "utf8"));
-      if (object(manifest) && manifest.name === "personal-bot" && typeof manifest.version === "string" && valid(manifest.version)) {
-        byHost.set("pi", { host: "pi", currentVersion: manifest.version, bindingPath: localPiManifest });
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  if (requestedHosts) {
-    return requestedHosts.map(host => byHost.get(host) ?? { host });
-  }
-  return [...byHost.values()].sort((a, b) => a.host.localeCompare(b.host));
+function resolveUpgradeTargets(requestedHosts?: readonly string[]): WorkspaceUpgradeTarget[] {
+  const hosts = requestedHosts ?? listHostUpgraders();
+  return hosts.map(host => ({ host }));
 }
 
 function formatLine(result: HostUpgradeResult): string {
@@ -70,7 +44,7 @@ function printHumanSummary(summary: WorkspaceUpgradeSummary): void {
   console.log(`目标版本：${summary.targetVersion}`);
   console.log(`[${summary.cli.state}] cli ${summary.cli.previousVersion} → ${summary.cli.version}: ${summary.cli.detail}`);
   if (!summary.results.length) {
-    console.log("当前工作区尚未绑定任何宿主插件。如需指定宿主，可传入 --hosts <宿主列表>。");
+    console.log("未注册任何宿主升级适配器。");
     return;
   }
   for (const result of summary.results) console.log(formatLine(result));
@@ -79,7 +53,7 @@ function printHumanSummary(summary: WorkspaceUpgradeSummary): void {
 export const upgradeCommand: CliCommand = {
   name: "upgrade",
   aliases: ["update"],
-  summary: "统一升级全局 CLI 与当前工作区已绑定的各宿主插件",
+  summary: "统一升级全局 CLI 与本机/当前工作区已安装的各宿主插件",
   usage: upgradeUsage,
   updatePolicy: "none",
   supportsWorkspaceFlag: true,
@@ -125,19 +99,17 @@ export const upgradeCommand: CliCommand = {
           };
         }
 
-        const targets = await discoverWorkspaceTargets(workspace, parsed.hosts);
+        const targets = resolveUpgradeTargets(parsed.hosts);
         const summary = await executeWorkspaceUpgrade({
           workspaceRoot: workspace,
           targetVersion,
           cli,
           targets,
           resolveUpgrader: getHostUpgrader,
-          createContext: target => ({
+          createContext: () => ({
             workspace,
             targetVersion,
-            ...(target.currentVersion ? { currentVersion: target.currentVersion } : {}),
             packageRoot,
-            ...(target.bindingPath ? { bindingPath: target.bindingPath } : {}),
             env: process.env,
             signal: controller.signal,
             options: { dshProfile: parsed.dshProfile },

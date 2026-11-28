@@ -6,8 +6,8 @@ Personal Bot 以标准原生插件接入 Claude Code，提供工作区资料、�
 
 支持 Linux 和 macOS，需要 Node.js 22.19+ 与 Claude Code 2.1.325+：
 
-```text
-/plugin install personal-bot --marketplace realqiyan/personal-bot
+```sh
+claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope project
 ```
 
 在目标工作区启动 Claude 后执行原生管理技能：

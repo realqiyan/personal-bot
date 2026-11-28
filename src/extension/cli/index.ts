@@ -3,7 +3,6 @@ import { pathToFileURL } from "node:url";
 import { gte, valid } from "semver";
 import { packageVersion } from "../../common/version.js";
 import { minimumCliRelease, runUpdatedCli } from "../../integrations/installation/cli-update.js";
-import { workspacePluginReleases } from "../../services/workspace/plugin-releases.js";
 import { readWorkspaceConfig } from "../../services/workspace/workspace-config.js";
 import { CliError, extractCommonFlags, resolveCliWorkspace } from "./args.js";
 import { historyCommand } from "./commands/history.js";
@@ -63,7 +62,7 @@ export function formatRootHelp(): string {
 }
 
 export async function updateForWorkspace(root: string, args: readonly string[], input?: string): Promise<number | undefined> {
-  return runUpdatedCli(await minimumCliRelease(root, workspacePluginReleases(root)), args, input);
+  return runUpdatedCli(await minimumCliRelease(root), args, input);
 }
 
 export async function updateForCommand(args: readonly string[]): Promise<number | undefined> {

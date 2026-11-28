@@ -21,7 +21,7 @@ export default function pbot(pi: ExtensionAPI) {
 
   const lifecycle = new Lifecycle(
     (root, sessionId, configuration) => {
-      const workerDir = defaultWorkerDirectory();
+      const workerDir = defaultWorkerDirectory(root);
       const workers = new McpWorkerRuntime(workerDir, sessionId, "pi");
       return new WorkspaceInstance(root, sessionId, workers, workspaceFeatures(configuration));
     },

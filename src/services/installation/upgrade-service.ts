@@ -19,13 +19,11 @@ export interface UpgradeArgs {
 
 export interface WorkspaceUpgradeTarget {
   host: string;
-  currentVersion?: string;
-  bindingPath?: string;
 }
 
 export const upgradeUsage =
   "用法：pbot upgrade|update [--workspace <目录>] [--version <MAJOR.MINOR.PATCH>] [--hosts <h1,h2>] [--dsh-profile <名称>] [--json]\n" +
-  "将全局 CLI 与当前工作区已绑定的各宿主插件统一升级到 npm 最新稳定版（或指定版本）。";
+  "将全局 CLI 与本机/当前工作区已安装的各宿主插件统一升级到 npm 最新稳定版（或指定版本）。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
   let workspace: string | undefined;
@@ -97,7 +95,6 @@ export async function executeWorkspaceUpgrade(
       result = {
         host: target.host,
         state: "skipped",
-        ...(target.currentVersion ? { previousVersion: target.currentVersion } : {}),
         detail: "未注册该宿主的自动升级适配器，已跳过。",
       };
     } else {
@@ -108,7 +105,6 @@ export async function executeWorkspaceUpgrade(
         result = {
           host: target.host,
           state: "failed",
-          ...(target.currentVersion ? { previousVersion: target.currentVersion } : {}),
           detail: error instanceof Error ? error.message : String(error),
         };
       }

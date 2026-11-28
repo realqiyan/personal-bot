@@ -72,10 +72,10 @@ pbot install claude
 
 - **Pi**（在目标工作区根目录执行）：`pi install --local npm:personal-bot` · [Pi 使用指南](docs/hosts/pi.md)
 - **dsh**（`0.2.2-rc.1+`，Node.js `24.9+`，`pnpm`）：`dsh plugin --profile pbot add personal-bot@latest`（首次创建 profile：`dsh --profile pbot --from-default-profile web --dump-config`） · [dsh 使用指南](docs/hosts/dsh.md)
-- **Claude Code**（`2.1.325+`）：`/plugin install personal-bot --marketplace realqiyan/personal-bot` · [Claude Code 使用指南](docs/hosts/claude-code.md)
+- **Claude Code**（`2.1.325+`）：`claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope project` · [Claude Code 使用指南](docs/hosts/claude-code.md)
 - **Antigravity**（`agy` `1.5+`）：`agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` · [Antigravity 使用指南](docs/hosts/antigravity.md)
 - **Codex**：`codex plugin marketplace add "$(npm root -g)/personal-bot/lib/codex-marketplace" && codex plugin add personal-bot@pbot-local`（安装后在 `/hooks` 信任 hooks） · [Codex 与 Qoder CLI 指南](docs/hosts/codex-qoder.md)
-- **Qoder CLI**：`qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin"` · [Codex 与 Qoder CLI 指南](docs/hosts/codex-qoder.md)
+- **Qoder CLI**：`qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin" --scope project` · [Codex 与 Qoder CLI 指南](docs/hosts/codex-qoder.md)
 - **其他 MCP 宿主（Cursor 等）**：将宿主的 stdio MCP 服务命令配置为 `pbot mcp`（或 `npx personal-bot@latest mcp`）。
 
 ## 使用
@@ -191,13 +191,11 @@ pbot upgrade
 # 等价别名：pbot update
 ```
 
-`pbot upgrade` 会将全局 `pbot` CLI 与当前工作区已绑定的各宿主插件统一升级到 npm 最新稳定版，并保留各宿主原有安装作用域。常用选项：
+`pbot upgrade` 会将全局 `pbot` CLI 与本机/当前工作区已安装的各宿主插件（通过各宿主官方 CLI 查询）统一升级到 npm 最新稳定版，并保留各宿主原有安装作用域。常用选项：
 
 - `--version <x.y.z>`：指定目标版本
 - `--hosts <h1,h2>`：仅升级指定宿主（如 `claude,codex`）
-- `--dsh-profile <名称>`：自动识别失败时显式指定 dsh profile
-
-同一工作区下多个宿主版本不一致时，`pbot status` 会标记 `outOfSync: true`。
+- `--dsh-profile <名称>`：指定 dsh profile（默认 `pbot`）
 
 ### 单宿主手动升级
 
@@ -232,8 +230,7 @@ pbot upgrade
 
 卸载操作不会删除你的工作区资料（`AGENTS.md`、`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`、`.agents/skills/`）或本地状态。如需彻底清理 Personal Bot 状态文件，可手动删除：
 
-- 工作区状态目录：工作区内的 `.pbot/`（含 `config.json`、`mcp.json` 与 `history/`）
-- 用户级缓存与宿主绑定记录：`~/.pbot/`
+- 工作区状态目录：工作区内的 `.pbot/`（含 `config.json`、`mcp.json`、`history/` 与 `subagents/`）
 
 ## 文档与开发
 

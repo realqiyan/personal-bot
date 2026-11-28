@@ -105,7 +105,7 @@ async function writeJson(path, data) {
 
 // Native clients cache these manifests. The installed pbot executable owns the
 // runtime and resources, including optional host bridges for delegated workers.
-async function buildPromptPlugin(host, directory, version, rootVariable) {
+async function buildPromptPlugin(host, directory, version) {
   await rm(directory, { recursive: true, force: true });
   const manifestDir = resolve(directory, `.${host}-plugin`);
   const skillDir = resolve(directory, "skills/pbot");
@@ -120,10 +120,9 @@ async function buildPromptPlugin(host, directory, version, rootVariable) {
   // Version-aware CLIs check the bound workspace before updating. Older launchers need the pinned runtime.
   const launch = `if pbot --at-least 0.3.3 </dev/null >/dev/null 2>&1; then exec pbot "$@"; fi
 exec npx --yes --ignore-scripts --prefer-offline personal-bot@${version} "$@"`;
-  const manifest = `\${${rootVariable}:+\$${rootVariable}/.${host}-plugin/plugin.json}`;
   const command = {
     type: "command",
-    command: `PBOT_PLUGIN_VERSION=${version} PBOT_PLUGIN_MANIFEST="${manifest}" sh -c '${launch}' pbot plugin ${host} hook`,
+    command: `PBOT_PLUGIN_VERSION=${version} sh -c '${launch}' pbot plugin ${host} hook`,
     timeout: 120,
   };
   await writeJson(resolve(directory, "hooks/hooks.json"), {
@@ -141,7 +140,7 @@ async function buildCodexPlugin({ version }) {
   const index = resolve(marketplace, ".agents/plugins");
   await mkdir(index, { recursive: true });
   const path = "./plugins/personal-bot";
-  await buildPromptPlugin("codex", resolve(marketplace, path), version, "PLUGIN_ROOT");
+  await buildPromptPlugin("codex", resolve(marketplace, path), version);
   const agents = resolve(marketplace, path, "skills/pbot/agents");
   await mkdir(agents, { recursive: true });
   await writeFile(resolve(agents, "openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
@@ -154,7 +153,7 @@ async function buildCodexPlugin({ version }) {
 /** Extensible list of plugin host build targets. */
 const pluginTargets = [
   { id: "codex", build: buildCodexPlugin },
-  { id: "qoder", build: ({ version }) => buildPromptPlugin("qoder", resolve(root, "lib/qoder-plugin"), version, "QODER_PLUGIN_ROOT") },
+  { id: "qoder", build: ({ version }) => buildPromptPlugin("qoder", resolve(root, "lib/qoder-plugin"), version) },
   { id: "claude", build: buildClaudePlugin },
   { id: "antigravity", build: buildAntigravityPlugin },
 ];

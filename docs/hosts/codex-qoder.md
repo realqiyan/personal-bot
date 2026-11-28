@@ -23,7 +23,7 @@ codex plugin add personal-bot@pbot-local
 Qoder CLI 支持直接从本地插件目录安装。清单和组件目录格式见 [Qoder 插件参考](https://docs.qoder.com/cli/plugins-reference)。
 
 ```sh
-qodercli plugin install "$pbot_lib/qoder-plugin"
+qodercli plugin install "$pbot_lib/qoder-plugin" --scope project
 ```
 
 ## 工作区与工具

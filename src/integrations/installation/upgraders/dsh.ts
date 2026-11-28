@@ -1,42 +1,64 @@
 import { gte, valid } from "semver";
+import { object } from "../../../common/json.js";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
 
-export function inferDshProfile(bindingPath?: string): string | undefined {
-  if (!bindingPath) return undefined;
-  const normalized = bindingPath.replaceAll("\\", "/");
-  const match = /\/profiles\/([^/]+)\/node_modules\/personal-bot\/package\.json$/.exec(normalized);
-  return match?.[1];
+function parseInstalledVersion(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parsed: unknown = JSON.parse(trimmed);
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of items) {
+    if (!object(item)) continue;
+    const deps = item.dependencies;
+    if (!object(deps)) continue;
+    const pkg = deps["personal-bot"];
+    if (object(pkg) && typeof pkg.version === "string" && valid(pkg.version)) return pkg.version;
+  }
+  return undefined;
 }
 
 export const dshUpgrader: HostUpgrader = {
   host: "dsh",
   async upgrade(context: HostUpgradeContext): Promise<HostUpgradeResult> {
-    if (context.currentVersion && valid(context.currentVersion) && gte(context.currentVersion, context.targetVersion)) {
-      return {
-        host: this.host,
-        state: "up-to-date",
-        previousVersion: context.currentVersion,
-        version: context.currentVersion,
-        detail: "已是最新版本。",
-      };
-    }
-    const profile = context.options.dshProfile || inferDshProfile(context.bindingPath);
-    if (!profile) {
-      return {
-        host: this.host,
-        state: "skipped",
-        ...(context.currentVersion ? { previousVersion: context.currentVersion } : {}),
-        detail: "无法自动识别 dsh profile；请传入 --dsh-profile <名称> 或手动执行：dsh plugin --profile <名称> update personal-bot --latest",
-      };
-    }
+    const profile = context.options.dshProfile || "pbot";
+    const scope = `profile:${profile}`;
     const dsh = context.env.PBOT_DSH_COMMAND || await context.findExecutable("dsh");
     if (!dsh) {
       return {
         host: this.host,
         state: "skipped",
-        ...(context.currentVersion ? { previousVersion: context.currentVersion } : {}),
-        scope: `profile:${profile}`,
+        scope,
         detail: "未找到 dsh CLI（dsh），已跳过。",
+      };
+    }
+    let installedVersion: string | undefined;
+    try {
+      const raw = await context.run(dsh, ["plugin", "--profile", profile, "list", "personal-bot", "--json"], context.workspace);
+      installedVersion = parseInstalledVersion(raw);
+    } catch (error) {
+      return {
+        host: this.host,
+        state: "failed",
+        scope,
+        detail: `查询 dsh profile "${profile}" 插件列表失败：${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    if (!installedVersion) {
+      return {
+        host: this.host,
+        state: "skipped",
+        scope,
+        detail: `dsh profile "${profile}" 中未安装 personal-bot，已跳过。`,
+      };
+    }
+    if (gte(installedVersion, context.targetVersion)) {
+      return {
+        host: this.host,
+        state: "up-to-date",
+        previousVersion: installedVersion,
+        version: installedVersion,
+        scope,
+        detail: "已是最新版本。",
       };
     }
     try {
@@ -45,17 +67,17 @@ export const dshUpgrader: HostUpgrader = {
       return {
         host: this.host,
         state: "failed",
-        ...(context.currentVersion ? { previousVersion: context.currentVersion } : {}),
-        scope: `profile:${profile}`,
+        previousVersion: installedVersion,
+        scope,
         detail: `${error instanceof Error ? error.message : String(error)}（提示：更新 dsh 插件前需先停止对应 profile 的 dsh 服务）`,
       };
     }
     return {
       host: this.host,
       state: "updated",
-      ...(context.currentVersion ? { previousVersion: context.currentVersion } : {}),
+      previousVersion: installedVersion,
       version: context.targetVersion,
-      scope: `profile:${profile}`,
+      scope,
       detail: `已更新 dsh profile "${profile}" 中的 personal-bot。`,
       nextStep: `重新启动 dsh --profile ${profile} 使新版本生效。`,
     };

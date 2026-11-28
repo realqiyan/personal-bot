@@ -72,10 +72,10 @@ Pass `--dsh-profile <name>` to customize the `dsh` profile (defaults to `pbot`).
 
 - **Pi** (in the target workspace): `pi install --local npm:personal-bot` · [Pi Guide](docs/hosts/pi.md)
 - **dsh** (`0.2.2-rc.1+`, Node.js `24.9+`, `pnpm`): `dsh plugin --profile pbot add personal-bot@latest` (first time: `dsh --profile pbot --from-default-profile web --dump-config`) · [dsh Guide](docs/hosts/dsh.md)
-- **Claude Code** (`2.1.325+`): `/plugin install personal-bot --marketplace realqiyan/personal-bot` · [Claude Code Guide](docs/hosts/claude-code.md)
+- **Claude Code** (`2.1.325+`): `claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope project` · [Claude Code Guide](docs/hosts/claude-code.md)
 - **Antigravity** (`agy` `1.5+`): `agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` · [Antigravity Guide](docs/hosts/antigravity.md)
 - **Codex**: `codex plugin marketplace add "$(npm root -g)/personal-bot/lib/codex-marketplace" && codex plugin add personal-bot@pbot-local` (then trust hooks in `/hooks`) · [Codex & Qoder CLI Guide](docs/hosts/codex-qoder.md)
-- **Qoder CLI**: `qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin"` · [Codex & Qoder CLI Guide](docs/hosts/codex-qoder.md)
+- **Qoder CLI**: `qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin" --scope project` · [Codex & Qoder CLI Guide](docs/hosts/codex-qoder.md)
 - **Other MCP Hosts (Cursor, etc.)**: Configure a stdio MCP server pointing to `pbot mcp` (or `npx personal-bot@latest mcp`).
 
 ## Usage
@@ -191,13 +191,11 @@ pbot upgrade
 # Alias: pbot update
 ```
 
-`pbot upgrade` updates the global `pbot` CLI and all host plugins bound to the current workspace to the latest stable npm release while preserving each host's install scope. Useful options:
+`pbot upgrade` updates the global `pbot` CLI and all host plugins installed on this machine or workspace (discovered via each host's official CLI) to the latest stable npm release while preserving each host's install scope. Useful options:
 
 - `--version <x.y.z>`: pin a specific target version
 - `--hosts <h1,h2>`: upgrade only specific hosts (e.g. `claude,codex`)
-- `--dsh-profile <name>`: specify the dsh profile when it cannot be inferred automatically
-
-When multiple hosts in the same workspace are on different versions, `pbot status` reports `outOfSync: true`.
+- `--dsh-profile <name>`: specify the dsh profile (defaults to `pbot`)
 
 ### Per-host manual upgrade
 
@@ -232,8 +230,7 @@ Remove only the components you installed:
 
 Uninstalling never deletes your workspace materials (`AGENTS.md`, `areas/`, `projects/`, `knowledge/`, `providers/`, `scratch/`, `agents/`, `.agents/skills/`) or local state. If you want to remove Personal Bot state files as well:
 
-- Workspace state: `.pbot/` inside the workspace (contains `config.json`, `mcp.json`, and `history/`)
-- User-level cache & bindings: `~/.pbot/`
+- Workspace state: `.pbot/` inside the workspace (contains `config.json`, `mcp.json`, `history/`, and `subagents/`)
 
 ## Documentation & Development
 

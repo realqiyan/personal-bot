@@ -117,15 +117,18 @@ test("pbot install <host> and pbot install all invoke native host CLIs", async (
       assert.equal(byHost[host].state, "installed", `expected ${host} installed`);
     }
     assert.equal(byHost.dsh.scope, "profile:myprof");
+    assert.equal(byHost.claude.scope, "project");
+    assert.equal(byHost.qoder.scope, "project");
+    assert.equal(byHost.pi.scope, "local");
 
     const log = await readFile(logFile, "utf8");
     assert.match(log, /pi install --local npm:personal-bot/);
     assert.match(log, /dsh plugin --profile myprof add personal-bot@latest/);
-    assert.match(log, /claude plugin install personal-bot --marketplace realqiyan\/personal-bot --yes/);
+    assert.match(log, /claude plugin install personal-bot --marketplace realqiyan\/personal-bot --scope project --yes/);
     assert.match(log, /agy plugin install .*lib\/antigravity-plugin/);
     assert.match(log, /codex plugin marketplace add .*lib\/codex-marketplace/);
     assert.match(log, /codex plugin add personal-bot@pbot-local/);
-    assert.match(log, /qodercli plugin install .*lib\/qoder-plugin/);
+    assert.match(log, /qodercli plugin install .*lib\/qoder-plugin --scope project/);
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(workspace, { recursive: true, force: true });

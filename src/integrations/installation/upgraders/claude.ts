@@ -61,7 +61,6 @@ export const claudeUpgrader: HostUpgrader = {
       return {
         host: this.host,
         state: "skipped",
-        ...(context.currentVersion ? { previousVersion: context.currentVersion } : {}),
         detail: "未找到 Claude Code CLI（claude），已跳过。",
       };
     }
@@ -73,7 +72,6 @@ export const claudeUpgrader: HostUpgrader = {
       return {
         host: this.host,
         state: "failed",
-        ...(context.currentVersion ? { previousVersion: context.currentVersion } : {}),
         detail: `查询 Claude 插件列表失败：${error instanceof Error ? error.message : String(error)}`,
       };
     }
@@ -82,11 +80,10 @@ export const claudeUpgrader: HostUpgrader = {
       return {
         host: this.host,
         state: "skipped",
-        ...(context.currentVersion ? { previousVersion: context.currentVersion } : {}),
         detail: "未在 Claude 插件列表中找到 personal-bot（可能通过 --plugin-dir 本地加载），已跳过。",
       };
     }
-    const installedVersion = entry.version ?? context.currentVersion;
+    const installedVersion = entry.version;
     const scope = entry.scope ?? "user";
     if (installedVersion && valid(installedVersion) && gte(installedVersion, context.targetVersion)) {
       return {

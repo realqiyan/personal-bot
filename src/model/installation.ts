@@ -37,9 +37,7 @@ export type HostUpgradeState = "updated" | "up-to-date" | "skipped" | "failed";
 export interface HostUpgradeContext {
   workspace: string;
   targetVersion: string;
-  currentVersion?: string;
   packageRoot: string;
-  bindingPath?: string;
   env: NodeJS.ProcessEnv;
   signal: AbortSignal;
   options: Readonly<Record<string, string | undefined>>;

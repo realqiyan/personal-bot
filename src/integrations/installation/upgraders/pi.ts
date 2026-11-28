@@ -42,8 +42,24 @@ async function readLocalPiVersion(workspace: string): Promise<string | undefined
 export const piUpgrader: HostUpgrader = {
   host: "pi",
   async upgrade(context: HostUpgradeContext): Promise<HostUpgradeResult> {
-    const current = await readLocalPiVersion(context.workspace) ?? context.currentVersion;
-    if (current && valid(current) && gte(current, context.targetVersion)) {
+    if (await hasCustomOnlySource(context.workspace)) {
+      return {
+        host: this.host,
+        state: "skipped",
+        scope: "local",
+        detail: "工作区 Pi 配置中的 personal-bot 使用非 npm 自定义来源，已保留当前配置。",
+      };
+    }
+    const current = await readLocalPiVersion(context.workspace);
+    if (!current) {
+      return {
+        host: this.host,
+        state: "skipped",
+        scope: "local",
+        detail: "当前工作区未通过 Pi 安装 personal-bot，已跳过。",
+      };
+    }
+    if (gte(current, context.targetVersion)) {
       return {
         host: this.host,
         state: "up-to-date",
@@ -53,21 +69,12 @@ export const piUpgrader: HostUpgrader = {
         detail: "已是最新版本。",
       };
     }
-    if (await hasCustomOnlySource(context.workspace)) {
-      return {
-        host: this.host,
-        state: "skipped",
-        ...(current ? { previousVersion: current } : {}),
-        scope: "local",
-        detail: "工作区 Pi 配置中的 personal-bot 使用非 npm 自定义来源，已保留当前配置。",
-      };
-    }
     const pi = context.env.PBOT_PI_COMMAND || await context.findExecutable("pi");
     if (!pi) {
       return {
         host: this.host,
         state: "skipped",
-        ...(current ? { previousVersion: current } : {}),
+        previousVersion: current,
         scope: "local",
         detail: "未找到 Pi CLI（pi），已跳过。",
       };
@@ -77,7 +84,7 @@ export const piUpgrader: HostUpgrader = {
     return {
       host: this.host,
       state: "updated",
-      ...(current ? { previousVersion: current } : {}),
+      previousVersion: current,
       version: installed,
       scope: "local",
       detail: `已通过 pi install --local 更新工作区 personal-bot 到 ${installed}。`,

@@ -10,8 +10,8 @@ import { requireThat } from "../../common/validation.js";
 import { packageVersion } from "../../common/version.js";
 
 /** Check exact installed manifests, never resolve dependencies in an ancestor workspace. */
-export async function minimumCliRelease(root: string, plugins: Record<string, string>): Promise<string | undefined> {
-  const versions = Object.values(plugins);
+export async function minimumCliRelease(root: string): Promise<string | undefined> {
+  const versions: string[] = [];
   if (process.env.PBOT_PLUGIN_VERSION) versions.push(process.env.PBOT_PLUGIN_VERSION);
   for (const prefix of ["", ".pi/npm"]) {
     const path = join(root, prefix, "node_modules/personal-bot/package.json");
