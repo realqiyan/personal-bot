@@ -9,7 +9,7 @@ import type { AgentDescriptor } from "../../../model/agent.js";
 import { requireThat } from "../../../common/validation.js";
 
 function validateHeader(d: AgentDescriptor, header: SessionHeader) {
-  requireThat(header.id === d.agentId && header.cwd === d.cwd && header.parentSession === d.parentSessionId &&
+  requireThat(header.id === d.agentId && header.cwd === d.workspace && header.parentSession === d.parentSessionId &&
     header.origin === "subagent" && !header.isSeeded, "dsh 专家会话身份、父会话或工作目录不匹配。");
 }
 
@@ -50,7 +50,7 @@ export async function openDshAgent(ctx: Context, d: AgentDescriptor, parent: Age
   return resume
     ? ctx.agents.resume({ resumeSessionId: SessionId(d.agentId), parentAgent: parent, agentOptions, setup: compose, signal })
     : ctx.agents.create({ sessionId: SessionId(d.agentId), parentAgent: parent,
-      meta: { cwd: d.cwd, parentSession: parent.id, origin: "subagent", delegationDepth: 1 },
+      meta: { cwd: d.workspace, parentSession: parent.id, origin: "subagent", delegationDepth: 1 },
       agentOptions, setup: compose, signal });
 }
 

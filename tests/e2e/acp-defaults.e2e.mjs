@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { McpWorkerRuntime } from "../../dist/extension/mcp/workers.js";
 import { getAcpHarness } from "../../dist/integrations/acp/registry.js";
-import { AgentFiles, descriptor } from "../../dist/storage/agent-files.js";
+import { AgentFiles } from "../../dist/storage/agent-files.js";
 import { claudeRequests } from "../helpers/claude-session.mjs";
 
 // This file runs only through test:e2e:acp, which uses real native host configuration and model calls.
@@ -47,7 +47,7 @@ for (const { backend, model, thinking } of cases) test(`real ACP E2E: ${backend}
   const input = { nonce: randomUUID(), values: Array.from({ length: 5 }, () => randomInt(1, 100)) };
   await writeFile(join(root, "input.json"), JSON.stringify(input), { mode: 0o600 });
   const expected = { nonce: input.nonce, total: input.values.reduce((sum, value) => sum + value, 0) };
-  const call = (tool, args = {}) => runtime.callTool(tool, { workspace: root, ...args });
+  const call = (tool, args = {}) => runtime.callTool(tool, args, undefined, root);
   const created = await call("worker_create", {
     backend,
     ...(model ? { model } : {}),
@@ -76,14 +76,14 @@ for (const { backend, model, thinking } of cases) test(`real ACP E2E: ${backend}
   assert.equal(current.backend, backend);
   assert.equal(typeof current.selection?.model, "string");
   assert.equal(typeof current.selection?.thinking, "string");
-  const stored = files.read(workerId, "descriptor.json", descriptor);
-  assert.equal(Object.hasOwn(stored.options, "provider"), false);
+  const storedOptions = files.worker(workerId).options ?? {};
+  assert.equal(Object.hasOwn(storedOptions, "provider"), false);
   if (model) {
-    assert.equal(stored.options.model, model);
+    assert.equal(storedOptions.model, model);
     assert.equal(current.selection.model, model);
-  } else assert.equal(Object.hasOwn(stored.options, "model"), false);
-  if (thinking) assert.equal(stored.options.thinking, thinking);
-  else assert.equal(Object.hasOwn(stored.options, "thinking"), false);
+  } else assert.equal(Object.hasOwn(storedOptions, "model"), false);
+  if (thinking) assert.equal(storedOptions.thinking, thinking);
+  else assert.equal(Object.hasOwn(storedOptions, "thinking"), false);
   assert.deepEqual(JSON.parse(await readFile(join(root, "output.json"), "utf8")), expected);
   let nativeRequests;
   if (backend === "claude") {

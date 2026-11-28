@@ -10,7 +10,6 @@ import { toPiMcpConfig } from "../../../integrations/hosts/pi/mcp.js";
 import { authorizeMutation } from "../../../services/workspace/workspace-files.js";
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import { resourceRoot } from "../../../common/paths.js";
-import { launch } from "../../../storage/agent-files.js";
 import { requireThat } from "../../../common/validation.js";
 
 const isBlockedTool = (name: string) => name === "pbot_history" || isMcpWorkerTool(name);
@@ -22,7 +21,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   let input: AcpInput | undefined, startLeaf: string | null = null;
   const checkSession = (ctx: ExtensionContext) => {
     const reference = member.files.reference(member.id);
-    requireThat(reference.host === "acp" && reference.backend === "pi" && realpathSync(ctx.cwd) === member.d.cwd &&
+    requireThat(reference.host === "acp" && reference.backend === "pi" && realpathSync(ctx.cwd) === member.d.workspace &&
       (reference.sessionId === null || reference.sessionId === ctx.sessionManager.getSessionId()), "Pi ACP 会话身份或工作目录不匹配。");
   };
   const workspaceMcpServers: ResolvedWorkspaceMcpServer[] = [];
@@ -39,7 +38,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   pi.on("session_start", (_event, ctx) => {
     checkSession(ctx);
     const active = pi.getActiveTools();
-    for (const tool of agentFileTools(member.d.cwd, lifetime.signal, async (path, change, signal) => {
+    for (const tool of agentFileTools(member.d.workspace, lifetime.signal, async (path, change, signal) => {
       member.check(); await authorizeMutation(member.d.workspace, path, change, async () => false, signal); member.check();
     })) pi.registerTool(tool);
     for (const server of workspaceMcpServers) {
@@ -47,7 +46,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
       registeredMcp.push(server.name);
     }
     pi.setActiveTools(active.filter(name => !isBlockedTool(name)));
-    pi.setSessionName(member.files.read(member.id, "launch.json", launch).name);
+    pi.setSessionName(member.id.slice(0, 8));
     startLeaf = ctx.sessionManager.getLeafId();
   });
   pi.on("before_agent_start", async (event, ctx) => {

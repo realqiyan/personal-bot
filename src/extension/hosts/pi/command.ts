@@ -96,7 +96,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
       if (command === "worker") {
         try {
           const { tool, args: payload } = parseWorkerCommand(argument);
-          const result = await instance.workers.callTool(tool, { workspace: instance.root, ...payload });
+          const result = await instance.workers.callTool(tool, payload, undefined, instance.root);
           ctx.ui.notify(JSON.stringify(result, null, 2), "info");
         } catch (error) {
           ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");

@@ -1,36 +1,102 @@
-import type { AcpBackend, AcpElicitationAction, AcpElicitationContent, AcpModelSelection, AcpSessionReference, AcpStartOptions } from "./acp.js";
+import type {
+  AcpBackend,
+  AcpCommand,
+  AcpElicitationAction,
+  AcpElicitationContent,
+  AcpModelSelection,
+  AcpPermissionPolicy,
+  AcpSessionReference,
+  AcpStartOptions,
+} from "./acp.js";
 
 export type AgentOptions = AcpStartOptions;
-export interface AgentStartOptions extends AgentOptions { backend: AcpBackend }
+export interface AgentStartOptions extends AgentOptions {
+  backend: AcpBackend;
+  message?: string;
+  files?: string[];
+}
 export interface AgentOwner { sessionId: string; leaf: string | null; branch: string[] }
 export interface AgentDescriptor {
-  agentId: string; release: string; workspace: string; cwd: string; parentSessionId: string;
-  parentLeaf: string | null; createdAt: number; options: AgentOptions;
+  agentId: string;
+  release: string;
+  workspace: string;
+  parentSessionId: string;
+  options: AgentOptions;
 }
 export type AgentSessionReference = AcpSessionReference;
-export interface AgentLaunch { generation: string; name: string; sequence: number; stop: boolean; startedAt: number }
+export interface AgentAcpConfig extends AcpCommand {
+  backend: AcpBackend;
+  permission?: AcpPermissionPolicy;
+}
+export interface AgentWorkerRecord {
+  agentId: string;
+  release: string;
+  workspace: string;
+  parentSessionId: string;
+  generation: string;
+  sequence: number;
+  stop: boolean;
+  startedAt: number;
+  pid?: number;
+  acp: AgentAcpConfig;
+  options?: AgentOptions;
+}
 export const messageDeliveries = ["steer", "followUp"] as const;
 export const cycleStates = ["running", "completed", "failed", "cancelled", "interrupted"] as const;
-export const cycleSources = ["parent", "interactive", "mixed"] as const;
 export const agentStates = ["starting", "busy", "idle", "stopping", "stopped", "error"] as const;
 
-export interface AgentMessage { requestId: string; generation: string; sequence: number; message: string; delivery: typeof messageDeliveries[number]; files: string[] }
+export interface AgentMessage {
+  requestId: string;
+  generation: string;
+  sequence: number;
+  message: string;
+  delivery: typeof messageDeliveries[number];
+  files: string[];
+}
 export interface AgentCycle {
-  cycleId: string; generation: string; startedAt: number; finishedAt?: number;
+  cycleId: string;
+  generation: string;
+  startedAt: number;
+  finishedAt?: number;
   state: typeof cycleStates[number];
-  leaf: string | null; requestIds: string[]; source: typeof cycleSources[number];
+  requestIds: string[];
   error?: string;
 }
 export interface AgentStatus {
-  generation: string; state: typeof agentStates[number];
-  activity: string; updatedAt: number; accepted?: string[]; cycle?: AgentCycle; error?: string;
+  generation: string;
+  state: typeof agentStates[number];
+  activity: string;
+  updatedAt: number;
+  sessionId?: string | null;
+  capabilities?: { resume: boolean; load: boolean; close: boolean };
+  selection?: AcpModelSelection;
+  activeRequestId?: string;
+  accepted?: string[];
+  cycle?: AgentCycle;
+  error?: string;
+}
+export interface AgentOutput {
+  cycleId: string;
+  generation: string;
+  startedAt: number;
+  finishedAt: number;
+  state: Exclude<AgentCycle["state"], "running">;
+  requestIds: string[];
+  text: string;
+  error?: string;
 }
 export interface AgentView extends AgentDescriptor {
-  name: string; generation: string; state: AgentStatus["state"]; activity: string;
+  generation: string;
+  state: AgentStatus["state"];
+  activity: string;
   alive: boolean;
-  backend: AcpBackend; transport: "acp"; selection?: AcpModelSelection;
+  backend: AcpBackend;
+  transport: "acp";
+  selection?: AcpModelSelection;
   capabilities: { steer: boolean; resume: boolean; transcript: boolean };
-  cycle?: AgentCycle; error?: string; owned: boolean;
+  cycle?: AgentCycle;
+  error?: string;
+  owned: boolean;
   pendingRequests?: AgentPendingRequest[];
 }
 export type AgentPendingRequest =
@@ -43,7 +109,6 @@ export interface AgentResponseInput {
   optionId?: string;
   content?: AcpElicitationContent;
 }
-export interface AgentCompletion { agentId: string; name: string; cycle: AgentCycle; report: string }
 
 export interface AgentHost {
   available(backend: AcpBackend): void;
@@ -53,5 +118,4 @@ export interface AgentHost {
   validateSession(value: AgentDescriptor, reference: AgentSessionReference): void | Promise<void>;
   launch(value: AgentDescriptor, directory: string, generation: string, reference: AgentSessionReference, resume: boolean, signal: AbortSignal): void | Promise<void>;
   release(id: string, generation: string): void | Promise<void>;
-  report(value: AgentDescriptor, reference: AgentSessionReference, leaf: string): string | Promise<string>;
 }

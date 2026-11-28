@@ -33,7 +33,7 @@ export function registerDshCommand(ctx: Context, workspaces: DshWorkspaces) {
       switch (verb) {
         case "worker": {
           const { tool, args } = parseWorkerCommand(rest);
-          result = await workspace.workers.callTool(tool, { workspace: workspace.root, ...args });
+          result = await workspace.workers.callTool(tool, args, undefined, workspace.root);
           break;
         }
         case "history": {

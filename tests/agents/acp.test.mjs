@@ -13,8 +13,8 @@ import { acpLaunch, canonicalAcpBackend, filterAcpStartOptions, inspectAcpBacken
 import { acpHarnesses, registerAcpHarness } from "../../dist/integrations/acp/registry.js";
 import { acpModelSelection, acpModelValue } from "../../dist/integrations/acp/model-selection.js";
 import { acpContent } from "../../dist/integrations/acp/input.js";
-import { AgentFiles, launch } from "../../dist/storage/agent-files.js";
-import { acpModelState, acpReference, acpReport } from "../../dist/storage/acp-files.js";
+import { AgentFiles, status } from "../../dist/storage/agent-files.js";
+import { acpReference } from "../../dist/storage/acp-files.js";
 import { packageVersion } from "../../dist/common/version.js";
 import { readWorkspaceConfig } from "../../dist/services/workspace/workspace-config.js";
 
@@ -130,20 +130,20 @@ test("ACP harness registry is dynamically extensible without changing runtime co
 
 test("real dsh ACP workers keep empty sessions across reload, stop and explicit restoration", async t => {
   const { root, directory, host, service, files } = await fixture(t);
-  const created = await service.start({ backend: "dsh", name: "resident" }, owner);
+  const created = await service.start({ backend: "dsh" }, owner);
   const ready = await until(() => service.status(created.agentId, owner), value => value.state === "idle" || value.state === "error");
   assert.equal(ready.state, "idle", ready.error);
   assert.equal(ready.transport, "acp"); assert.equal(ready.capabilities.resume, true);
-  const model = files.read(created.agentId, "acp-model.json", acpModelState);
-  assert.equal(model.generation, ready.generation); assert.equal(typeof ready.selection.model, "string");
+  const saved = files.read(created.agentId, "state.json", status);
+  assert.equal(saved.generation, ready.generation); assert.equal(typeof ready.selection.model, "string");
   assert.equal(Object.hasOwn(ready.selection, "generation"), false);
-  files.write(created.agentId, "acp-model.json", { ...model, generation: randomUUID() }, acpModelState);
+  files.write(created.agentId, "state.json", { ...saved, generation: randomUUID() }, status);
   assert.equal(service.status(created.agentId, owner).selection, undefined);
-  files.write(created.agentId, "acp-model.json", model, acpModelState);
+  files.write(created.agentId, "state.json", saved, status);
   assert.deepEqual(service.status(created.agentId, owner).selection, ready.selection);
   assert.deepEqual(service.cycles(created.agentId, owner), []);
   const reference = files.reference(created.agentId); assert.equal(reference.host, "acp"); assert.notEqual(reference.sessionId, created.agentId);
-  assert.equal(JSON.parse(await readFile(join(directory, created.agentId, "descriptor.json"), "utf8")).options.backend, undefined);
+  assert.equal(JSON.parse(await readFile(join(directory, created.agentId, "worker.json"), "utf8")).options, undefined);
   const reopened = new AgentService(root, directory, new AcpWorkerHost(directory));
   assert.equal(reopened.status(created.agentId, owner).state, "idle");
   await reopened.close(owner, true); assert.equal(host.alive(created.agentId), true);
@@ -152,7 +152,7 @@ test("real dsh ACP workers keep empty sessions across reload, stop and explicit 
   await until(() => service.status(created.agentId, owner), value => value.state === "stopped");
   assert.ok(Date.now() - stoppingAt < 3000, "an idle ACP worker should exit without the four-second prompt grace timer");
   const generation = ready.generation;
-  await service.enter(created.agentId, owner);
+  await service.resume(created.agentId, undefined, owner);
   const restored = await until(() => service.status(created.agentId, owner), value => value.state === "idle" || value.state === "error");
   assert.equal(restored.state, "idle", restored.error); assert.notEqual(restored.generation, generation);
   assert.equal(files.reference(created.agentId).sessionId, reference.sessionId);
@@ -165,7 +165,7 @@ test("failed ACP configuration cannot restore a session using native defaults", 
   for (const options of [{ model: "unavailable-pbot-model" }, { thinking: "unavailable-pbot-effort" }]) {
     const created = await service.start({ backend: "dsh", ...options }, owner);
     const failed = await until(() => service.status(created.agentId, owner), value => value.state === "error" && !host.alive(created.agentId));
-    await service.enter(created.agentId, owner);
+    await service.resume(created.agentId, undefined, owner);
     const restored = await until(() => service.status(created.agentId, owner), value => value.state === "idle" || (value.state === "error" && !host.alive(created.agentId)));
     assert.equal(restored.state, "error");
     assert.notEqual(restored.generation, failed.generation);
@@ -181,39 +181,37 @@ test("a real missing-model failure seals one ACP cycle and resume never repeats 
   const next = service.send(created.agentId, "Second request", "followUp", owner);
   await until(() => service.cycles(created.agentId, owner), values => values.some(c => c.requestIds.includes(next.requestId) && c.state !== "running"));
   const before = service.cycles(created.agentId, owner);
-  assert.equal(before.length, 2); assert.ok(before.every(c => c.state === "failed"));
-  assert.deepEqual(before.flatMap(c => c.requestIds).sort(), [created.requestId, next.requestId].sort());
+  assert.equal(before.length, 1); assert.equal(before[0].state, "failed");
+  assert.deepEqual(before[0].requestIds, [next.requestId]);
   const firstReport = await service.read(created.agentId, owner, before[0].cycleId);
   assert.equal(firstReport.cycle.state, "failed"); assert.equal(firstReport.report, "");
+  assert.equal(files.messages(created.agentId).length, 0);
   service.stop(created.agentId, owner);
   await until(() => service.status(created.agentId, owner), value => value.state === "stopped");
   const resumed = await service.resume(created.agentId, "Only the new task", owner);
   await until(() => service.cycles(created.agentId, owner), values => values.some(c => c.requestIds.includes(resumed.requestId) && c.state !== "running"));
-  assert.equal(service.cycles(created.agentId, owner).length, 3);
-  assert.equal(files.messages(created.agentId).length, 3);
-  assert.equal((await service.read(created.agentId, owner, before[0].cycleId)).report, firstReport.report);
+  const after = service.cycles(created.agentId, owner);
+  assert.equal(after.length, 1);
+  assert.deepEqual(after[0].requestIds, [resumed.requestId]);
+  assert.equal(files.messages(created.agentId).length, 0);
 });
 
-test("ACP report references remain fixed and isolated by owner", async t => {
+test("ACP latest output paginates cleanly and remains isolated by owner", async t => {
   const { root, service, files } = await fixture(t);
   const id = randomUUID(), generation = randomUUID();
-  files.create({ agentId: id, release: packageVersion, workspace: root, cwd: root, parentSessionId: owner.sessionId,
-    parentLeaf: owner.leaf, createdAt: 1, options: {} }, { generation, name: "records", sequence: 0, stop: false, startedAt: 1 },
-  { host: "acp", backend: "claude", command: process.execPath, args: [], sessionId: "native-session", capabilities: { resume: true, load: true, close: true } });
+  files.create({ agentId: id, release: packageVersion, workspace: root, parentSessionId: owner.sessionId, options: {} },
+    { generation, sequence: 0, stop: false, startedAt: 1 },
+    { host: "acp", backend: "claude", command: process.execPath, args: [], sessionId: "native-session", capabilities: { resume: true, load: true, close: true } });
   const execution = new AgentRun(files, id, generation);
   const request = files.enqueue(id, "First request", "steer"); execution.claim(request.requestId); execution.consume(request.requestId); execution.begin();
   const cycleId = execution.current.cycleId;
-  files.write(id, "reports/" + cycleId + ".json", { generation, cycleId, text: "First report😀with content" }, acpReport, true);
-  execution.finish({ state: "completed", position: "acp:" + cycleId, answer: "First report😀with content" });
+  execution.finish({ state: "completed", answer: "First report😀with content" });
   const first = await service.read(id, owner, cycleId, 0, 5); assert.equal(first.report, "First"); assert.equal(first.nextOffset, 5);
   const next = files.enqueue(id, "Next request", "followUp"); execution.claim(next.requestId); execution.consume(next.requestId); execution.begin();
-  const later = execution.current.cycleId;
-  files.write(id, "reports/" + later + ".json", { generation, cycleId: later, text: "Later report" }, acpReport, true);
-  execution.finish({ state: "completed", position: "acp:" + later, answer: "Later report" });
-  assert.equal((await service.read(id, owner, cycleId)).report, "First report😀with content");
+  execution.finish({ state: "completed", answer: "Later report" });
   assert.equal((await service.read(id, owner)).report, "Later report");
-  assert.throws(() => service.status(id, { ...owner, branch: [] }));
+  assert.throws(() => service.status(id, { ...owner, sessionId: "other" }));
   await assert.rejects(service.read(id, owner, "missing"));
-  assert.equal(files.read(id, "launch.json", launch).generation, generation);
+  assert.equal(files.worker(id).generation, generation);
   assert.throws(() => acpReference({ host: "acp", backend: "claude", command: "relative", args: [], sessionId: "x" }));
 });

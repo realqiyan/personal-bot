@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
-import { AgentFiles, descriptor, launch, status } from "../../storage/agent-files.js";
-import { acpModelState, acpReference } from "../../storage/acp-files.js";
+import { AgentFiles, status, toDescriptor } from "../../storage/agent-files.js";
+import { acpReference } from "../../storage/acp-files.js";
 import type { AcpModelSelection, AcpSessionReference } from "../../model/acp.js";
 import { AcpAgentRun } from "../../services/agents/acp-run.js";
+import { AgentRun } from "../../services/agents/agent-run.js";
 import { openAcp } from "../../integrations/acp/connection.js";
 import { acpExecutable } from "../../integrations/acp/executable.js";
 import { acpContent } from "../../integrations/acp/input.js";
@@ -90,15 +91,16 @@ async function runWorker(args: string[]) {
   requireThat(directory && id && generation, "缺少 ACP worker 启动信息。");
   const files = new AgentFiles(dirname(directory));
   requireThat(files.directory(id) === directory, "ACP worker 目录不匹配。");
-  const d = files.read(id, "descriptor.json", descriptor), reference = files.read(id, "acp-session.json", acpReference);
+  const d = toDescriptor(files.worker(id)), reference = files.reference(id);
   requireThat(d.agentId === id && releaseLine(d.release) === releaseLine(packageVersion), "ACP worker 身份或版本不匹配。");
   const validating = args.includes("--validate"), lifetime = new AbortController();
+  const agentRun = validating ? undefined : new AgentRun(files, id, generation);
   let execution: AcpAgentRun | undefined;
   const stop = () => { void execution?.stop().catch(error => lifetime.abort(error)); if (!execution) lifetime.abort(); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
 
   async function main() {
-    requireThat(files.read(id!, "launch.json", launch).generation === generation, "ACP worker 启动代次已失效。");
+    requireThat(files.worker(id!).generation === generation, "ACP worker 启动代次已失效。");
     const harness = resolveAcpHarness(reference.backend);
     const exactAnswer = Boolean(harness.exactAnswer);
     const packageRoot = resolve(resourceRoot, "..");
@@ -112,7 +114,7 @@ async function runWorker(args: string[]) {
       ...(validating ? { PBOT_ACP_VALIDATE: "1" } : {}),
     };
     const prepared = harness.prepareLaunch
-      ? await harness.prepareLaunch({ reference, cwd: d.cwd, directory: directory!, packageRoot, options: d.options, env: baseEnv, features })
+      ? await harness.prepareLaunch({ reference, workspace: d.workspace, directory: directory!, packageRoot, options: d.options, env: baseEnv, features })
       : { command: { ...reference, args: [...reference.args] }, env: { ...baseEnv, ...(reference.env ?? {}) } };
 
     let prompt: string | undefined;
@@ -140,15 +142,15 @@ async function runWorker(args: string[]) {
       }
     }
 
-    // Only publish acp-model.json after requested model/thinking options are applied so callers can detect startup readiness.
+    // Only publish selection after requested model/thinking options are applied so callers can detect startup readiness.
     let configured = false;
     const saveSelection = (selection: AcpModelSelection) => {
-      if (validating || !configured) return;
-      const run = files.read(id!, "launch.json", launch);
-      if (run.generation === generation && !run.stop) files.write(id!, "acp-model.json", { generation, ...selection }, acpModelState);
+      if (validating || !configured || !agentRun) return;
+      const w = files.worker(id!);
+      if (w.generation === generation && !w.stop) agentRun.setSelection(selection);
     };
 
-    const connection = await openAcp(prepared.command, d.cwd, prepared.env, {
+    const connection = await openAcp(prepared.command, d.workspace, prepared.env, {
       selection: saveSelection,
       update(update) {
         if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
@@ -200,12 +202,10 @@ async function runWorker(args: string[]) {
         `${reference.backend} ACP 后端需要支持 systemPrompt，以加载专家职责与工作区资料。`);
       if (validating) { await sendIpc({ type: "validated" }); return; }
       if (reference.sessionId === null) await connection.configure(d.options);
-      requireThat(files.read(id!, "launch.json", launch).generation === generation && !files.read(id!, "launch.json", launch).stop, "ACP 启动已取消。");
-      files.write(id!, "acp-session.json", {
-        ...reference,
-        sessionId: harness.eagerSessionId || reference.sessionId !== null ? connection.sessionId : null,
-        capabilities: connection.capabilities,
-      }, acpReference);
+      const currentWorker = files.worker(id!);
+      requireThat(currentWorker.generation === generation && !currentWorker.stop, "ACP 启动已取消。");
+      let sessionId = harness.eagerSessionId || reference.sessionId !== null ? connection.sessionId : null;
+      agentRun!.setSession(sessionId, connection.capabilities);
       configured = true;
       saveSelection(connection.selection());
       let promptInjected = reference.sessionId !== null || connection.systemPrompt;
@@ -217,15 +217,17 @@ async function runWorker(args: string[]) {
             : request;
           promptInjected = true;
           const content = await acpContent(effective, connection.images, connection.signal);
-          const run = files.read(id!, "launch.json", launch);
-          requireThat(run.generation === generation && !run.stop, "ACP 输入已取消或启动代次变化。");
+          const w = files.worker(id!);
+          requireThat(w.generation === generation && !w.stop, "ACP 输入已取消或启动代次变化。");
           connection.signal.throwIfAborted();
-          const saved = files.read(id!, "acp-session.json", acpReference);
-          if (saved.sessionId === null) files.write(id!, "acp-session.json", { ...saved, sessionId: connection.sessionId }, acpReference);
+          if (sessionId === null) {
+            sessionId = connection.sessionId;
+            agentRun!.setSession(sessionId, connection.capabilities);
+          }
           return connection.prompt(content);
         },
         cancel: () => connection.cancel(),
-      }, exactAnswer);
+      }, exactAnswer, agentRun);
       await execution.run();
     } finally {
       try { await connection.close(); } finally { await execution?.settled(); }
@@ -234,17 +236,18 @@ async function runWorker(args: string[]) {
 
   try {
     await main();
-    if (!validating && files.read(id, "launch.json", launch).generation === generation) {
-      if (execution) execution.execution.save({ state: "stopped", activity: "已停止" });
-      else files.write(id, "status.json", { generation, state: "stopped", activity: "已停止", updatedAt: Date.now() }, status);
+    if (!validating && files.worker(id).generation === generation) {
+      agentRun!.save({ state: "stopped", activity: "已停止" });
+      files.clearTransient(id);
     }
   } catch (error) {
     if (validating) { await sendIpc({ type: "error", error: errorMessage(error) }); }
-    else if (files.read(id, "launch.json", launch).generation === generation) {
-      const stopped = files.read(id, "launch.json", launch).stop;
+    else if (files.worker(id).generation === generation) {
+      const stopped = files.worker(id).stop;
       const patch = { state: stopped ? "stopped" as const : "error" as const, activity: stopped ? "已停止" : "ACP 执行失败", ...(stopped ? {} : { error: errorMessage(error) }) };
-      if (execution) execution.execution.save(patch);
-      else files.write(id, "status.json", { generation, ...patch, updatedAt: Date.now() }, status);
+      if (agentRun) agentRun.save(patch);
+      else files.write(id, "state.json", { generation, ...patch, updatedAt: Date.now() }, status);
+      if (stopped) files.clearTransient(id);
     }
     process.exitCode = 1;
   } finally {

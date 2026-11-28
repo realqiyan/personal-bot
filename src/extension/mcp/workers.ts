@@ -181,6 +181,7 @@ function presentWorker(value: AgentView & {
 
 export class McpWorkerRuntime {
   readonly #services = new Map<string, { service: AgentService; host: AcpWorkerHost; owner: AgentOwner }>();
+  readonly #workerWorkspaces = new Map<string, string>();
   readonly #bridge = new WorkspaceMcpBridge();
   readonly #sessionId: string;
   readonly #directory: string | undefined;
@@ -244,6 +245,18 @@ export class McpWorkerRuntime {
     const root = await realpath(target);
     requireThat((await stat(root)).isDirectory(), "工作区路径不是目录。");
     return root;
+  }
+
+  private async resolveWorkerWorkspace(workerId: string, defaultWorkspace?: string): Promise<string> {
+    const known = this.#workerWorkspaces.get(workerId);
+    if (known) return known;
+    for (const [root, entry] of this.#services) {
+      if (entry.service.has(workerId, entry.owner)) {
+        this.#workerWorkspaces.set(workerId, root);
+        return root;
+      }
+    }
+    return this.resolveWorkspace(defaultWorkspace);
   }
 
   private workerService(root: string, commands: AcpCommands = {}) {
@@ -374,10 +387,13 @@ export class McpWorkerRuntime {
     }
   }
 
-  async callTool(toolName: string, input: unknown, progress?: ProgressReporter): Promise<unknown> {
+  async callTool(toolName: string, input: unknown, progress?: ProgressReporter, defaultWorkspace?: string): Promise<unknown> {
     const { name, args: rawArgs } = parseMcpToolCall(toolName, input);
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
-    const root = await this.resolveWorkspace(asString(rawArgs, "workspace"));
+    const isWorkerScoped = name === "worker_close" || name === "worker_request" || name === "worker_response" || name === "worker_output";
+    const root = isWorkerScoped
+      ? await this.resolveWorkerWorkspace(asString(rawArgs, "workerId", true)!, defaultWorkspace)
+      : await this.resolveWorkspace(asString(rawArgs, "workspace") ?? defaultWorkspace);
     const configuration = await readWorkspaceConfig(root);
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
@@ -437,13 +453,12 @@ export class McpWorkerRuntime {
         const backend = this.resolveBackend(rawArgs, configuration.acp, false);
         const model = asString(rawArgs, "model");
         const thinking = asString(rawArgs, "thinking");
-        const cwd = asString(rawArgs, "cwd");
         const created = await service.start({
           backend,
           ...(model ? { model } : {}),
           ...(thinking ? { thinking } : {}),
-          ...(cwd ? { cwd } : {}),
         }, owner);
+        this.#workerWorkspaces.set(created.agentId, root);
         const ready = await this.waitReady(service, owner, created.agentId, readyTimeoutMs, progress);
         return {
           ...presentWorker(ready),
@@ -514,21 +529,23 @@ export class McpWorkerRuntime {
           requireThat(backendRaw === undefined && model === undefined, '参数 backend / model 仅在 target="models" 时可用。');
         }
         if (target === "overview") {
+          const workers = service.list(owner);
+          for (const item of workers) this.#workerWorkspaces.set(item.agentId, root);
           return {
             target,
             backends: inspectAcpBackends(configuration.acp),
-            workers: service.list(owner).map(presentWorker),
+            workers: workers.map(presentWorker),
           };
         }
         if (target === "backends") {
           return { target, backends: inspectAcpBackends(configuration.acp) };
         }
         if (target === "workers") {
+          const workers = workerId ? [service.status(workerId, owner)] : service.list(owner);
+          for (const item of workers) this.#workerWorkspaces.set(item.agentId, root);
           return {
             target,
-            workers: workerId
-              ? [presentWorker(service.status(workerId, owner))]
-              : service.list(owner).map(presentWorker),
+            workers: workers.map(presentWorker),
           };
         }
         const backend = this.resolveBackend(rawArgs, configuration.acp, true);
@@ -545,6 +562,7 @@ export class McpWorkerRuntime {
     if (this.#closing) return this.#closing;
     const entries = [...this.#services.values()];
     this.#services.clear();
+    this.#workerWorkspaces.clear();
     this.#closing = Promise.allSettled([
       this.#bridge.close(),
       ...entries.map(({ service, owner }) => service.close(owner, preserve)),

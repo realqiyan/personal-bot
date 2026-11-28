@@ -416,7 +416,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   // 6. ACP workers receive workspace MCP servers via ACP v1 session/new mcpServers + S1 skills index.
   const workerWithHttp = await mcp.call("worker_create", { workspace, backend: "echo-http" });
   assert.equal(workerWithHttp.isError, false, workerWithHttp.text);
-  const replyHttp = await mcp.call("worker_request", { workspace, workerId: workerWithHttp.data.workerId, message: "inspect" });
+  const replyHttp = await mcp.call("worker_request", { workerId: workerWithHttp.data.workerId, message: "inspect" });
   assert.equal(replyHttp.isError, false, replyHttp.text);
   const parsedHttp = JSON.parse(replyHttp.data.report);
   assert.deepEqual(parsedHttp.mcpServers.map(item => item.name), ["local-stdio", "local-http"]);
@@ -426,15 +426,15 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.deepEqual(parsedHttp.mcpServers[1].headers, [{ name: "Authorization", value: "Bearer http-token-456" }]);
   assert.ok(parsedHttp.systemPrompt.includes("cross-skill"));
   assert.ok(parsedHttp.systemPrompt.includes(".agents/skills/cross-skill/SKILL.md"));
-  await mcp.call("worker_close", { workspace, workerId: workerWithHttp.data.workerId });
+  await mcp.call("worker_close", { workerId: workerWithHttp.data.workerId });
 
   // ACP backend without http capability receives only stdio MCP servers.
   const workerStdioOnly = await mcp.call("worker_create", { workspace, backend: "echo-stdio" });
   assert.equal(workerStdioOnly.isError, false, workerStdioOnly.text);
-  const replyStdio = await mcp.call("worker_request", { workspace, workerId: workerStdioOnly.data.workerId, message: "inspect" });
+  const replyStdio = await mcp.call("worker_request", { workerId: workerStdioOnly.data.workerId, message: "inspect" });
   assert.equal(replyStdio.isError, false, replyStdio.text);
   assert.deepEqual(JSON.parse(replyStdio.data.report).mcpServers.map(item => item.name), ["local-stdio"]);
-  await mcp.call("worker_close", { workspace, workerId: workerStdioOnly.data.workerId });
+  await mcp.call("worker_close", { workerId: workerStdioOnly.data.workerId });
 
   // 7. Worker-only mode (features: { prompts: false, skills: false, mcp: false }).
   const deniedBridge = await mcp.call("workspace_mcp_discover", { workspace: workerOnlyWorkspace });
@@ -443,13 +443,13 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
 
   const pureWorker = await mcp.call("worker_create", { workspace: workerOnlyWorkspace, backend: "echo-http" });
   assert.equal(pureWorker.isError, false, pureWorker.text);
-  const pureReply = await mcp.call("worker_request", { workspace: workerOnlyWorkspace, workerId: pureWorker.data.workerId, message: "pure-worker-task" });
+  const pureReply = await mcp.call("worker_request", { workerId: pureWorker.data.workerId, message: "pure-worker-task" });
   assert.equal(pureReply.isError, false, pureReply.text);
   const parsedPure = JSON.parse(pureReply.data.report);
   assert.deepEqual(parsedPure.mcpServers, []);
   assert.equal(parsedPure.systemPrompt, "");
   assert.equal(parsedPure.prompt, "pure-worker-task");
-  await mcp.call("worker_close", { workspace: workerOnlyWorkspace, workerId: pureWorker.data.workerId });
+  await mcp.call("worker_close", { workerId: pureWorker.data.workerId });
 
   // Bound worker-only MCP process omits workspace_mcp_* from tools/list while keeping all 6 worker_* tools.
   const boundChild = spawn(process.execPath, [join(pluginDir, "lib/extension/mcp.js")], {

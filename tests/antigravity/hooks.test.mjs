@@ -51,9 +51,9 @@ test("installed Antigravity bundle loads its Pi and dsh members through each nat
   const id = randomUUID(), generation = randomUUID();
   const files = new AgentFiles(join(root, "control"));
   const pi = resolve("node_modules/.bin/pi");
-  files.create({ agentId: id, release: version, workspace, cwd: workspace, parentSessionId: "parent", parentLeaf: null,
-    createdAt: 1, options: {} }, { generation, name: "installed-member", sequence: 0, stop: false, startedAt: 1 },
-  { host: "acp", backend: "pi", command: pi, args: [], sessionId: null });
+  files.create({ agentId: id, release: version, workspace, parentSessionId: "parent", options: {} },
+    { generation, sequence: 0, stop: false, startedAt: 1 },
+    { host: "acp", backend: "pi", command: pi, args: [], sessionId: null });
   const directory = files.directory(id);
   const context = { directory, packageRoot: pluginDir, env, reference: { command: pi, args: [] } };
   const launch = piAcpHarness.prepareLaunch(context);
@@ -64,7 +64,7 @@ test("installed Antigravity bundle loads its Pi and dsh members through each nat
   rpc.child.stdin.end('{"type":"get_state","id":"state"}\n{"type":"get_commands","id":"commands"}\n');
   const { stdout, stderr } = await rpc;
   const records = stdout.trim().split("\n").map(line => JSON.parse(line));
-  assert.equal(records.find(record => record.id === "state")?.data?.sessionName, "installed-member", stderr);
+  assert.equal(records.find(record => record.id === "state")?.data?.sessionName, id.slice(0, 8), stderr);
   assert.ok(records.find(record => record.id === "commands")?.data?.commands.some(command =>
     command.name === "skill:provider-connections"), stderr);
 

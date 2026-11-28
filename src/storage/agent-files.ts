@@ -1,43 +1,103 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonical, object } from "../common/json.js";
 import { isOneOf, requireThat } from "../common/validation.js";
 import { readJsonFile, writeJsonFile } from "./atomic-json.js";
 import { fileId, privateDirectory } from "./file-access.js";
-import { agentStates, cycleSources, cycleStates, messageDeliveries } from "../model/agent.js";
-import type { AgentDescriptor, AgentLaunch, AgentMessage, AgentStatus, AgentCycle, AgentSessionReference } from "../model/agent.js";
+import { agentStates, cycleStates, messageDeliveries } from "../model/agent.js";
+import type {
+  AgentCycle,
+  AgentDescriptor,
+  AgentMessage,
+  AgentOutput,
+  AgentSessionReference,
+  AgentStatus,
+  AgentWorkerRecord,
+} from "../model/agent.js";
 import type { AcpSessionReference } from "../model/acp.js";
-import { acpElicitation, acpPermission, acpReference } from "./acp-files.js";
+import { acpConfig, acpInteraction, acpReference } from "./acp-files.js";
 
 const text = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-export function descriptor(v: unknown): AgentDescriptor {
-  requireThat(object(v) && text(v.agentId) && text(v.release) && text(v.workspace) && text(v.cwd) && text(v.parentSessionId) &&
-    (v.parentLeaf === null || text(v.parentLeaf)) && number(v.createdAt) && object(v.options), "子会话身份无效。");
-  fileId(v.agentId as string); return v as unknown as AgentDescriptor;
+
+export function workerRecord(v: unknown): AgentWorkerRecord {
+  requireThat(object(v) && text(v.agentId) && text(v.release) && text(v.workspace) && text(v.parentSessionId) &&
+    text(v.generation) && Number.isSafeInteger(v.sequence) && typeof v.stop === "boolean" && number(v.startedAt) &&
+    (v.pid === undefined || (Number.isSafeInteger(v.pid) && Number(v.pid) > 1)) &&
+    (v.options === undefined || object(v.options)), "worker 控制记录无效。");
+  fileId(v.agentId as string);
+  acpConfig(v.acp);
+  return v as unknown as AgentWorkerRecord;
 }
-export function launch(v: unknown): AgentLaunch {
-  requireThat(object(v) && text(v.generation) && text(v.name) && Number.isSafeInteger(v.sequence) && typeof v.stop === "boolean" && number(v.startedAt), "子会话启动状态无效。");
-  return v as unknown as AgentLaunch;
-}
+
 export function message(v: unknown): AgentMessage {
   requireThat(object(v) && text(v.requestId) && text(v.generation) && Number.isSafeInteger(v.sequence) && typeof v.message === "string" &&
     isOneOf(v.delivery, messageDeliveries) && Array.isArray(v.files) && v.files.every(text), "子会话消息无效。");
   return v as unknown as AgentMessage;
 }
+
 export function cycle(v: unknown): AgentCycle {
   requireThat(object(v) && text(v.cycleId) && text(v.generation) && number(v.startedAt) &&
-    isOneOf(v.state, cycleStates) &&
-    (v.leaf === null || text(v.leaf)) && Array.isArray(v.requestIds) && v.requestIds.every(text) &&
-    isOneOf(v.source, cycleSources) && (v.finishedAt === undefined || number(v.finishedAt)), "子会话周期无效。");
+    isOneOf(v.state, cycleStates) && Array.isArray(v.requestIds) && v.requestIds.every(text) &&
+    (v.finishedAt === undefined || number(v.finishedAt)) &&
+    (v.error === undefined || typeof v.error === "string"), "子会话周期无效。");
   return v as unknown as AgentCycle;
 }
+
 export function status(v: unknown): AgentStatus {
   requireThat(object(v) && text(v.generation) && isOneOf(v.state, agentStates) &&
     typeof v.activity === "string" && number(v.updatedAt), "子会话状态无效。");
-  if (v.cycle) cycle(v.cycle); return v as unknown as AgentStatus;
+  if (v.sessionId !== undefined) requireThat(v.sessionId === null || text(v.sessionId), "ACP 会话 ID 无效。");
+  if (v.capabilities !== undefined) {
+    requireThat(object(v.capabilities) &&
+      ["resume", "load", "close"].every(key => typeof (v.capabilities as Record<string, unknown>)[key] === "boolean"), "ACP 会话能力无效。");
+  }
+  if (v.selection !== undefined) {
+    requireThat(object(v.selection) &&
+      ["provider", "model", "resolvedModel", "thinking"].every(key => (v.selection as Record<string, unknown>)[key] === undefined || text((v.selection as Record<string, unknown>)[key])), "ACP 模型选择无效。");
+  }
+  if (v.activeRequestId !== undefined) {
+    requireThat(text(v.activeRequestId), "ACP 输入关联无效。");
+    fileId(v.activeRequestId);
+  }
+  if (v.accepted !== undefined) requireThat(Array.isArray(v.accepted) && v.accepted.every(text), "已领取请求列表无效。");
+  if (v.cycle !== undefined) cycle(v.cycle);
+  if (v.error !== undefined) requireThat(typeof v.error === "string", "子会话错误信息无效。");
+  return v as unknown as AgentStatus;
 }
+
+export function outputRecord(v: unknown): AgentOutput {
+  requireThat(object(v) && text(v.cycleId) && text(v.generation) && number(v.startedAt) && number(v.finishedAt) &&
+    isOneOf(v.state, ["completed", "failed", "cancelled", "interrupted"] as const) &&
+    Array.isArray(v.requestIds) && v.requestIds.every(text) &&
+    typeof v.text === "string" && (v.error === undefined || typeof v.error === "string"), "子会话输出记录无效。");
+  fileId(v.cycleId as string);
+  return v as unknown as AgentOutput;
+}
+
+export function toDescriptor(record: AgentWorkerRecord): AgentDescriptor {
+  return {
+    agentId: record.agentId,
+    release: record.release,
+    workspace: record.workspace,
+    parentSessionId: record.parentSessionId,
+    options: record.options ?? {},
+  };
+}
+
+function tryUnlink(path: string) {
+  try { unlinkSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+}
+
+function tryRmdir(path: string) {
+  try { rmdirSync(path); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
+  }
+}
+
 export class AgentFiles {
   #failure: unknown;
   constructor(readonly root: string) {}
@@ -55,51 +115,101 @@ export class AgentFiles {
     catch (error) { this.fail(error); throw error; }
     requireThat(published, "子会话文件已存在。");
   }
-  create(value: AgentDescriptor, run: AgentLaunch, acp: AcpSessionReference) {
+  remove(id: string, path: string) {
+    tryUnlink(join(this.directory(id), path));
+  }
+  create(value: AgentDescriptor, run: { generation: string; sequence: number; stop: boolean; startedAt: number }, acp: AcpSessionReference) {
     this.check();
     acpReference(acp);
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     mkdirSync(this.directory(value.agentId), { mode: 0o700 });
-    for (const dir of ["inbox", "completions", "reports", "permissions", "elicitations"]) privateDirectory(this.directory(value.agentId), dir);
-    this.write(value.agentId, "descriptor.json", value, descriptor, true);
-    this.write(value.agentId, "launch.json", run, launch, true);
-    this.write(value.agentId, "acp-session.json", acp, acpReference, true);
+    const hasOptions = Object.keys(value.options).length > 0;
+    const record: AgentWorkerRecord = {
+      agentId: value.agentId,
+      release: value.release,
+      workspace: value.workspace,
+      parentSessionId: value.parentSessionId,
+      generation: run.generation,
+      sequence: run.sequence,
+      stop: run.stop,
+      startedAt: run.startedAt,
+      acp: {
+        backend: acp.backend,
+        command: acp.command,
+        args: acp.args,
+        ...(acp.env ? { env: acp.env } : {}),
+        ...(acp.permission ? { permission: acp.permission } : {}),
+      },
+      ...(hasOptions ? { options: value.options } : {}),
+    };
+    this.write(value.agentId, "worker.json", record, workerRecord, true);
   }
-  list() {
+  worker(id: string): AgentWorkerRecord {
+    return this.read(id, "worker.json", workerRecord);
+  }
+  list(): AgentWorkerRecord[] {
     if (!existsSync(this.root)) return [];
     return readdirSync(this.root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith(".")).flatMap(e => {
-      const d = this.optional(e.name, "descriptor.json", descriptor); return d ? [d] : [];
+      const record = this.optional(e.name, "worker.json", workerRecord);
+      return record ? [record] : [];
     });
   }
-  messages(id: string) {
-    return readdirSync(join(this.directory(id), "inbox")).filter(n => n.endsWith(".json"))
+  messages(id: string): AgentMessage[] {
+    const dir = join(this.directory(id), "inbox");
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir).filter(n => n.endsWith(".json"))
       .map(n => this.read(id, "inbox/" + n, message)).sort((a, b) => a.sequence - b.sequence);
   }
-  completions(id: string) {
-    return readdirSync(join(this.directory(id), "completions")).filter(n => n.endsWith(".json"))
-      .map(n => this.read(id, "completions/" + n, cycle)).sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0));
+  removeMessage(id: string, requestId: string) {
+    fileId(requestId);
+    const dir = join(this.directory(id), "inbox");
+    tryUnlink(join(dir, requestId + ".json"));
+    tryRmdir(dir);
   }
-  /** Permission requests of a generation that have no reply yet. */
-  pendingPermissions(id: string, generation: string) {
-    const dir = join(this.directory(id), "permissions");
+  output(id: string): AgentOutput | undefined {
+    return this.optional(id, "output.json", outputRecord);
+  }
+  pendingInteractions(id: string, generation: string) {
+    const dir = join(this.directory(id), "interactions");
     if (!existsSync(dir)) return [];
     const names = readdirSync(dir);
     return names.filter(n => n.endsWith(".json") && !n.endsWith("-reply.json") && !names.includes(n.slice(0, -5) + "-reply.json"))
-      .map(n => this.read(id, "permissions/" + n, acpPermission)).filter(item => item.generation === generation);
+      .map(n => this.read(id, "interactions/" + n, acpInteraction)).filter(item => item.generation === generation);
   }
-  /** Elicitation requests (forms, choices, text inputs, URL confirmations) of a generation that have no reply yet. */
-  pendingElicitations(id: string, generation: string) {
-    const dir = join(this.directory(id), "elicitations");
-    if (!existsSync(dir)) return [];
-    const names = readdirSync(dir);
-    return names.filter(n => n.endsWith(".json") && !n.endsWith("-reply.json") && !names.includes(n.slice(0, -5) + "-reply.json"))
-      .map(n => this.read(id, "elicitations/" + n, acpElicitation)).filter(item => item.generation === generation);
+  removeInteraction(id: string, requestId: string) {
+    fileId(requestId);
+    const dir = join(this.directory(id), "interactions");
+    tryUnlink(join(dir, requestId + ".json"));
+    tryUnlink(join(dir, requestId + "-reply.json"));
+    tryRmdir(dir);
+  }
+  clearTransient(id: string) {
+    const base = this.directory(id);
+    if (!existsSync(base)) return;
+    rmSync(join(base, "inbox"), { recursive: true, force: true });
+    rmSync(join(base, "interactions"), { recursive: true, force: true });
+    tryUnlink(join(base, "acp-answer.json"));
+  }
+  removeWorker(id: string) {
+    rmSync(this.directory(id), { recursive: true, force: true });
+    tryRmdir(this.root);
   }
   ensureSubdirectory(id: string, name: string) {
     privateDirectory(this.directory(id), name);
   }
   reference(id: string): AgentSessionReference {
-    return this.read(id, "acp-session.json", acpReference);
+    const w = this.worker(id);
+    const saved = this.optional(id, "state.json", status);
+    return {
+      host: "acp",
+      backend: w.acp.backend,
+      command: w.acp.command,
+      args: w.acp.args,
+      ...(w.acp.env ? { env: w.acp.env } : {}),
+      ...(w.acp.permission ? { permission: w.acp.permission } : {}),
+      sessionId: saved?.sessionId ?? null,
+      ...(saved?.capabilities ? { capabilities: saved.capabilities } : {}),
+    };
   }
   /** Short controller edits are serialized; an abandoned lock fails closed. */
   control<T>(work: () => T): T {
@@ -115,14 +225,17 @@ export class AgentFiles {
   }
   enqueue(id: string, text: string, delivery: AgentMessage["delivery"], files: string[] = [], requestId: string = randomUUID()) {
     fileId(requestId);
-    const run = this.read(id, "launch.json", launch), previous = this.optional(id, "inbox/" + requestId + ".json", message);
+    const w = this.worker(id);
+    const previous = this.optional(id, "inbox/" + requestId + ".json", message);
     if (previous) {
-      requireThat(previous.generation === run.generation && previous.message === text && previous.delivery === delivery && canonical(previous.files) === canonical(files), "请求 ID 已被不同输入使用。");
+      requireThat(previous.generation === w.generation && previous.message === text && previous.delivery === delivery && canonical(previous.files) === canonical(files), "请求 ID 已被不同输入使用。");
       return previous;
     }
-    run.sequence++;
-    this.write(id, "launch.json", run, launch);
-    const value: AgentMessage = { requestId, generation: run.generation, sequence: run.sequence, message: text, delivery, files };
-    this.write(id, "inbox/" + value.requestId + ".json", value, message, true); return value;
+    w.sequence++;
+    this.write(id, "worker.json", w, workerRecord);
+    this.ensureSubdirectory(id, "inbox");
+    const value: AgentMessage = { requestId, generation: w.generation, sequence: w.sequence, message: text, delivery, files };
+    this.write(id, "inbox/" + value.requestId + ".json", value, message, true);
+    return value;
   }
 }

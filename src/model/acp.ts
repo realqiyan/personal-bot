@@ -46,8 +46,6 @@ export interface AcpModelsResult {
   currentThinking?: string;
   selection: AcpModelSelection;
 }
-export interface AcpModelState extends AcpModelSelection { generation: string }
-export interface AcpProcess { generation: string; pid: number; startedAt: number }
 export interface AcpInput { generation: string; requestId: string }
 export const acpAnswerStates = ["completed", "failed", "cancelled"] as const;
 export interface AcpAnswer extends AcpInput {
@@ -55,14 +53,6 @@ export interface AcpAnswer extends AcpInput {
   state: typeof acpAnswerStates[number];
   error?: string;
 }
-export interface AcpReport { generation: string; cycleId: string; text: string }
-export interface AcpPermission {
-  generation: string;
-  requestId: string;
-  description: string;
-  options: { optionId: string; name: string; kind: string }[];
-}
-export interface AcpPermissionReply { generation: string; requestId: string; optionId: string | null }
 export const acpElicitationActions = ["accept", "decline", "cancel"] as const;
 export type AcpElicitationAction = typeof acpElicitationActions[number];
 export type AcpElicitationValue = string | number | boolean | string[];
@@ -72,29 +62,37 @@ export function isAcpElicitationValue(value: unknown): value is AcpElicitationVa
 }
 
 export type AcpElicitationContent = Record<string, AcpElicitationValue>;
-export interface AcpElicitation {
-  generation: string;
-  requestId: string;
-  mode: "form" | "url";
-  message: string;
-  schema?: Record<string, unknown>;
-  url?: string;
-}
-export interface AcpElicitationReply {
-  generation: string;
-  requestId: string;
-  action: AcpElicitationAction;
-  content?: AcpElicitationContent;
-}
+export type AcpInteraction =
+  | {
+    generation: string;
+    requestId: string;
+    kind: "permission";
+    description: string;
+    options: { optionId: string; name: string; kind: string }[];
+  }
+  | {
+    generation: string;
+    requestId: string;
+    kind: "form";
+    message: string;
+    schema: Record<string, unknown>;
+  }
+  | {
+    generation: string;
+    requestId: string;
+    kind: "url";
+    message: string;
+    url: string;
+  };
+export type AcpInteractionReply =
+  | { generation: string; requestId: string; kind: "permission"; optionId: string | null }
+  | { generation: string; requestId: string; kind: "form"; action: AcpElicitationAction; content?: AcpElicitationContent }
+  | { generation: string; requestId: string; kind: "url"; action: AcpElicitationAction };
 
 export interface AcpStartOptions {
-  name?: string;
-  message?: string;
-  files?: string[];
   provider?: string;
   model?: string;
   thinking?: string;
-  cwd?: string;
   tools?: string[];
   noExtensions?: boolean;
   noSkills?: boolean;
@@ -104,7 +102,7 @@ export interface AcpStartOptions {
 
 export interface AcpLaunchContext {
   readonly reference: AcpSessionReference;
-  readonly cwd: string;
+  readonly workspace: string;
   readonly directory: string;
   readonly packageRoot: string;
   readonly options: AcpStartOptions;

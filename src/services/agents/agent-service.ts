@@ -4,9 +4,21 @@ import { resolve } from "node:path";
 import { object } from "../../common/json.js";
 import { packageVersion, releaseLine } from "../../common/version.js";
 import { requireThat } from "../../common/validation.js";
-import { AgentFiles, descriptor, launch, status, cycle } from "../../storage/agent-files.js";
-import type { AgentOwner, AgentOptions, AgentMessage, AgentPendingRequest, AgentResponseInput, AgentStartOptions, AgentDescriptor, AgentCycle, AgentHost, AgentView } from "../../model/agent.js";
-import { acpElicitationReply, acpModelState, acpPermissionReply, acpReference } from "../../storage/acp-files.js";
+import { AgentFiles, outputRecord, status, toDescriptor, workerRecord } from "../../storage/agent-files.js";
+import type {
+  AgentCycle,
+  AgentDescriptor,
+  AgentHost,
+  AgentMessage,
+  AgentOptions,
+  AgentOwner,
+  AgentPendingRequest,
+  AgentResponseInput,
+  AgentStartOptions,
+  AgentView,
+  AgentWorkerRecord,
+} from "../../model/agent.js";
+import { acpInteractionReply } from "../../storage/acp-files.js";
 
 export type { AgentHost } from "../../model/agent.js";
 
@@ -26,59 +38,60 @@ export class AgentService {
 
   private alive(id: string) { return this.#starting.has(id) || this.#releasing.has(id) || this.host.alive(id); }
   private check() { requireThat(!this.#closed, "worker 服务已关闭。"); }
-  private owned(d: AgentDescriptor, owner: AgentOwner) {
-    return d.workspace === this.root && d.parentSessionId === owner.sessionId && (d.parentLeaf === null || owner.branch.includes(d.parentLeaf));
+  private owned(w: AgentWorkerRecord, owner: AgentOwner) {
+    return w.workspace === this.root && w.parentSessionId === owner.sessionId;
   }
-  private get(id: string, owner: AgentOwner) {
-    this.check(); const d = this.files.read(id, "descriptor.json", descriptor);
-    requireThat(this.owned(d, owner), "worker 不属于当前会话。");
-    requireThat(releaseLine(d.release) === releaseLine(packageVersion), "worker 版本不兼容；请停止后使用匹配版本。"); return d;
+  private get(id: string, owner: AgentOwner): AgentWorkerRecord {
+    this.check();
+    const w = this.files.worker(id);
+    requireThat(this.owned(w, owner), "worker 不属于当前会话。");
+    requireThat(releaseLine(w.release) === releaseLine(packageVersion), "worker 版本不兼容；请停止后使用匹配版本。");
+    return w;
   }
   private records(owner: AgentOwner) {
     this.check();
-    return this.files.list().filter(d => d.workspace === this.root && d.parentSessionId === owner.sessionId &&
-      releaseLine(d.release) === releaseLine(packageVersion));
+    return this.files.list().filter(w => w.workspace === this.root && w.parentSessionId === owner.sessionId &&
+      releaseLine(w.release) === releaseLine(packageVersion));
   }
 
-  list(owner: AgentOwner): AgentView[] { return this.records(owner).map(d => this.view(d, owner)); }
+  has(id: string, owner: AgentOwner): boolean {
+    if (this.#closed) return false;
+    const w = this.files.optional(id, "worker.json", workerRecord);
+    return Boolean(w && this.owned(w, owner) && releaseLine(w.release) === releaseLine(packageVersion));
+  }
 
-  private view(d: AgentDescriptor, owner: AgentOwner): AgentView {
-    const run = this.files.read(d.agentId, "launch.json", launch);
-    const saved = this.files.optional(d.agentId, "status.json", status);
-    const current = saved?.generation === run.generation ? saved : undefined;
-    const alive = this.alive(d.agentId), pending = this.#starting.get(d.agentId);
+  list(owner: AgentOwner): AgentView[] { return this.records(owner).map(w => this.view(w, owner)); }
+
+  private view(w: AgentWorkerRecord, owner: AgentOwner): AgentView {
+    const saved = this.files.optional(w.agentId, "state.json", status);
+    const current = saved?.generation === w.generation ? saved : undefined;
+    const alive = this.alive(w.agentId), pending = this.#starting.get(w.agentId);
     const starting = pending && !pending.controller.signal.aborted;
-    const reference = this.files.read(d.agentId, "acp-session.json", acpReference);
-    const model = this.files.optional(d.agentId, "acp-model.json", acpModelState);
-    const selection = model?.generation === run.generation ? {
-      ...(model.provider ? { provider: model.provider } : {}),
-      ...(model.model ? { model: model.model } : {}),
-      ...(model.resolvedModel ? { resolvedModel: model.resolvedModel } : {}),
-      ...(model.thinking ? { thinking: model.thinking } : {}),
-    } : undefined;
-    const pendingRequests: AgentPendingRequest[] = alive ? [
-      ...this.files.pendingPermissions(d.agentId, run.generation)
-        .map(item => ({ requestId: item.requestId, kind: "permission" as const, description: item.description, options: item.options })),
-      ...this.files.pendingElicitations(d.agentId, run.generation)
-        .map(item => (item.mode === "form"
-          ? { requestId: item.requestId, kind: "form" as const, message: item.message, schema: item.schema ?? { type: "object", properties: {} } }
-          : { requestId: item.requestId, kind: "url" as const, message: item.message, url: item.url ?? "" })),
-    ] : [];
+    const selection = current?.selection && Object.keys(current.selection).length ? current.selection : undefined;
+    const pendingRequests: AgentPendingRequest[] = alive
+      ? this.files.pendingInteractions(w.agentId, w.generation).map(item => (
+        item.kind === "permission"
+          ? { requestId: item.requestId, kind: "permission" as const, description: item.description, options: item.options }
+          : item.kind === "form"
+            ? { requestId: item.requestId, kind: "form" as const, message: item.message, schema: item.schema }
+            : { requestId: item.requestId, kind: "url" as const, message: item.message, url: item.url }
+      ))
+      : [];
+    const capabilities = saved?.capabilities;
     return {
-      ...d,
-      name: run.name,
-      generation: run.generation,
-      owned: this.owned(d, owner),
+      ...toDescriptor(w),
+      generation: w.generation,
+      owned: this.owned(w, owner),
       alive,
-      backend: reference.backend,
+      backend: w.acp.backend,
       transport: "acp",
       capabilities: {
         steer: false,
-        resume: Boolean(reference.capabilities?.resume || reference.capabilities?.load),
+        resume: Boolean(capabilities?.resume || capabilities?.load),
         transcript: false,
       },
       ...(selection ? { selection } : {}),
-      state: alive ? starting ? "starting" : run.stop || pending?.controller.signal.aborted ? "stopping" : current?.state ?? "starting" : current?.state === "error" ? "error" : "stopped",
+      state: alive ? starting ? "starting" : w.stop || pending?.controller.signal.aborted ? "stopping" : current?.state ?? "starting" : current?.state === "error" ? "error" : "stopped",
       activity: starting ? "启动" : alive ? current?.activity ?? "启动" : current?.error ?? "已停止",
       ...(current?.cycle ? { cycle: current.cycle } : {}),
       ...(current?.error ? { error: current.error } : {}),
@@ -88,8 +101,8 @@ export class AgentService {
 
   /** Answer a pending permission or elicitation request forwarded by the worker. */
   respond(id: string, input: AgentResponseInput, owner: AgentOwner) {
-    const d = this.get(id, owner), run = this.files.read(id, "launch.json", launch);
-    const pending = this.view(d, owner).pendingRequests ?? [];
+    const w = this.get(id, owner);
+    const pending = this.view(w, owner).pendingRequests ?? [];
     if (!input.requestId && pending.length > 1) {
       throw new Error("存在多条待回复请求，请指定 requestId：" + pending.map(item => item.requestId).join(", "));
     }
@@ -97,6 +110,7 @@ export class AgentService {
     requireThat(target, input.requestId
       ? "没有待回复的请求：" + input.requestId + "；用 worker_discover 查看 pendingRequests。"
       : "当前没有待回复的请求。");
+    this.files.ensureSubdirectory(id, "interactions");
     if (target.kind === "permission") {
       requireThat(input.content === undefined, "权限请求不使用 content；请用 action（accept / decline / cancel）或指定 optionId。");
       let resolved: string | null = null;
@@ -124,10 +138,9 @@ export class AgentService {
           resolved = pick("reject_once", "reject_always") ?? null;
         }
       }
-      this.files.ensureSubdirectory(id, "permissions");
-      this.files.write(id, "permissions/" + target.requestId + "-reply.json",
-        { generation: run.generation, requestId: target.requestId, optionId: resolved }, acpPermissionReply, true);
-      return this.view(d, owner);
+      this.files.write(id, "interactions/" + target.requestId + "-reply.json",
+        { generation: w.generation, requestId: target.requestId, kind: "permission", optionId: resolved }, acpInteractionReply, true);
+      return this.view(w, owner);
     }
     if (target.kind === "form") {
       requireThat(input.optionId === undefined, "问答/表单请求不使用 optionId；请将答案填入 content。");
@@ -136,29 +149,29 @@ export class AgentService {
       } else {
         requireThat(input.content === undefined || object(input.content), "问答/表单答复的 content 必须是对象。");
       }
-      this.files.ensureSubdirectory(id, "elicitations");
-      this.files.write(id, "elicitations/" + target.requestId + "-reply.json", {
-        generation: run.generation,
+      this.files.write(id, "interactions/" + target.requestId + "-reply.json", {
+        generation: w.generation,
         requestId: target.requestId,
+        kind: "form",
         action: input.action,
         ...(input.action === "accept" ? { content: input.content ?? {} } : {}),
-      }, acpElicitationReply, true);
-      return this.view(d, owner);
+      }, acpInteractionReply, true);
+      return this.view(w, owner);
     }
     requireThat(input.optionId === undefined, "URL 确认请求不使用 optionId。");
     requireThat(input.content === undefined, "URL 确认请求不使用 content。");
-    this.files.ensureSubdirectory(id, "elicitations");
-    this.files.write(id, "elicitations/" + target.requestId + "-reply.json", {
-      generation: run.generation,
+    this.files.write(id, "interactions/" + target.requestId + "-reply.json", {
+      generation: w.generation,
       requestId: target.requestId,
+      kind: "url",
       action: input.action,
-    }, acpElicitationReply, true);
-    return this.view(d, owner);
+    }, acpInteractionReply, true);
+    return this.view(w, owner);
   }
 
   async start(input: AgentStartOptions, owner: AgentOwner) {
     this.check();
-    const { backend, ...supplied } = input;
+    const { backend, message: initialMessage, files: initialFiles, ...supplied } = input;
     this.host.available(backend);
     const clean = Object.fromEntries(Object.entries(supplied).filter(([, v]) => v !== undefined)) as AgentOptions;
     const options = this.host.filterOptions ? this.host.filterOptions(backend, clean) : clean;
@@ -166,21 +179,26 @@ export class AgentService {
     const prepared = this.files.control(() => {
       requireThat(this.list(owner).filter(v => v.alive).length < 50, "最多 50 个存活或启动中 worker；请先停止一个空闲会话。");
       const agentId = randomUUID();
-      const cwd = realpathSync(resolve(this.root, options.cwd ?? "."));
-      const files = (options.files ?? []).map(p => realpathSync(resolve(this.root, p)));
+      const files = (initialFiles ?? []).map(p => realpathSync(resolve(this.root, p)));
       const d: AgentDescriptor = {
-        agentId, release: packageVersion, workspace: this.root, cwd,
-        parentSessionId: owner.sessionId, parentLeaf: owner.leaf, createdAt: Date.now(), options: { ...options, files, cwd },
+        agentId,
+        release: packageVersion,
+        workspace: this.root,
+        parentSessionId: owner.sessionId,
+        options,
       };
-      const run = { generation: randomUUID(), name: options.name ?? agentId.slice(0, 8), sequence: 0, stop: false, startedAt: Date.now() };
+      const run = { generation: randomUUID(), sequence: 0, stop: false, startedAt: Date.now() };
       this.files.create(d, run, reference);
-      const initial = options.message ?? "";
+      const initial = initialMessage ?? "";
       const request = initial || files.length ? this.files.enqueue(agentId, initial, "steer", files) : undefined;
       this.#starting.set(agentId, { generation: run.generation, controller: new AbortController(), stage: "launch" });
       return { d, run, request };
     });
     await this.launch(prepared.d, prepared.run.generation);
-    return { ...this.view(prepared.d, owner), ...(prepared.request ? { requestId: prepared.request.requestId, messageStatus: "queued" as const } : {}) };
+    return {
+      ...this.view(this.files.worker(prepared.d.agentId), owner),
+      ...(prepared.request ? { requestId: prepared.request.requestId, messageStatus: "queued" as const } : {}),
+    };
   }
 
   private async launch(d: AgentDescriptor, generation: string, resume = false) {
@@ -189,16 +207,23 @@ export class AgentService {
     const operation = (async () => {
       try {
         await this.host.launch(d, this.files.directory(d.agentId), generation, this.files.reference(d.agentId), resume, pending.controller.signal);
-        requireThat(!this.#closed || this.#preserve, "worker 服务已关闭。"); pending.controller.signal.throwIfAborted();
-        const run = this.files.read(d.agentId, "launch.json", launch);
-        requireThat(run.generation === generation && !run.stop, "worker 启动已取消或代次变化。");
+        requireThat(!this.#closed || this.#preserve, "worker 服务已关闭。");
+        pending.controller.signal.throwIfAborted();
+        const w = this.files.worker(d.agentId);
+        requireThat(w.generation === generation && !w.stop, "worker 启动已取消或代次变化。");
       } catch (error) {
-        const run = this.files.read(d.agentId, "launch.json", launch);
-        if (run.generation === generation) {
+        const w = this.files.worker(d.agentId);
+        if (w.generation === generation) {
           if (this.host.alive(d.agentId)) await this.release(d.agentId);
-          this.files.write(d.agentId, "status.json", {
-            generation, state: run.stop ? "stopped" : "error",
-            activity: run.stop ? "已停止" : "启动失败", updatedAt: Date.now(), ...(run.stop ? {} : { error: String(error) }),
+          const existing = this.files.optional(d.agentId, "state.json", status);
+          this.files.write(d.agentId, "state.json", {
+            generation,
+            state: w.stop ? "stopped" : "error",
+            activity: w.stop ? "已停止" : "启动失败",
+            updatedAt: Date.now(),
+            ...(existing?.sessionId !== undefined ? { sessionId: existing.sessionId } : {}),
+            ...(existing?.capabilities ? { capabilities: existing.capabilities } : {}),
+            ...(w.stop ? {} : { error: String(error) }),
           }, status);
         }
         throw error;
@@ -209,76 +234,90 @@ export class AgentService {
   }
 
   send(id: string, text: string, delivery: AgentMessage["delivery"], owner: AgentOwner, attachments: readonly string[] = []) {
-    const d = this.get(id, owner);
+    const w = this.get(id, owner);
     return this.files.control(() => {
-      requireThat(this.alive(id) && this.#starting.get(id)?.stage !== "validate" && !this.files.read(id, "launch.json", launch).stop, "worker 已停止或仍在恢复校验，请等待显式恢复完成。");
-      const view = this.view(d, owner);
+      const latest = this.files.worker(id);
+      requireThat(this.alive(id) && this.#starting.get(id)?.stage !== "validate" && !latest.stop, "worker 已停止或仍在恢复校验，请等待显式恢复完成。");
+      const view = this.view(latest, owner);
       requireThat(!(delivery === "steer" && view.state !== "idle"), "该 ACP worker 运行中不支持 steer；请用 delivery: followUp 排队。");
       const files = attachments.map(path => realpathSync(resolve(this.root, path)));
       const request = this.files.enqueue(id, text, delivery, files);
-      return { ...this.view(d, owner), requestId: request.requestId, messageStatus: "queued" as const };
+      return { ...this.view(this.files.worker(w.agentId), owner), requestId: request.requestId, messageStatus: "queued" as const };
     });
   }
 
-  rename(id: string, name: string, owner: AgentOwner) {
-    requireThat(name.trim().length > 0 && name.length <= 64 && !/[\x00-\x1f]/.test(name), "名称必须是 1 到 64 字符的单行文本。");
-    const d = this.get(id, owner);
-    this.files.control(() => { const run = this.files.read(id, "launch.json", launch); run.name = name; this.files.write(id, "launch.json", run, launch); });
-    return this.view(d, owner);
-  }
-
   stop(id: string, owner: AgentOwner) {
-    const d = this.get(id, owner); this.requestStop(id); return this.view(d, owner);
+    this.get(id, owner);
+    this.requestStop(id);
+    return this.view(this.files.worker(id), owner);
   }
 
   private requestStop(id: string) {
-    this.files.control(() => { const run = this.files.read(id, "launch.json", launch); run.stop = true; this.files.write(id, "launch.json", run, launch); });
+    this.files.control(() => {
+      const w = this.files.worker(id);
+      w.stop = true;
+      this.files.write(id, "worker.json", w, workerRecord);
+    });
     this.#starting.get(id)?.controller.abort();
   }
 
-  async enter(id: string, owner: AgentOwner) {
-    const d = this.get(id, owner);
-    if (this.alive(id)) {
-      requireThat(!this.files.read(id, "launch.json", launch).stop, "worker 正在停止，请稍后操作。");
-      return this.view(d, owner);
-    }
-    return this.restart(id, owner);
-  }
-
-  resume(id: string, text: string, owner: AgentOwner) {
+  resume(id: string, text: string | undefined, owner: AgentOwner) {
     return this.restart(id, owner, text);
   }
 
   private async restart(id: string, owner: AgentOwner, text?: string) {
-    const d = this.get(id, owner), reference = this.files.reference(id);
+    const w = this.get(id, owner), d = toDescriptor(w), reference = this.files.reference(id);
     this.host.available(reference.backend);
     const reserved = this.files.control(() => {
       requireThat(!this.alive(id), "worker 仍在运行。");
       requireThat(this.list(owner).filter(v => v.alive).length < 50, "最多 50 个存活或启动中 worker。");
-      const previous = this.files.read(id, "launch.json", launch), interrupted = this.cycles(id, owner);
+      const previous = this.files.worker(id), interrupted = this.cycles(id, owner);
       const pending = { generation: previous.generation, controller: new AbortController(), stage: "validate" as "validate" | "launch" };
       this.#starting.set(id, pending);
       return { previous, interrupted, pending };
     });
     const operation = (async () => {
       await this.host.validateSession(d, this.files.reference(id));
-      requireThat(!this.#closed || this.#preserve, "worker 服务已关闭。"); reserved.pending.controller.signal.throwIfAborted();
+      requireThat(!this.#closed || this.#preserve, "worker 服务已关闭。");
+      reserved.pending.controller.signal.throwIfAborted();
       const prepared = this.files.control(() => {
-        requireThat(!this.host.alive(id) && this.files.read(id, "launch.json", launch).generation === reserved.previous.generation, "worker 已由其他操作恢复。");
-        for (const ended of reserved.interrupted) {
-          if (ended.generation === reserved.previous.generation && !this.files.completions(id).some(c => c.cycleId === ended.cycleId)) {
-            this.files.write(id, "completions/" + ended.cycleId + ".json", ended, cycle, true);
-          }
+        requireThat(!this.host.alive(id) && this.files.worker(id).generation === reserved.previous.generation, "worker 已由其他操作恢复。");
+        const existingOutput = this.files.output(id);
+        const lastInterrupted = reserved.interrupted.findLast(
+          ended => ended.generation === reserved.previous.generation && existingOutput?.cycleId !== ended.cycleId,
+        );
+        if (lastInterrupted && lastInterrupted.state !== "running") {
+          this.files.write(id, "output.json", {
+            cycleId: lastInterrupted.cycleId,
+            generation: lastInterrupted.generation,
+            startedAt: lastInterrupted.startedAt,
+            finishedAt: lastInterrupted.finishedAt ?? Date.now(),
+            state: lastInterrupted.state,
+            requestIds: lastInterrupted.requestIds,
+            text: "",
+            ...(lastInterrupted.error ? { error: lastInterrupted.error } : {}),
+          }, outputRecord);
         }
-        const run = { ...reserved.previous, generation: randomUUID(), sequence: 0, stop: false, startedAt: Date.now() };
-        this.files.write(id, "launch.json", run, launch);
+        this.files.clearTransient(id);
+        const next: AgentWorkerRecord = {
+          ...reserved.previous,
+          generation: randomUUID(),
+          sequence: 0,
+          stop: false,
+          startedAt: Date.now(),
+        };
+        delete next.pid;
+        this.files.write(id, "worker.json", next, workerRecord);
         const request = text === undefined ? undefined : this.files.enqueue(id, text, "steer");
-        reserved.pending.generation = run.generation;
+        reserved.pending.generation = next.generation;
         reserved.pending.stage = "launch";
-        return { run, request };
+        return { run: next, request };
       });
       await this.launch(d, prepared.run.generation, true);
-      return { ...this.view(d, owner), ...(prepared.request ? { requestId: prepared.request.requestId, messageStatus: "queued" as const } : {}) };
+      return {
+        ...this.view(this.files.worker(id), owner),
+        ...(prepared.request ? { requestId: prepared.request.requestId, messageStatus: "queued" as const } : {}),
+      };
     })();
     this.#launches.add(operation);
     try { return await operation; } finally {
@@ -293,23 +332,47 @@ export class AgentService {
 
   private cyclesFor(view: AgentView): AgentCycle[] {
     const id = view.agentId;
-    const values = this.files.completions(id);
+    const values: AgentCycle[] = [];
+    const output = this.files.output(id);
+    if (output) {
+      values.push({
+        cycleId: output.cycleId,
+        generation: output.generation,
+        startedAt: output.startedAt,
+        finishedAt: output.finishedAt,
+        state: output.state,
+        requestIds: output.requestIds,
+        ...(output.error ? { error: output.error } : {}),
+      });
+    }
     if (view.cycle && !values.some(c => c.cycleId === view.cycle!.cycleId)) {
-      values.push(view.state === "stopped" || view.state === "error" ? { ...view.cycle, state: "interrupted", finishedAt: view.cycle.finishedAt ?? Date.now() } : view.cycle);
+      values.push(view.state === "stopped" || view.state === "error"
+        ? { ...view.cycle, state: "interrupted", finishedAt: view.cycle.finishedAt ?? Date.now() }
+        : view.cycle);
     }
     if (["stopped", "error"].includes(view.state)) {
-      const run = this.files.read(id, "launch.json", launch), saved = this.files.optional(id, "status.json", status);
-      for (const requestId of saved?.generation === run.generation ? saved.accepted ?? [] : []) {
-        if (values.some(c => c.generation === run.generation && c.requestIds.includes(requestId))) continue;
+      const w = this.files.worker(id), saved = this.files.optional(id, "state.json", status);
+      for (const requestId of saved?.generation === w.generation ? saved.accepted ?? [] : []) {
+        if (values.some(c => c.generation === w.generation && c.requestIds.includes(requestId))) continue;
         values.push({
-          cycleId: requestId, generation: run.generation, startedAt: run.startedAt, finishedAt: Date.now(),
-          state: "interrupted", leaf: null, requestIds: [requestId], source: "parent", error: "领取后执行结果不明；未重跑。",
+          cycleId: requestId,
+          generation: w.generation,
+          startedAt: w.startedAt,
+          finishedAt: Date.now(),
+          state: "interrupted",
+          requestIds: [requestId],
+          error: "领取后执行结果不明；未重跑。",
         });
       }
-      if (run.sequence > 0 && !values.some(c => c.generation === view.generation)) {
+      if (w.sequence > 0 && !values.some(c => c.generation === view.generation)) {
         values.push({
-          cycleId: run.generation, generation: run.generation, startedAt: run.startedAt, finishedAt: run.startedAt,
-          state: "interrupted", leaf: null, requestIds: [], source: "parent", error: view.error ?? "子进程在交付前退出。",
+          cycleId: w.generation,
+          generation: w.generation,
+          startedAt: w.startedAt,
+          finishedAt: w.startedAt,
+          state: "interrupted",
+          requestIds: [],
+          error: view.error ?? "子进程在交付前退出。",
         });
       }
     }
@@ -339,14 +402,15 @@ export class AgentService {
   }
 
   async read(id: string, owner: AgentOwner, cycleId?: string, offset = 0, limit = 16000) {
-    const d = this.get(id, owner), cycles = this.cycles(id, owner);
+    const w = this.get(id, owner), cycles = this.cycles(id, owner);
     const c = cycleId ? cycles.find(v => v.cycleId === cycleId) : cycles.at(-1);
     requireThat(!cycleId || c, "周期不存在。");
-    const report = c ? await this.report(d, c) : "";
+    const output = this.files.output(id);
+    const report = c && output?.cycleId === c.cycleId ? output.text : "";
     this.check();
     requireThat(offset <= report.length, "分页位置超出报告。");
     return {
-      ...this.view(d, owner),
+      ...this.view(w, owner),
       ...(c ? { cycle: c } : {}),
       cycles: cycles.map(v => ({ cycleId: v.cycleId, state: v.state })),
       report: report.slice(offset, offset + limit),
@@ -355,17 +419,15 @@ export class AgentService {
     };
   }
 
-  private report(d: AgentDescriptor, c: AgentCycle) {
-    if (c.leaf === null) return "";
-    return this.host.report(d, this.files.reference(d.agentId), c.leaf);
-  }
-
   private release(id: string) {
     let pending = this.#releasing.get(id);
     if (!pending) {
-      const generation = this.files.read(id, "launch.json", launch).generation;
+      const generation = this.files.worker(id).generation;
       pending = Promise.resolve().then(async () => {
-        if (this.files.read(id, "launch.json", launch).generation === generation) await this.host.release(id, generation);
+        if (this.files.worker(id).generation === generation) {
+          await this.host.release(id, generation);
+          this.files.clearTransient(id);
+        }
       }).finally(() => this.#releasing.delete(id));
       this.#releasing.set(id, pending);
     }
@@ -378,16 +440,25 @@ export class AgentService {
 
   private async dispose(owner?: AgentOwner, preserve = false) {
     if (this.#closed) return;
-    const ids = !preserve && owner ? this.list(owner).filter(v => v.alive).map(v => v.agentId) : [];
-    this.#closed = true; this.#preserve = preserve;
+    const ownedRecords = !preserve && owner ? this.records(owner) : [];
+    const aliveIds = ownedRecords.filter(w => this.alive(w.agentId)).map(w => w.agentId);
+    this.#closed = true;
+    this.#preserve = preserve;
     const errors: unknown[] = [];
-    for (const id of ids) { try { this.requestStop(id); } catch (error) { errors.push(error); } }
+    for (const id of aliveIds) { try { this.requestStop(id); } catch (error) { errors.push(error); } }
     if (!preserve) for (const pending of this.#starting.values()) pending.controller.abort();
     const deadline = Date.now() + 5000;
-    while (ids.some(id => this.alive(id)) && Date.now() < deadline) await new Promise(r => setTimeout(r, 100));
-    const released = await Promise.allSettled(ids.filter(id => this.host.alive(id)).map(id => this.release(id)));
+    while (aliveIds.some(id => this.alive(id)) && Date.now() < deadline) await new Promise(r => setTimeout(r, 100));
+    const released = await Promise.allSettled(aliveIds.filter(id => this.host.alive(id)).map(id => this.release(id)));
     for (const value of released) if (value.status === "rejected") errors.push(value.reason);
     await Promise.allSettled([...this.#launches]);
+    if (!preserve && owner) {
+      for (const w of ownedRecords) {
+        if (!this.host.alive(w.agentId)) {
+          try { this.files.removeWorker(w.agentId); } catch (error) { errors.push(error); }
+        }
+      }
+    }
     if (errors.length) throw new AggregateError(errors, "停止或释放 worker 失败；请核对仍存活的执行资源。");
   }
 }

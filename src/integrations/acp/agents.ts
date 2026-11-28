@@ -1,12 +1,10 @@
 import { fork, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { AgentHost, AgentDescriptor, AgentOptions, AgentSessionReference } from "../../model/agent.js";
+import type { AgentDescriptor, AgentHost, AgentOptions, AgentSessionReference } from "../../model/agent.js";
 import type { AcpBackend, AcpCommands, AcpModelsResult } from "../../model/acp.js";
-import { AgentFiles, launch } from "../../storage/agent-files.js";
-import { acpInput, acpProcess, acpReport } from "../../storage/acp-files.js";
-import { fileId } from "../../storage/file-access.js";
+import { AgentFiles, status, workerRecord } from "../../storage/agent-files.js";
 import { requireThat } from "../../common/validation.js";
 import { resourceRoot } from "../../common/paths.js";
 import { acpLaunch, filterAcpStartOptions } from "./launch.js";
@@ -35,13 +33,13 @@ export class AcpWorkerHost implements AgentHost {
   }
 
   /** Probe a backend's advertised model and thinking choices in an isolated ACP process without prompting. */
-  async inspectModels(backend: AcpBackend, cwd: string, options: Pick<AgentOptions, "provider" | "model"> = {}): Promise<AcpModelsResult> {
+  async inspectModels(backend: AcpBackend, workspace: string, options: Pick<AgentOptions, "provider" | "model"> = {}): Promise<AcpModelsResult> {
     this.available(backend);
     const filtered = this.filterOptions(backend, options);
     const reference = this.prepare(backend, filtered);
     return await new Promise<AcpModelsResult>((resolveResult, reject) => {
       const child = fork(this.worker, ["--probe"], {
-        cwd, env: { ...process.env }, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
+        cwd: workspace, env: { ...process.env }, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
       });
       let result: AcpModelsResult | undefined, failure: Error | undefined;
       const timer = setTimeout(() => {
@@ -59,7 +57,7 @@ export class AcpWorkerHost implements AgentHost {
       child.once("spawn", () => {
         child.send({
           reference,
-          cwd,
+          cwd: workspace,
           ...(filtered.provider ? { provider: filtered.provider } : {}),
           ...(filtered.model ? { model: filtered.model } : {}),
         });
@@ -72,9 +70,9 @@ export class AcpWorkerHost implements AgentHost {
     });
   }
 
-  private process(id: string) {
-    const record = this.files.optional(id, "acp-process.json", acpProcess);
-    if (!record || this.files.read(id, "launch.json", launch).generation !== record.generation) return;
+  private process(id: string): { generation: string; pid: number } | undefined {
+    const record = this.files.optional(id, "worker.json", workerRecord);
+    if (!record?.pid) return;
     let denied = false;
     try { process.kill(-record.pid, 0); }
     catch (error) {
@@ -86,7 +84,7 @@ export class AcpWorkerHost implements AgentHost {
     const leader = spawnSync("ps", ["-p", String(record.pid), "-o", "args="], { encoding: "utf8" });
     // A dead leader can leave its group alive. A reused leader must match our exact launch identity.
     if (leader.status === 0 && !leader.stdout.includes("--pbot-acp-agent " + id + " --generation " + record.generation) || denied && leader.status !== 0) return;
-    return record;
+    return { generation: record.generation, pid: record.pid };
   }
 
   alive(id: string) {
@@ -96,10 +94,11 @@ export class AcpWorkerHost implements AgentHost {
   async validateSession(d: AgentDescriptor, reference: AgentSessionReference) {
     requireThat(!this.alive(d.agentId), "ACP 成员仍在运行，不能恢复。");
     if (reference.sessionId === null) {
-      requireThat(!this.files.optional(d.agentId, "acp-input.json", acpInput), "ACP 输入交付状态不明；请核对原请求后新建成员。");
+      const saved = this.files.optional(d.agentId, "state.json", status);
+      requireThat(!saved?.activeRequestId, "ACP 输入交付状态不明；请核对原请求后新建成员。");
       return;
     }
-    const generation = this.files.read(d.agentId, "launch.json", launch).generation;
+    const generation = this.files.worker(d.agentId).generation;
     await new Promise<void>((resolveResult, reject) => {
       const child = this.spawn(d, generation, true);
       let validated = false, failure: Error | undefined;
@@ -119,7 +118,7 @@ export class AcpWorkerHost implements AgentHost {
   private spawn(d: AgentDescriptor, generation: string, validate = false) {
     return fork(this.worker, ["--pbot-acp-agent", d.agentId, "--generation", generation, "--directory", this.files.directory(d.agentId),
       ...(validate ? ["--validate"] : [])], {
-      cwd: d.cwd, env: { ...process.env }, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
+      cwd: d.workspace, env: { ...process.env }, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
     });
   }
 
@@ -127,13 +126,22 @@ export class AcpWorkerHost implements AgentHost {
     signal.throwIfAborted();
     const child = this.spawn(d, generation);
     await new Promise<void>((resolveResult, reject) => { child.once("spawn", resolveResult); child.once("error", reject); });
-    requireThat(child.pid, "ACP worker 没有进程身份。");
-    try { this.files.write(d.agentId, "acp-process.json", { generation, pid: child.pid, startedAt: Date.now() }, acpProcess); }
-    catch (error) {
-      try { process.kill(-child.pid, "SIGKILL"); } catch (failure) { if ((failure as NodeJS.ErrnoException).code !== "ESRCH") throw new AggregateError([error, failure], "ACP 启动与清理失败。"); }
+    const pid = child.pid;
+    requireThat(pid, "ACP worker 没有进程身份。");
+    try {
+      this.files.control(() => {
+        const w = this.files.worker(d.agentId);
+        if (w.generation === generation) {
+          w.pid = pid;
+          this.files.write(d.agentId, "worker.json", w, workerRecord);
+        }
+      });
+    } catch (error) {
+      try { process.kill(-pid, "SIGKILL"); } catch (failure) { if ((failure as NodeJS.ErrnoException).code !== "ESRCH") throw new AggregateError([error, failure], "ACP 启动与清理失败。"); }
       throw error;
     }
-    if (child.connected) child.disconnect(); child.unref();
+    if (child.connected) child.disconnect();
+    child.unref();
     if (signal.aborted) { await this.release(d.agentId, generation); signal.throwIfAborted(); }
   }
 
@@ -152,12 +160,5 @@ export class AcpWorkerHost implements AgentHost {
     }
     const current = this.process(id);
     if (current?.generation === generation && current.pid === record.pid) terminate("SIGKILL");
-  }
-
-  report(d: AgentDescriptor, _reference: AgentSessionReference, leaf: string) {
-    requireThat(leaf.startsWith("acp:"), "ACP 报告引用无效。");
-    const cycleId = fileId(leaf.slice(4)), report = this.files.read(d.agentId, join("reports", cycleId + ".json"), acpReport);
-    requireThat(report.cycleId === cycleId, "ACP 报告周期不匹配。");
-    return report.text;
   }
 }

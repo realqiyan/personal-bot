@@ -24,7 +24,7 @@ export async function apply(ctx: Context) {
     if (!rootAgents(ctx.agents).includes(agent)) return;
     if (source === "resume") agent.inbox.clear();
     const reference = member.files.reference(member.id);
-    requireThat(reference.host === "acp" && reference.backend === "dsh" && agent.session.header.cwd === member.d.cwd &&
+    requireThat(reference.host === "acp" && reference.backend === "dsh" && agent.session.header.cwd === member.d.workspace &&
       (reference.sessionId === null || reference.sessionId === agent.id), "dsh ACP 会话身份或工作目录不匹配。");
     await agent.ctx.plugin({ name: "pbot-acp-expert", inject, apply: async scope => {
       if (member.features.skills) registerDshSkills(scope, agent, { workspaceRoot: member.d.workspace });

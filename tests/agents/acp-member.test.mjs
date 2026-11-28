@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import { AgentFiles } from "../../dist/storage/agent-files.js";
-import { acpInput, acpAnswer, acpReference } from "../../dist/storage/acp-files.js";
+import { AgentFiles, status } from "../../dist/storage/agent-files.js";
+import { acpAnswer } from "../../dist/storage/acp-files.js";
 import piMember from "../../dist/extension/hosts/pi/acp-member.js";
 import * as dshMember from "../../dist/extension/hosts/dsh/acp-member.js";
 import { packageVersion } from "../../dist/common/version.js";
@@ -25,11 +25,11 @@ async function fixture(t, backend, noSkills) {
   await mkdir(join(root, ".agents/skills/local-check"), { recursive: true });
   await writeFile(join(root, ".agents/skills/local-check/SKILL.md"), `---\nname: local-check\ndescription: ${metadata}\n---\n${method}\n`);
   const files = new AgentFiles(join(root, "control"));
-  files.create({ agentId: id, release: packageVersion, workspace: root, cwd: root, parentSessionId: "parent", parentLeaf: null,
-    createdAt: 1, options: { noSkills } }, { generation, name: "member", sequence: 0, stop: false, startedAt: 1 },
-  { host: "acp", backend, command: process.execPath, args: [], sessionId: null });
+  files.create({ agentId: id, release: packageVersion, workspace: root, parentSessionId: "parent", options: { noSkills } },
+    { generation, sequence: 0, stop: false, startedAt: 1 },
+    { host: "acp", backend, command: process.execPath, args: [], sessionId: null });
   const request = files.enqueue(id, "Local inspection", "steer");
-  files.write(id, "acp-input.json", { generation, requestId: request.requestId }, acpInput);
+  files.write(id, "state.json", { generation, state: "busy", activity: "思考", updatedAt: 1, activeRequestId: request.requestId }, status);
   const env = { PBOT_SUBAGENT_RUN_ID: id, PBOT_SUBAGENT_DIR: files.directory(id), PBOT_SUBAGENT_GENERATION: generation };
   const prior = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]])); Object.assign(process.env, env);
   t.after(async () => {
@@ -81,7 +81,7 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
     const answer = files.read(id, "acp-answer.json", acpAnswer);
     assert.equal(answer.requestId, request.requestId); assert.equal(answer.state, "failed"); assert.equal(answer.answer, "");
     assert.deepEqual(errors, []);
-    files.write(id, "acp-session.json", { ...files.reference(id), sessionId: "foreign-session" }, acpReference);
+    files.write(id, "state.json", { ...files.read(id, "state.json", status), sessionId: "foreign-session" }, status);
     await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "Check identity" }, { cwd: root });
     assert.ok(errors.some(error => error.event === "before_agent_start"));
   } finally { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); session.dispose(); }

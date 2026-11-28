@@ -23,14 +23,14 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 MCP 服务在 `initialize` 返回服务级流程说明 `instructions`，`tools/list` 根据已注册预设与当前工作区 `.pbot/config.json` 的 `acp` 配置动态探测本机可用 `backend`，为每个工具提供独立的严格 Schema 与 MCP `annotations`（读写与破坏性标记）：
 
-| 工具 | 读写属性 | 必填参数 | 可选参数（均含 `workspace`） | 职责与行为 |
+| 工具 | 读写属性 | 必填参数 | 可选参数 | 职责与行为 |
 | --- | --- | --- | --- | --- |
-| `worker_create` | 写 | `backend` | `model`, `thinking`, `cwd` | 创建并启动新 ACP worker，等待握手与模型/思考力度配置完成（非法值立即报错），返回 `idle` 态资源与 `capabilities.resume`（不发任务指令） |
-| `worker_close` | 销毁写 | `workerId` | 无 | 停止并关闭 worker，释放进程并保留历史与周期报告（目标支持恢复时后续仍可由 `worker_request` 自动恢复） |
+| `worker_create` | 写 | `backend` | `model`, `thinking`, `workspace` | 创建并启动新 ACP worker（在 `workspace` 目录执行），等待握手与模型/思考力度配置完成（非法值立即报错），返回 `idle` 态资源与 `capabilities.resume`（不发任务指令） |
+| `worker_close` | 销毁写 | `workerId` | 无 | 停止并关闭 worker，释放进程并清理瞬时记录（目标支持恢复时后续仍可由 `worker_request` 自动恢复；会话关闭时删除目录） |
 | `worker_request` | 主动写 | `workerId`, `message` | `waitMs` | 主动发送首轮任务、多轮追问或回合后问答回复（已关闭自动恢复）；默认同步等待 50s 返回报告（`waitMs: 0` 立即异步），遇到挂起交互立即返回 `needsResponse: true` |
 | `worker_response` | 被动回复写 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 回复 worker 执行中途发起的挂起请求（`pendingRequests[]`）：`action` 为 `accept` / `decline` / `cancel`；权限审批（`kind: "permission"`）可用 `optionId` 指定策略，问答/选择/表单输入（`kind: "form"`，含 Claude `AskUserQuestion`）用 `content` 提交键值答案，URL 确认（`kind: "url"`）直接用 `action`；默认回复后继续等待 50s |
 | `worker_output` | **只读** | `workerId` | `offset`, `waitMs` | 获取最新一轮执行报告：运行中自动等待至结束（默认 50s，可返回 `timedOut` 或 `needsResponse`），已结束立即返回报告；超长报告（单页 16000 字符）含 `nextOffset` 时传 `offset` 立即翻页 |
-| `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model` | 统一只读发现：`target` 省略或 `"overview"` 即时返回本机 `backends` 与当前会话 `workers`；`"workers"` 查全部或单个 worker 状态；`"backends"` 查可用目标与权限策略；`"models"` 临时探测目标可选模型与思考力度（省略 `backend` 回退 `PBOT_HOST`） |
+| `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | 统一只读发现：`target` 省略或 `"overview"` 即时返回本机 `backends` 与当前会话 `workers`；`"workers"` 查全部或单个 worker 状态；`"backends"` 查可用目标与权限策略；`"models"` 临时探测目标可选模型与思考力度（省略 `backend` 回退 `PBOT_HOST`） |
 
 典型调用示例：
 
