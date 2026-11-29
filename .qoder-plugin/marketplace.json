@@ -1,0 +1,13 @@
+{
+  "name": "personal-bot",
+  "owner": {
+    "name": "Personal Bot maintainers"
+  },
+  "plugins": [
+    {
+      "name": "personal-bot",
+      "source": "./plugin",
+      "category": "Productivity"
+    }
+  ]
+}

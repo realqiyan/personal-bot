@@ -14,9 +14,9 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 | --- | --- | --- |
 | Pi | 扩展启用时通过 `pi.registerMcpServer("pbot", ...)` 自动挂载 | `mcp__pbot__worker_*`（及 `/pbot worker`） |
 | dsh | 插件启用时通过 `@deepseek-ai/dsh-mcp-client` 自动挂载 | `mcp__pbot__worker_*`（及 `/pbot worker`） |
-| Claude Code | 根 `.mcp.json` 自动挂载 `${CLAUDE_PLUGIN_ROOT}/lib/extension/mcp.js` | `worker_*` |
+| Claude Code | Git 插件的 `.mcp.json` 通过随附启动脚本运行 `pbot mcp` | `worker_*` |
 | Antigravity | 插件 `mcp_config.json` 自动挂载 `./lib/extension/mcp.js` | `worker_*` |
-| Codex / Qoder CLI | 插件 `.mcp.json` 自动启动 `pbot mcp` | `worker_*` |
+| Codex / Qoder CLI | 插件的 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp` | `worker_*` |
 | Cursor / 其他 MCP 宿主 | 手动配置 stdio MCP 命令 `npx personal-bot@latest mcp`（或 `pbot mcp`） | `worker_*` |
 
 ## 自定义 worker 模板

@@ -13,3 +13,9 @@ const manifest: unknown = JSON.parse(readFileSync(new URL("../../package.json", 
 requireThat(object(manifest) && typeof manifest.version === "string", "pbot 包缺少发布版本。");
 export const packageVersion = manifest.version;
 releaseLine(packageVersion);
+
+const config = object(manifest.config) ? manifest.config : undefined;
+export const pluginVersion = typeof config?.pluginVersion === "string" ? config.pluginVersion : packageVersion;
+export const pluginMinCliVersion = typeof config?.pluginMinCliVersion === "string" ? config.pluginMinCliVersion : packageVersion;
+releaseLine(pluginVersion);
+releaseLine(pluginMinCliVersion);

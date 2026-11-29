@@ -15,7 +15,7 @@ export const claudeAdapter: PluginHostAdapter = {
   nativeRootAgents: false,
   nativeWorkspaceSkills: false,
   initCommandHint: "/personal-bot:pbot init",
-  usage: "用法：node <插件目录>/lib/claude.js init|status",
+  usage: "用法：pbot plugin claude init|status",
   boundWorkspaceRoot,
   resolveRoot(cwd) {
     return claudeWorkspaceRoot(cwd);

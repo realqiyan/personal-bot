@@ -13,21 +13,26 @@
 
 ## 准备候选包
 
-在 Linux + Node.js 24.9+ 准备候选包（消费者最低基线：Pi/CLI/轻插件/MCP 为 Node.js 22.19+、Claude CLI 2.1.325+、Antigravity `agy` 1.5+；dsh 为 Node.js 24.9+、dsh 0.2.2-rc.1+）：
+在 Linux 或 macOS 上使用最新版 Node.js、npm 和宿主 CLI。用 `patch`、`minor`、`major` 或稳定版本号更新 npm 包和锁文件。Git 插件有独立版本。变更插件清单、启动器、hooks 或技能时，在升版后运行 `node bump-version.mjs --plugin`。插件需要新的 CLI 能力时，同时更新 `config.pluginMinCliVersion`。`--check` 核对配置，`--sync` 按当前配置重新生成。
 
 ```bash
-npm version <新版本> --no-git-tag-version --ignore-scripts
 npm ci --ignore-scripts
+node bump-version.mjs patch
+node bump-version.mjs --check
 npm run check
 npm test
 agy plugin validate --strict ./lib/antigravity-plugin --json
-claude plugin validate --json ./.claude-plugin/plugin.json
+claude plugin validate --json ./plugin
+claude plugin validate --json ./.claude-plugin/marketplace.json
+qodercli plugin validate --strict ./plugin --json
 git diff --check
 npm pack --dry-run
 npm pack
 ```
 
-同步更新 `README.md` 与 `README.zh-CN.md` 的版本号，并按[维护脚本](../../scripts/README.md)对实际生成的 tarball 执行 `check-consumer.mjs`、`check-dsh-consumer.mjs`、`check-claude-consumer.mjs` 消费检查。`npm-shrinkwrap.json` 仅用于开发与 CI，不进入发布包。
+构建后将 `plugin/` 和仓库根目录的宿主清单一起提交，三个 Git 市场直接读取这些文件。用同一个 tarball 运行 Pi、dsh 和 Claude 消费检查。[维护脚本](../../scripts/README.md)
+
+Git 市场随默认分支生效。发布插件前，确认 npm 已提供满足 `config.pluginMinCliVersion` 的运行时，供缺少兼容本机 CLI 的用户启动插件。
 
 ## 发布流程
 
@@ -52,7 +57,7 @@ npm publish "./personal-bot-$VERSION.tgz" --ignore-scripts --access public --tag
 ## 发布后验收
 
 1. 核对公开版本：`npm view personal-bot dist-tags --json --registry=https://registry.npmjs.org`。
-2. Pi 消费检查：`node scripts/check-consumer.mjs npm:personal-bot@<version>`。
+2. Pi 消费检查：`node scripts/check-consumer.mjs npm:personal-bot@latest`。
 3. dsh：在独立 profile 安装 `personal-bot@latest`，核对 `/pbot status`、Web 工作区/历史页与 `mcp__pbot__worker_*`。
 4. Claude Code：通过 `/plugin install personal-bot --marketplace realqiyan/personal-bot` 安装，核对版本、`/personal-bot:pbot status` 与 `worker_*` MCP。
 5. Antigravity：通过 `npx personal-bot@latest install antigravity` 安装，核对 `/pbot status` 与 `worker_*` MCP。

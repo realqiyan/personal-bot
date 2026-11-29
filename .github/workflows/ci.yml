@@ -13,16 +13,25 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    outputs:
+      toolchain: ${{ steps.versions.outputs.toolchain }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - id: runtime
+        run: node -p '"node=" + require("./package.json").config.ciNode' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version: "24.x"
+          node-version: ${{ steps.runtime.outputs.node }}
           cache: npm
           cache-dependency-path: npm-shrinkwrap.json
       - run: npm ci --ignore-scripts
+      - id: versions
+        run: |
+          node -e 'const {config, engines} = require("./package.json");
+            const min = range => require("semver").minVersion(range).version;
+            console.log("toolchain=" + JSON.stringify({...config, node: min(engines.node), claude: min(engines["claude-code"])}));' >> "$GITHUB_OUTPUT"
       - run: npm run check
       - run: npm test
       - run: git diff --check
@@ -30,18 +39,22 @@ jobs:
   package:
     needs: checks
     runs-on: ubuntu-latest
+    outputs:
+      toolchain: ${{ needs.checks.outputs.toolchain }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "24.x"
+          node-version: ${{ fromJSON(needs.checks.outputs.toolchain).ciNode }}
           cache: npm
           cache-dependency-path: npm-shrinkwrap.json
       - run: npm ci --ignore-scripts
       - run: npm pack
-      - run: npm install --global pnpm@12.18.0
+      - run: npm install --global "pnpm@$PNPM_VERSION"
+        env:
+          PNPM_VERSION: ${{ fromJSON(needs.checks.outputs.toolchain).ciPnpm }}
       - run: node scripts/check-dsh-consumer.mjs personal-bot-*.tgz
       - uses: actions/upload-artifact@v4
         with:
@@ -59,7 +72,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
+          node-version: ${{ fromJSON(needs.package.outputs.toolchain).node }}
       - uses: actions/download-artifact@v4
         with:
           name: npm-candidate
@@ -74,9 +87,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
+          node-version: ${{ fromJSON(needs.package.outputs.toolchain).node }}
       - uses: actions/download-artifact@v4
         with:
           name: npm-candidate
-      - run: npm install --global @anthropic-ai/claude-code@2.1.325
+      - run: npm install --global "@anthropic-ai/claude-code@$CLAUDE_VERSION"
+        env:
+          CLAUDE_VERSION: ${{ fromJSON(needs.package.outputs.toolchain).claude }}
       - run: node scripts/check-claude-consumer.mjs personal-bot-*.tgz

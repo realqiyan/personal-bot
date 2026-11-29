@@ -145,16 +145,26 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   await cp("bin", join(source, "bin"), { recursive: true });
   await cp("resources", join(source, "resources"), { recursive: true });
   await cp("lib/antigravity-plugin/lib", join(source, "lib"), { recursive: true });
-  const pkg = { name: "personal-bot", version, type: "module", bin: manifest.bin };
+  const agyBundle = join(source, "lib/antigravity-plugin");
+  await cp("lib/antigravity-plugin", agyBundle, { recursive: true });
+  for (const filename of ["plugin.json", "package.json"]) {
+    const path = join(agyBundle, filename);
+    await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), version }));
+  }
+  const pkg = { name: "personal-bot", version, type: "module", bin: manifest.bin, engines: manifest.engines };
   await writeFile(join(source, "package.json"), JSON.stringify(pkg));
   await exec("npm", ["pack", "--silent", "--ignore-scripts", "--pack-destination", cwd], { cwd: source, env: { ...env, npm_config_cache: join(cwd, "pack-cache") } });
   const tarball = await readFile(join(cwd, `personal-bot-${version}.tgz`));
   let downloads = 0;
+  let latest = version, moveTagAfterRead = false;
   const registry = createServer((request, response) => {
     if (request.url === "/personal-bot") {
       response.setHeader("content-type", "application/json");
       const dist = { tarball: `${url}package.tgz`, integrity: "sha512-" + createHash("sha512").update(tarball).digest("base64") };
-      response.end(JSON.stringify({ name: pkg.name, "dist-tags": { latest: version }, versions: { [version]: { ...pkg, dist } } }));
+      response.end(JSON.stringify({ name: pkg.name, "dist-tags": { latest }, versions: {
+        [version]: { ...pkg, dist }, [manifest.version]: { ...pkg, version: manifest.version },
+      } }));
+      if (moveTagAfterRead) latest = manifest.version;
     } else if (request.url === "/package.tgz") {
       downloads++;
       response.end(tarball);
@@ -208,6 +218,34 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   assert.equal(JSON.parse(upgraded.stdout).version, version);
   assert.equal((await exec(globalCli, ["--version"], { cwd, env: globalEnv })).stdout.trim(), version);
   assert.equal(JSON.parse(await readFile(join(prefix, "lib/node_modules/personal-bot/package.json"), "utf8")).version, version);
+  // The explicit update command also upgrades the global CLI, then checks hosts with that release.
+  await exec("npm", [...install, "--global", oldArchive], { cwd, env: globalEnv });
+  const hostArgs = ["--hosts", "pi", "--workspace", workspace, "--json"];
+  moveTagAfterRead = true;
+  const update = JSON.parse((await exec(globalCli, ["update", ...hostArgs], { cwd, env: globalEnv })).stdout);
+  assert.equal(latest, manifest.version);
+  assert.equal(update.targetVersion, version);
+  assert.equal(update.cli.state, "updated");
+  assert.equal(update.cli.previousVersion, manifest.version);
+  assert.equal(update.cli.version, version);
+  assert.deepEqual(update.results.map(({ host, state }) => [host, state]), [["pi", "up-to-date"]]);
+  assert.equal(update.results[0].scope, "local");
+  assert.equal((await exec(globalCli, ["--version"], { cwd, env: globalEnv })).stdout.trim(), version);
+  const repeat = await exec(globalCli, ["upgrade", "--version", version, ...hostArgs], { cwd, env: offline });
+  assert.equal(JSON.parse(repeat.stdout).cli.state, "up-to-date");
+  // A development CLI must fetch the target npm bundle even when that version is newer than itself.
+  const agyAvailable = await exec("agy", ["--version"], { cwd, env }).then(() => true, error => {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  });
+  if (agyAvailable) {
+    await exec("agy", ["plugin", "install", resolve("lib/antigravity-plugin")], { cwd, env });
+    const fetched = await run(["update", "--version", version, "--hosts", "antigravity", "--json"], { env: online });
+    const [row] = JSON.parse(fetched.stdout).results;
+    assert.equal(row.state, "updated");
+    assert.equal(row.version, version);
+    assert.equal(JSON.parse((await exec("agy", ["plugin", "list", "--json"], { cwd, env })).stdout)[0].version, version);
+  }
   const fresh = join(cwd, "untouched");
   await assert.rejects(run(["init", "--workspace", fresh], { env: { ...offline, PBOT_PLUGIN_VERSION: `${major}.${minor + 11}.0` } }));
   await assert.rejects(access(fresh), { code: "ENOENT" });

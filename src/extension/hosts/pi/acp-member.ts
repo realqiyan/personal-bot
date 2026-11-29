@@ -9,7 +9,6 @@ import { agentFileTools } from "../../../integrations/hosts/pi/agent-tools.js";
 import { toPiMcpConfig } from "../../../integrations/hosts/pi/mcp.js";
 import { authorizeMutation } from "../../../services/workspace/workspace-files.js";
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
-import { resourceRoot } from "../../../common/paths.js";
 import { requireThat } from "../../../common/validation.js";
 
 const isBlockedTool = (name: string) => name === "pbot_history" || isMcpWorkerTool(name);
@@ -30,7 +29,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   }
   pi.on("resources_discover", async () => {
     if (!member.features.skills || member.d.options.noSkills) return {};
-    const skillPaths = [join(resourceRoot, "skills")], workspaceSkills = join(member.d.workspace, ".agents/skills");
+    const skillPaths: string[] = [], workspaceSkills = join(member.d.workspace, ".agents/skills");
     try { if ((await stat(workspaceSkills)).isDirectory()) skillPaths.push(workspaceSkills); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     return { skillPaths };

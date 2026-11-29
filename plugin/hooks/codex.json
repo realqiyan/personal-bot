@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PBOT_PLUGIN_VERSION=0.4.1 sh -c 'if pbot --at-least 0.4.1 </dev/null >/dev/null 2>&1; then exec pbot \"$@\"; fi\nexec npx --yes --ignore-scripts --prefer-offline \"personal-bot@>=0.4.1\" \"$@\"' pbot plugin codex hook",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PBOT_PLUGIN_VERSION=0.4.1 sh -c 'if pbot --at-least 0.4.1 </dev/null >/dev/null 2>&1; then exec pbot \"$@\"; fi\nexec npx --yes --ignore-scripts --prefer-offline \"personal-bot@>=0.4.1\" \"$@\"' pbot plugin codex hook",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PBOT_PLUGIN_VERSION=0.4.1 sh -c 'if pbot --at-least 0.4.1 </dev/null >/dev/null 2>&1; then exec pbot \"$@\"; fi\nexec npx --yes --ignore-scripts --prefer-offline \"personal-bot@>=0.4.1\" \"$@\"' pbot plugin codex hook",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

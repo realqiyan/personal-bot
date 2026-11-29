@@ -1,0 +1,8 @@
+{
+  "name": "personal-bot",
+  "version": "0.4.3",
+  "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
+  "skills": "./plugin/skills/manage/",
+  "hooks": "./plugin/hooks/codex.json",
+  "mcpServers": "./plugin/mcp/codex.json"
+}

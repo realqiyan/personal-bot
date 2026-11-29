@@ -350,7 +350,7 @@ rl.on("line", line => {
 
   // Generate both dimensions from the self-contained plugin, then read the shared archive with the standalone CLI.
   await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, summary: { backend: "summary-test" }, acp: commands }));
-  const bundled = fileURLToPath(new URL("../../lib/antigravity-plugin/lib/extension/workspace-cli.js", import.meta.url));
+  const bundled = fileURLToPath(new URL("../../lib/antigravity-plugin/lib/extension/cli.js", import.meta.url));
   const standalone = fileURLToPath(new URL("../../bin/pbot.mjs", import.meta.url));
   const run = (entry, args) => JSON.parse(execFileSync(process.execPath, [entry, "history", ...args, "--workspace", root, "--json"],
     { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));

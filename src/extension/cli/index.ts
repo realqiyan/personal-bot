@@ -5,6 +5,7 @@ import { packageVersion } from "../../common/version.js";
 import { minimumCliRelease, runUpdatedCli } from "../../integrations/installation/cli-update.js";
 import { readWorkspaceConfig } from "../../services/workspace/workspace-config.js";
 import { CliError, extractCommonFlags, resolveCliWorkspace } from "./args.js";
+import { doctorCommand } from "./commands/doctor.js";
 import { historyCommand } from "./commands/history.js";
 import { installCommand } from "./commands/install.js";
 import { mcpCommand } from "./commands/mcp.js";
@@ -16,6 +17,7 @@ import type { CliCommand, CliContext } from "./types.js";
 const commands: readonly CliCommand[] = [
   initCommand,
   statusCommand,
+  doctorCommand,
   installCommand,
   upgradeCommand,
   historyCommand,
@@ -56,7 +58,7 @@ export function formatRootHelp(): string {
     "  -v, --version          显示当前 CLI 版本",
     "  --at-least <版本>      检查当前 CLI 是否满足最低版本要求",
     "",
-    "支持 Linux/macOS，需要 Node.js 22.19+ 和 npm。",
+    "支持 Linux/macOS，请使用最新版 Node.js 和 npm。",
   ];
   return lines.join("\n");
 }

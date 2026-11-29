@@ -99,7 +99,7 @@ export const antigravityAdapter: PluginHostAdapter = {
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
   initCommandHint: "/pbot init",
-  usage: "用法：node <插件目录>/lib/plugin.js antigravity init|status",
+  usage: "用法：pbot plugin antigravity init|status",
   resolveRoot(cwd, rawPayload) {
     return antigravityWorkspaceRoot(cwd, rawPayload);
   },

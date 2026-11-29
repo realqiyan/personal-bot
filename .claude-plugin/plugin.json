@@ -1,13 +1,24 @@
 {
   "name": "personal-bot",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "license": "MIT",
   "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
   "skills": [
-    "./resources/skills",
-    "./resources/claude/skills"
+    "./plugin/skills/manage",
+    "./plugin/skills/shared"
   ],
   "engines": {
     "claude-code": ">=2.1.325"
+  },
+  "mcpServers": {
+    "pbot": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/lib/extension/mcp.js"
+      ],
+      "env": {
+        "PBOT_HOST": "claude"
+      }
+    }
   }
 }

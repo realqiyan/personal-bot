@@ -1,23 +1,17 @@
-import { copyFile, glob, readFile, writeFile } from "node:fs/promises";
-import { dirname, relative, resolve, sep } from "node:path";
+import { copyFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { compileProject, root } from "./compile-project.mjs";
 import { build } from "esbuild";
 
 compileProject("tsconfig.dsh.json");
+compileProject("tsconfig.dsh-client.json");
 
 // Pi supplies TypeBox through its loader; dsh needs a bundled copy without a package peer install.
-const typebox = resolve(root, "lib/common/typebox.js");
 await build({
-  absWorkingDir: root, stdin: { contents: 'export * from "typebox";', resolveDir: root }, outfile: typebox,
+  absWorkingDir: root, entryPoints: ["src/tools/typebox.ts"], outfile: "lib/tools/typebox.js",
   bundle: true, platform: "node", format: "esm", target: "es2022",
 });
-await copyFile(resolve(root, "node_modules/typebox/license"), resolve(root, "lib/common/typebox.LICENSE"));
-for await (const file of glob("lib/**/*.js", { cwd: root })) {
-  const path = resolve(root, file), source = await readFile(path, "utf8");
-  if (!source.includes('from "typebox"')) continue;
-  const specifier = relative(dirname(path), typebox).split(sep).join("/");
-  await writeFile(path, source.replaceAll('from "typebox"', `from "${specifier.startsWith(".") ? specifier : `./${specifier}`}"`));
-}
+await copyFile(resolve(root, "node_modules/typebox/license"), resolve(root, "lib/tools/typebox.LICENSE"));
 
 await build({
   absWorkingDir: root, entryPoints: ["src/ui/dsh/index.ts"], outfile: "lib/client.js",

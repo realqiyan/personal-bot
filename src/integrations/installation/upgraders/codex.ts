@@ -1,143 +1,72 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gte, lt, valid } from "semver";
+import { gte, valid } from "semver";
 import { object } from "../../../common/json.js";
-import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
+import { pluginVersion } from "../../../common/version.js";
+import type { HostUpgradeContext, HostUpgrader } from "../../../model/installation.js";
+import { addCodexPlugin, codexMarketplace, codexPluginId, legacyCodexDetail, legacyCodexId } from "../codex-plugin.js";
+import { marketplaceUpdate } from "../marketplace-update.js";
 
-interface CodexPluginEntry {
-  id: string;
-  name?: string;
-  version?: string;
-  installed?: boolean;
-}
-
-async function readManifestVersion(path: string): Promise<string | undefined> {
-  try {
-    const data: unknown = JSON.parse(await readFile(path, "utf8"));
-    return object(data) && typeof data.version === "string" && valid(data.version) ? data.version : undefined;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-function parsePluginList(raw: string): CodexPluginEntry[] {
-  const parsed: unknown = JSON.parse(raw);
-  const items = Array.isArray(parsed)
-    ? parsed
-    : object(parsed) && Array.isArray(parsed.installed)
-      ? parsed.installed
-      : object(parsed) && Array.isArray(parsed.plugins)
-        ? parsed.plugins
-        : [];
-  const entries: CodexPluginEntry[] = [];
-  for (const item of items) {
-    if (!object(item)) continue;
-    const id = typeof item.pluginId === "string"
-      ? item.pluginId
-      : typeof item.id === "string"
-        ? item.id
-        : typeof item.name === "string"
-          ? item.name
-          : undefined;
-    if (!id) continue;
-    entries.push({
-      id,
-      ...(typeof item.name === "string" ? { name: item.name } : {}),
-      ...(typeof item.version === "string" ? { version: item.version } : {}),
-      ...(typeof item.installed === "boolean" ? { installed: item.installed } : {}),
-    });
-  }
-  return entries;
-}
-
-function isMissingMarketplaceError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /marketplace.*(not found|unknown|does not exist|not configured)|unknown marketplace/i.test(message);
+export async function installedCodexPlugin(
+  context: Pick<HostUpgradeContext, "run" | "workspace">,
+  codex: string,
+) {
+  const raw = await context.run(codex, ["plugin", "list", "--json"], context.workspace);
+  const list: unknown = JSON.parse(raw);
+  if (!object(list) || !Array.isArray(list.installed)) throw new Error("无法读取 Codex 已安装插件列表。");
+  const installed: unknown[] = list.installed;
+  const find = (id: string) => installed.find(item => object(item) && item.pluginId === id && item.installed !== false);
+  const entry = find(codexPluginId) ?? find(legacyCodexId);
+  if (!object(entry)) return undefined;
+  if (typeof entry.version !== "string" || !valid(entry.version)) throw new Error("无法读取 Codex 插件的已安装版本。");
+  return {
+    legacy: entry.pluginId === legacyCodexId,
+    version: entry.version,
+    enabled: entry.enabled !== false,
+    sourceType: object(entry.marketplaceSource) ? entry.marketplaceSource.sourceType : undefined,
+    path: object(entry.source) && typeof entry.source.path === "string" ? entry.source.path : undefined,
+  };
 }
 
 export const codexUpgrader: HostUpgrader = {
   host: "codex",
-  async upgrade(context: HostUpgradeContext): Promise<HostUpgradeResult> {
+  async upgrade(context) {
     const codex = context.env.PBOT_CODEX_COMMAND || await context.findExecutable("codex");
-    if (!codex) {
-      return {
-        host: this.host,
-        state: "skipped",
-        detail: "未找到 Codex CLI（codex），已跳过。",
-      };
+    if (!codex) return { host: this.host, state: "skipped", detail: "未找到 Codex CLI（codex），已跳过。" };
+    const plugin = await installedCodexPlugin(context, codex);
+    if (!plugin) return { host: this.host, state: "skipped", detail: `Codex 尚未安装 ${codexPluginId}。` };
+    const previous = { host: this.host, previousVersion: plugin.version, version: plugin.version, scope: "user" };
+    if (plugin.legacy) return { ...previous, state: "skipped", detail: legacyCodexDetail };
+    const requiredShell = context.requestedVersion ?? pluginVersion;
+    if (!context.forcePlugins && gte(plugin.version, requiredShell)) {
+      return { ...previous, state: "up-to-date", detail: "薄壳版本已是最新（运行时由本机 pbot CLI 提供）。" };
     }
-    let entries: CodexPluginEntry[];
-    try {
-      const raw = await context.run(codex, ["plugin", "list", "-m", "pbot-local", "--json"], context.workspace);
-      entries = parsePluginList(raw);
-    } catch (error) {
-      if (isMissingMarketplaceError(error)) {
-        return {
-          host: this.host,
-          state: "skipped",
-          detail: "未在 Codex 插件列表中找到 personal-bot，已跳过。",
-        };
+
+    let version: string;
+    if (plugin.sourceType === "git") {
+      const raw = await context.run(codex, ["plugin", "marketplace", "upgrade", codexMarketplace, "--json"], context.workspace);
+      const result: unknown = JSON.parse(raw);
+      if (!object(result) || !Array.isArray(result.errors)) throw new Error("无法读取 Codex 市场更新结果。");
+      if (result.errors.length) throw new Error(`Codex 市场更新失败：${JSON.stringify(result.errors)}`);
+      const updated = await installedCodexPlugin(context, codex);
+      if (!updated || updated.legacy) throw new Error(`更新市场后未找到 ${codexPluginId}。`);
+      version = updated.version;
+    } else if (plugin.sourceType === "local" && plugin.path) {
+      const manifest: unknown = JSON.parse(await readFile(join(plugin.path, ".codex-plugin/plugin.json"), "utf8"));
+      if (!object(manifest) || typeof manifest.version !== "string" || !valid(manifest.version)) {
+        throw new Error(`无法读取本地 Codex 插件的版本：${plugin.path}`);
       }
-      return {
-        host: this.host,
-        state: "failed",
-        detail: `查询 Codex 插件列表失败：${error instanceof Error ? error.message : String(error)}`,
-      };
+      if (!gte(manifest.version, requiredShell)) {
+        return { ...previous, state: "skipped", detail: `本地市场提供 ${manifest.version}，最低要求为 ${requiredShell}。` };
+      }
+      if (!context.forcePlugins && gte(plugin.version, manifest.version)) {
+        return { ...previous, state: "up-to-date", detail: "已达到本地市场版本。" };
+      }
+      if (!plugin.enabled) return { ...previous, state: "skipped", detail: "本地 Codex 插件已停用，已跳过更新。" };
+      version = await addCodexPlugin(context, codex);
+    } else {
+      return { ...previous, state: "skipped", detail: "无法识别已登记的 Codex 市场来源。" };
     }
-    const entry = entries.find(item =>
-      item.installed !== false
-      && (item.name === "personal-bot" || item.id === "personal-bot" || item.id.startsWith("personal-bot@")));
-    if (!entry) {
-      return {
-        host: this.host,
-        state: "skipped",
-        detail: "未在 Codex 插件列表中找到 personal-bot，已跳过。",
-      };
-    }
-    const installedVersion = entry.version;
-    if (installedVersion && valid(installedVersion) && gte(installedVersion, context.targetVersion)) {
-      return {
-        host: this.host,
-        state: "up-to-date",
-        previousVersion: installedVersion,
-        version: installedVersion,
-        scope: "user",
-        detail: "已是最新版本。",
-      };
-    }
-    const marketplaceDir = join(context.packageRoot, "lib", "codex-marketplace");
-    const bundledVersion = await readManifestVersion(join(marketplaceDir, "plugins", "personal-bot", ".codex-plugin", "plugin.json"));
-    if (!bundledVersion) {
-      return {
-        host: this.host,
-        state: "skipped",
-        ...(installedVersion ? { previousVersion: installedVersion } : {}),
-        detail: `缺少 Codex 插件构建产物：${marketplaceDir}`,
-      };
-    }
-    if (lt(bundledVersion, context.targetVersion)) {
-      return {
-        host: this.host,
-        state: "skipped",
-        ...(installedVersion ? { previousVersion: installedVersion } : {}),
-        detail: `当前本地包产物版本为 ${bundledVersion}，低于目标版本 ${context.targetVersion}；请先更新全局 personal-bot 包。`,
-      };
-    }
-    try {
-      await context.run(codex, ["plugin", "marketplace", "add", marketplaceDir], context.workspace);
-    } catch {
-      // Marketplace may already be registered; proceed to re-install the plugin from it.
-    }
-    await context.run(codex, ["plugin", "add", "personal-bot@pbot-local"], context.workspace);
-    return {
-      host: this.host,
-      state: "updated",
-      ...(installedVersion ? { previousVersion: installedVersion } : {}),
-      version: bundledVersion,
-      scope: "user",
-      detail: `已通过 codex plugin add 更新到 ${bundledVersion}。`,
-      nextStep: "重启 Codex 会话；若 hooks 有变化，请在 Codex /hooks 中重新核对信任。",
-    };
+    return marketplaceUpdate(this.host, previous.scope, plugin.version, version, requiredShell, "重启 Codex 会话。若 hooks 有变化，请在 /hooks 中重新核对信任。");
   },
 };

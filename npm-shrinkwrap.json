@@ -1,12 +1,12 @@
 {
   "name": "personal-bot",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "personal-bot",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "license": "MIT",
       "dependencies": {
         "@agentclientprotocol/sdk": "2.6.0",
@@ -56,8 +56,9 @@
         "typescript": "5.9.3"
       },
       "engines": {
+        "node": ">=22.19.0",
         "dsh": ">=0.2.2-rc.1",
-        "node": ">=22.19.0"
+        "claude-code": ">=2.1.325"
       },
       "peerDependencies": {
         "@anthropic-ai/claude-agent-sdk": "*",

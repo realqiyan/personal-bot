@@ -48,6 +48,9 @@ async function fixture(t) {
 test("installed Antigravity bundle loads its Pi and dsh members through each native host", async t => {
   const { root, pluginDir, workspace, env, run } = await fixture(t);
   const { version } = await run(["init"]);
+  const skill = join(workspace, ".agents/skills/local-check");
+  await mkdir(skill, { recursive: true });
+  await writeFile(join(skill, "SKILL.md"), "---\nname: local-check\ndescription: Inspect workspace files\n---\nRead the inputs.\n");
   await assert.rejects(access(join(pluginDir, "node_modules")), { code: "ENOENT" });
   const id = randomUUID(), generation = randomUUID();
   const files = new AgentFiles(join(root, "control"));
@@ -66,8 +69,9 @@ test("installed Antigravity bundle loads its Pi and dsh members through each nat
   const { stdout, stderr } = await rpc;
   const records = stdout.trim().split("\n").map(line => JSON.parse(line));
   assert.equal(records.find(record => record.id === "state")?.data?.sessionName, id.slice(0, 8), stderr);
-  assert.ok(records.find(record => record.id === "commands")?.data?.commands.some(command =>
-    command.name === "skill:provider-connections"), stderr);
+  const commands = records.find(record => record.id === "commands").data.commands.map(command => command.name);
+  assert.ok(commands.includes("skill:local-check"), stderr);
+  assert.equal(commands.includes("skill:provider-connections"), false);
 
   const dsh = await dshAcpHarness.prepareLaunch({ ...context, reference: { command: resolve("node_modules/.bin/dsh"), args: ["--profile", "acp"] } });
   const schema = await exec(dsh.command.command, [...dsh.command.args, "--dump-config-schema"], {

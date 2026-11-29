@@ -11,7 +11,7 @@ for (const { name, noSkills = false, globalSkills, projectPackages, expected } o
   { name: "--no-skills", noSkills: true, expected: [] },
   { name: "global filter with project packages", globalSkills: [], projectPackages: [], expected: [] },
   { name: "project delta over a global filter", globalSkills: [],
-    projectPackages: [{ source: resolve("."), autoload: false, skills: ["+resources/skills/provider-connections"] }],
+    projectPackages: [{ source: resolve("."), autoload: false, skills: ["+plugin/skills/shared/provider-connections"] }],
     expected: ["skill:provider-connections"] },
 ]) test("real Pi CLI applies native skill settings: " + name, { timeout: 30000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "pbot-cli-skills-"));
@@ -31,7 +31,7 @@ for (const { name, noSkills = false, globalSkills, projectPackages, expected } o
   await writeFile(probe, `import { writeFile } from "node:fs/promises";
 export default function(pi) {
   pi.registerCommand("pbot-probe", { description: "Inspect native resource metadata", handler: async (_args, ctx) => {
-    const prefix = ${JSON.stringify(resolve("resources/skills") + "/")};
+    const prefix = ${JSON.stringify(resolve("plugin/skills/shared") + "/")};
     const skills = pi.getCommands().filter(command => command.source === "skill" && command.sourceInfo.path.startsWith(prefix));
     await writeFile(${JSON.stringify(output)}, JSON.stringify({
       skills: skills.map(command => command.name).sort(),

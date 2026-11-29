@@ -12,7 +12,7 @@
 | 协调者的摘要命令 | 内置宿主在 `features.prompts` 和 `features.history` 都开启时加载。Pi/dsh 使用 `resources/prompts/history-coordinator.md`，插件宿主使用 `resources/prompts/plugin-coordinator.md` |
 | MCP 服务、工具与参数说明 | stdio 服务在 `initialize` 中说明当前可用能力，在 `tools/list` 中提供操作和参数。Pi/dsh 的原生历史工具使用 `src/tools/history/contract.ts` |
 | 工作区自有技能 | `<workspace>/.agents/skills/*/SKILL.md`，Pi/dsh/Antigravity/Codex/Qoder CLI 原生发现；Claude Code 与未声明原生发现的 ACP worker 按需注入元数据索引（受 `features.skills` 控制） |
-| 专业方法技能 | `resources/skills/`（`project-maintenance`、`provider-connections`），只暴露元数据，按任务读取正文（受 `features.skills` 控制） |
+| 专业方法技能 | `plugin/skills/shared/`（`project-maintenance`、`provider-connections`），只暴露元数据，按任务读取正文（受 `features.skills` 控制） |
 | 历史摘要专用提示 | `resources/prompts/history-summary.md`、`history-monthly-summary.md`，仅用于独立历史摘要调用，不注入普通对话会话 |
 
 ## 各宿主加载方式
@@ -35,3 +35,5 @@ Pi 和 dsh 在各自的角色段刷新时重读模板。插件宿主在已有的
 
 - **受管成员（`pi`、`dsh`）**：通过 `src/extension/hosts/pi/acp-member.ts` / `src/extension/hosts/dsh/acp-member.ts` 加载公共约定、`general-purpose` 职责、工作区 `agents/general-purpose.md` 与 `{ host, workspaceRoot, resourceRoot }`，禁止递归调用 `worker_*` / `pbot_history`。
 - **标准 ACP v1 目标（`claude`、`antigravity`、`codex`、`qoder` 及自定义 Harness）**：由 `src/extension/acp/worker.ts` 拼装同一上下文；若对端声明 `sessionCapabilities.systemPrompt` 则在建会话时 append，否则在首轮消息前前置一次（后续轮次不重复）。
+
+Pi 和 Claude worker 从目标工作区和宿主自己的技能目录发现技能。dsh 受管成员还会注册包内的共享方法。

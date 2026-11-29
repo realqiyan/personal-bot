@@ -26,7 +26,7 @@ export const claudeAcpHarness: AcpHarnessAdapter = {
   },
   async prepareLaunch(context) {
     const base = defaultPrepareLaunch(context);
-    const claude = await claudeOptions(base.command, context.workspace, context.options.thinking, context.features?.skills !== false);
+    const claude = await claudeOptions(base.command, context.workspace, context.options.thinking);
     return {
       ...base,
       ...(claude.thinking ? { defaultThinking: claude.thinking } : {}),

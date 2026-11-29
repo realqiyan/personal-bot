@@ -14,6 +14,7 @@ export interface UpgradeArgs {
   version?: string;
   hosts?: string[];
   dshProfile?: string;
+  forcePlugins: boolean;
   json: boolean;
 }
 
@@ -22,19 +23,21 @@ export interface WorkspaceUpgradeTarget {
 }
 
 export const upgradeUsage =
-  "用法：pbot upgrade|update [--workspace <目录>] [--version <MAJOR.MINOR.PATCH>] [--hosts <h1,h2>] [--dsh-profile <名称>] [--json]\n" +
-  "将全局 CLI 与本机/当前工作区已安装的各宿主插件统一升级到 npm 最新稳定版（或指定版本）。";
+  "用法：pbot upgrade|update [--workspace <目录>] [--version <MAJOR.MINOR.PATCH>] [--hosts <h1,h2>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
+  "更新全局 pbot CLI 与 npm 宿主（pi、dsh、antigravity）；薄壳市场宿主（claude、codex、qoder）自动继承新版 CLI，仅在薄壳版本不足或指定 --force-plugins 时更新市场插件。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
   let workspace: string | undefined;
   let version: string | undefined;
   let hosts: string[] | undefined;
   let dshProfile: string | undefined;
+  let forcePlugins = false;
   let json = false;
   for (let index = 0; index < args.length; index++) {
     const token = args[index]!;
-    if (token === "--help" || token === "-h") return { help: true, json: false };
+    if (token === "--help" || token === "-h") return { help: true, forcePlugins: false, json: false };
     if (token === "--json") { json = true; continue; }
+    if (token === "--force-plugins") { forcePlugins = true; continue; }
     if (token === "--workspace" || token.startsWith("--workspace=")) {
       requireThat(workspace === undefined, "--workspace 只能指定一次。");
       workspace = token === "--workspace" ? args[++index] : token.slice("--workspace=".length);
@@ -70,6 +73,7 @@ export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
     ...(version !== undefined ? { version } : {}),
     ...(hosts !== undefined ? { hosts } : {}),
     ...(dshProfile !== undefined ? { dshProfile } : {}),
+    forcePlugins,
     json,
   };
 }
@@ -77,7 +81,7 @@ export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
 export async function executeWorkspaceUpgrade(
   input: {
     workspaceRoot: string;
-    targetVersion: string;
+    targetVersion: string | null;
     cli: CliUpgradeSummary;
     targets: readonly WorkspaceUpgradeTarget[];
     resolveUpgrader: (host: string) => HostUpgrader | undefined;

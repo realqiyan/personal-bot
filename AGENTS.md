@@ -13,7 +13,7 @@ Personal Bot is a harness-agnostic workspace and unified MCP cross-harness deleg
   - `mcp/`: stdio MCP server & workspace MCP bridge (`workers.ts`, `bridge.ts`)
   - `acp/`: ACP worker child runtime & managed member bootstrap (`worker.ts`, `member.ts`)
   - `history/`: shared history command execution for hosts and the standalone CLI.
-  - `cli/`: unified CLI router, shared option parsing, auto-update middleware, and modular command handlers (`index.ts`, `args.ts`, `types.ts`, `commands/{workspace,history,mcp,plugin,install,upgrade}.ts`).
+  - `cli/`: unified CLI router, shared option parsing, auto-update middleware, and modular command handlers (`index.ts`, `args.ts`, `types.ts`, `commands/{workspace,history,mcp,plugin,install,upgrade,doctor}.ts`).
 - `src/integrations/`: external adapters organized by integration domain:
   - `hosts/`: flat per-host adapter folders (`pi/*`, `dsh/*`, `claude/adapter.ts`, `antigravity/adapter.ts`) plus shared `plugin-registry.ts`
   - `acp/`: ACP protocol & extensible harness adapters (`registry.ts`, `harnesses/*`, `claude-settings.ts`)
@@ -25,35 +25,38 @@ Personal Bot is a harness-agnostic workspace and unified MCP cross-harness deleg
 - `src/tools/`: `pbot_history` contracts (`history/contract.ts`, `history/actions.ts`) and symmetric host registrations (`history/pi-tool.ts`, `history/dsh-tool.ts`).
 - `src/ui/`: host-specific UI under `pi/` (`confirmation.ts`) and `dsh/` (Web workspace/history UI).
 - `src/common/`: shared JSON, validation, schema, file, path, and version helpers.
-- `.claude-plugin/`, `hooks/hooks.json`, `.mcp.json`: Claude plugin discovery, command hooks (workspace context & skill gating only — never intercepts native subagents), and MCP server declaration.
-- `resources/`: model-facing prompts, roles, skills, and templates (strictly separate from developer docs).
+- `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`, and `.qoder-plugin/marketplace.json` declare the `personal-bot` Git marketplace for Claude Code, Codex, and Qoder. All three share the single unified `plugin/` package. Commit `plugin/` with the source changes that generate it.
+- The Git plugin in `plugin/` is a thin shell pinned to `config.pluginVersion` / `config.pluginMinCliVersion` in `package.json`. If the local `pbot` CLI satisfies `pluginMinCliVersion`, it executes `pbot` directly; otherwise it falls back to `npx personal-bot`. Patch/minor CLI releases do not churn `plugin/` unless `node bump-version.mjs --plugin` is run. Claude retains native skill gating, Codex marks its management skill explicit-only, and Qoder also supports desktop import. Preview Claude source changes with `npm exec --offline --package=. -- claude --plugin-dir ./plugin`. Its MCP server is declared in `plugin/.mcp.json`.
+- `resources/`: model-facing prompts, roles, and templates. Marketplace management and shared skills live in `plugin/skills/`.
 - `tests/`: real-process Node tests under domain subdirectories; real-model acceptance runs separately.
 - `docs/`: categorized documentation (`docs/README.md` index → `hosts/`, `guides/`, `architecture/`, `maintainers/`).
 - `scripts/`: build helpers (`build-cli.mjs`, `build-dsh.mjs`, `build-plugins.mjs`) and consumer checks.
-- `bin/pbot.mjs`: standalone CLI (`init`, `status`, `install <host|all>`, `upgrade`/`update`, `history status|list|summary|migrate|search|read`, `plugin <host> hook|init|status`, `mcp`).
-- `lib/`: generated CLI, dsh, plugin runtime, standalone `lib/extension/{cli,mcp,acp-worker}.js` (plus `workspace-cli.js` compatibility shim), and self-contained `lib/antigravity-plugin/`. Do not edit generated files.
+- `bin/pbot.mjs`: standalone CLI (`init`, `status`, `doctor`, `install <host|all>`, `upgrade`/`update`, `history status|list|summary|migrate|search|read`, `plugin <host> hook|init|status`, `mcp`).
+- `lib/`: generated CLI, dsh, plugin runtime, standalone `lib/extension/{cli,mcp,acp-worker}.js`, and self-contained `lib/antigravity-plugin/`. Do not edit generated files.
 - `dist/`: generated test imports. Do not edit generated files.
 
 Keep top-level layers unidirectional and enforce boundaries with `dependency-cruiser`. Read [docs/architecture/principles.md](docs/architecture/principles.md), [docs/architecture/design.md](docs/architecture/design.md), and [docs/architecture/extensibility.md](docs/architecture/extensibility.md) before changing module boundaries, host registries, or the MCP/ACP bridge.
 
 All hosts share `<workspace>/.pbot/config.json` for explicit workspace opt-in (checking only the bound workspace root) and optional `acp` harness configuration (`{ command, args, env? }`). Missing, disabled, or invalid configuration keeps business behavior inactive. Preserve existing user materials, historical archives, and backups; never migrate configuration automatically or delete user data.
 
-Release versions use `MAJOR.MINOR.PATCH` from `package.json`. Control record compatibility follows the minor line before 1.0, then the major line. Keep persisted contracts stable within a line; do not add storage or workspace upgrade version counters.
+Use `node bump-version.mjs patch|minor|major` or pass an exact stable version to synchronize `package.json`, the npm lockfile and the Git plugin configurations. Check them with `node bump-version.mjs --check`. Control record compatibility follows the minor line when the major is zero, then the major line. Keep persisted contracts stable within a line; do not add storage or workspace upgrade version counters.
 
 ## Commands
 
-Full development and acceptance use Linux/macOS with Node.js 24.9+. Pi consumers, standalone CLI, plugin hooks, and the bundled MCP/ACP runtime target Node.js 22.19+. Claude Code baseline is 2.1.325+; Antigravity CLI baseline is `agy` 1.5+. dsh requires Node.js 24.9+ (current dev baseline `0.2.2-rc.1`).
+Use the latest Node.js, npm and host CLIs on Linux or macOS. The package and host manifests declare the supported engines, and CI exercises consumer compatibility.
 
 - `npm ci --ignore-scripts`: install locked dependencies.
 - `npm run check`: run TypeScript typecheck and `dependency-cruiser` boundary checks.
-- `npm run build`: clean `dist`, compile tests, then build `cli` → `dsh` → `plugins` into `lib`.
+- `npm run build`: clean `dist`, compile test modules, then run `build:lib`.
+- `npm run build:lib`: clean `lib` and build the release artifacts in order (`build:dsh`, then `build:plugins`). The plugin build produces the standalone CLI once for both npm and Antigravity.
 - `npm run build:cli`: clean `lib` and compile the standalone CLI.
-- `npm run build:dsh`: compile dsh Host and Web client into `lib` (run after `build:cli`).
-- `npm run build:plugins` (`build:claude` alias): compile shared plugin runtime, bundle standalone `lib/extension/mcp.js` and `lib/extension/acp-worker.js`, and run registered plugin host build targets (Claude manifests, self-contained `lib/antigravity-plugin/`, `lib/codex-marketplace/` and `lib/qoder-plugin/`).
+- `npm run build:dsh`: compile the dsh Host, bundle the TypeBox constructors it uses, and emit the Web client bundle and types.
+- `npm run build:plugins` (`build:claude` alias) refreshes the Git plugin packages, compiles the shared runtime, bundles `lib/extension/mcp.js` and `lib/extension/acp-worker.js`, and builds `lib/antigravity-plugin/`.
+- `npm run pack:qoder` packages the tracked Qoder plugin as `lib/personal-bot-qoder.zip` using Info-ZIP on Linux or macOS.
 - `npm test`: build and run all Node tests serially (`--test-concurrency=1`).
 - `agy plugin validate --strict ./lib/antigravity-plugin --json`: validate the built Antigravity plugin.
-- `qodercli plugin validate --strict ./lib/qoder-plugin --json`: validate the built Qoder CLI plugin.
-- `claude plugin validate --json ./.claude-plugin/plugin.json`: validate the Claude plugin.
+- `qodercli plugin validate --strict ./plugin --json`: validate the Qoder marketplace plugin.
+- `claude plugin validate --json ./plugin`: validate the Claude marketplace plugin.
 
 Host SDKs remain optional peer dependencies, never runtime dependencies. Do not add `@modelcontextprotocol/sdk` as a runtime dependency; the stdio MCP server uses Node built-ins and bundles `@agentclientprotocol/sdk` into `lib/extension/acp-worker.js` so plugin caches run without `node_modules`.
 

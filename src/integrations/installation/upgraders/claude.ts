@@ -1,16 +1,16 @@
-import { realpath } from "node:fs/promises";
 import { gte, valid } from "semver";
 import { object } from "../../../common/json.js";
+import { pluginVersion } from "../../../common/version.js";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
+import { marketplaceUpdate } from "../marketplace-update.js";
 
-interface ClaudePluginEntry {
+export interface ClaudePluginEntry {
   id: string;
   version?: string;
   scope?: string;
-  projectPath?: string;
 }
 
-function parsePluginList(raw: string): ClaudePluginEntry[] {
+export function parseClaudePluginList(raw: string, workspace: string): ClaudePluginEntry[] {
   const parsed: unknown = JSON.parse(raw);
   const items = Array.isArray(parsed)
     ? parsed
@@ -20,37 +20,21 @@ function parsePluginList(raw: string): ClaudePluginEntry[] {
   const entries: ClaudePluginEntry[] = [];
   for (const item of items) {
     if (!object(item)) continue;
+    if (typeof item.projectPath === "string" && item.projectPath && item.projectPath !== workspace) continue;
     const id = typeof item.id === "string" ? item.id : typeof item.name === "string" ? item.name : undefined;
     if (!id) continue;
     entries.push({
       id,
       ...(typeof item.version === "string" ? { version: item.version } : {}),
       ...(typeof item.scope === "string" ? { scope: item.scope } : {}),
-      ...(typeof item.projectPath === "string" ? { projectPath: item.projectPath } : {}),
     });
   }
   return entries;
 }
 
-async function resolvePathSafe(value: string): Promise<string> {
-  try { return await realpath(value); } catch { return value; }
-}
-
-async function selectMatchingEntry(entries: ClaudePluginEntry[], workspace: string): Promise<ClaudePluginEntry | undefined> {
-  const canonicalWorkspace = await resolvePathSafe(workspace);
+export function selectClaudePlugin(entries: ClaudePluginEntry[]): ClaudePluginEntry | undefined {
   const candidates = entries.filter(entry => entry.id === "personal-bot" || entry.id.startsWith("personal-bot@"));
-  if (!candidates.length) return undefined;
-  const scopedMatches: ClaudePluginEntry[] = [];
-  for (const entry of candidates) {
-    if (!entry.projectPath) {
-      scopedMatches.push(entry);
-      continue;
-    }
-    if (await resolvePathSafe(entry.projectPath) === canonicalWorkspace) scopedMatches.push(entry);
-  }
-  const priority = new Map<string, number>([["local", 0], ["project", 1], ["user", 2]]);
-  scopedMatches.sort((a, b) => (priority.get(a.scope ?? "") ?? 9) - (priority.get(b.scope ?? "") ?? 9));
-  return scopedMatches[0];
+  return candidates.find(entry => entry.scope === "user") ?? candidates[0];
 }
 
 export const claudeUpgrader: HostUpgrader = {
@@ -67,7 +51,7 @@ export const claudeUpgrader: HostUpgrader = {
     let entries: ClaudePluginEntry[];
     try {
       const raw = await context.run(claude, ["plugin", "list", "--json"], context.workspace);
-      entries = parsePluginList(raw);
+      entries = parseClaudePluginList(raw, context.workspace);
     } catch (error) {
       return {
         host: this.host,
@@ -75,46 +59,37 @@ export const claudeUpgrader: HostUpgrader = {
         detail: `查询 Claude 插件列表失败：${error instanceof Error ? error.message : String(error)}`,
       };
     }
-    const entry = await selectMatchingEntry(entries, context.workspace);
+    const entry = selectClaudePlugin(entries);
     if (!entry) {
       return {
         host: this.host,
         state: "skipped",
-        detail: "未在 Claude 插件列表中找到 personal-bot（可能通过 --plugin-dir 本地加载），已跳过。",
+        detail: "未在 Claude 插件列表中找到 personal-bot，已跳过。",
       };
     }
     const installedVersion = entry.version;
     const scope = entry.scope ?? "user";
-    if (installedVersion && valid(installedVersion) && gte(installedVersion, context.targetVersion)) {
+    const requiredShell = context.requestedVersion ?? pluginVersion;
+    if (!context.forcePlugins && installedVersion && valid(installedVersion) && gte(installedVersion, requiredShell)) {
       return {
         host: this.host,
         state: "up-to-date",
         previousVersion: installedVersion,
         version: installedVersion,
         scope,
-        detail: "已是最新版本。",
+        detail: "薄壳版本已是最新（运行时由本机 pbot CLI 提供）。",
       };
     }
     const atIndex = entry.id.indexOf("@");
     const marketplace = atIndex > 0 ? entry.id.slice(atIndex + 1) : undefined;
     if (marketplace) {
-      try {
-        await context.run(claude, ["plugin", "marketplace", "update", marketplace], context.workspace);
-      } catch {
-        // Continue to plugin update even if marketplace refresh is unsupported or cached.
-      }
+      await context.run(claude, ["plugin", "marketplace", "update", marketplace], context.workspace);
     }
     const updateArgs = ["plugin", "update", entry.id, "--yes"];
     if (entry.scope) updateArgs.push("--scope", entry.scope);
     await context.run(claude, updateArgs, context.workspace);
-    return {
-      host: this.host,
-      state: "updated",
-      ...(installedVersion ? { previousVersion: installedVersion } : {}),
-      version: context.targetVersion,
-      scope,
-      detail: `已按原有作用域（${scope}）更新 ${entry.id}。`,
-      nextStep: "重启 Claude Code 会话使新版本生效。",
-    };
+    const raw = await context.run(claude, ["plugin", "list", "--json"], context.workspace);
+    const updated = parseClaudePluginList(raw, context.workspace).find(item => item.id === entry.id && item.scope === entry.scope);
+    return marketplaceUpdate(this.host, scope, installedVersion, updated?.version, requiredShell, "重启 Claude Code 会话使新版本生效。");
   },
 };

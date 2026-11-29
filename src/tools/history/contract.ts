@@ -1,4 +1,4 @@
-import { Type } from "typebox";
+import * as Type from "../typebox.js";
 import { historyPageLimits, type HistoryHost, type HistoryQuery } from "../../model/history.js";
 import { historyIdentifierPattern, requireThat } from "../../common/validation.js";
 import { schema } from "../../common/schema.js";

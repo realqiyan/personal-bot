@@ -6,7 +6,7 @@
 
 Personal Bot 将 [Pi](https://pi.dev)、DeepSeek Harness（`dsh`）、Claude Code、Antigravity、Codex、Qoder CLI 及任意支持 MCP 的宿主接入同一份工作区——提供共享资料与技能、工作区统一 MCP、跨宿主历史对话，以及基于 ACP v1 的跨 Harness 专家调度。各宿主原生的子代理和团队能力保持独立，互不干扰。
 
-快速导航：[文档总索引](docs/README.md) · [Pi](docs/hosts/pi.md) · [dsh](docs/hosts/dsh.md) · [Claude Code](docs/hosts/claude-code.md) · [Antigravity](docs/hosts/antigravity.md) · [Codex 与 Qoder CLI](docs/hosts/codex-qoder.md)。
+快速导航：[文档总索引](docs/README.md) · [Pi](docs/hosts/pi.md) · [dsh](docs/hosts/dsh.md) · [Claude Code](docs/hosts/claude-code.md) · [Antigravity](docs/hosts/antigravity.md) · [Codex 与 Qoder](docs/hosts/codex-qoder.md)。
 
 ## 核心功能
 
@@ -43,7 +43,7 @@ Personal Bot 将 [Pi](https://pi.dev)、DeepSeek Harness（`dsh`）、Claude Cod
 
 ## 安装
 
-**环境要求**：Linux 或 macOS，Node.js `22.19+` 与 npm（`dsh` 需要 Node.js `24.9+` 与 `pnpm`）。
+在 Linux 或 macOS 上安装最新版 Node.js、npm 和目标宿主。dsh 还需要 pnpm。
 
 ### 1. 安装通用 CLI（推荐）
 
@@ -58,24 +58,24 @@ npm install -g personal-bot
 **方式一：通过 `pbot install` 统一安装（推荐）**
 
 ```bash
-# 为本机所有已安装的宿主统一安装（未安装的宿主自动跳过）
+# 为本机所有已安装的宿主统一安装到用户级（未安装的宿主自动跳过）
 pbot install all
 
 # 或为单个宿主安装：pi | dsh | claude | antigravity | codex | qoder
-pbot install pi --workspace /path/to/workspace
+pbot install pi
 pbot install claude
 ```
 
-可通过 `--dsh-profile <名称>` 指定 `dsh` profile（默认 `pbot`）。Codex 安装后需在 `/hooks` 中检查并信任 Personal Bot hooks 再开始会话。
+可通过 `--dsh-profile <名称>` 指定 `dsh` profile（默认 `pbot`）。所有宿主默认安装到用户级，工作区边界统一由目标目录的 `.pbot/config.json` 控制。Codex 安装后需在 `/hooks` 中检查并信任 Personal Bot hooks 再开始会话。
 
 **方式二：各宿主原生安装**
 
-- **Pi**（在目标工作区根目录执行）：`pi install --local npm:personal-bot` · [Pi 使用指南](docs/hosts/pi.md)
-- **dsh**（`0.2.2-rc.1+`，Node.js `24.9+`，`pnpm`）：`dsh plugin --profile pbot add personal-bot@latest`（首次创建 profile：`dsh --profile pbot --from-default-profile web --dump-config`） · [dsh 使用指南](docs/hosts/dsh.md)
-- **Claude Code**（`2.1.325+`）：`claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope project` · [Claude Code 使用指南](docs/hosts/claude-code.md)
-- **Antigravity**（`agy` `1.5+`）：`agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` · [Antigravity 使用指南](docs/hosts/antigravity.md)
-- **Codex**：`codex plugin marketplace add "$(npm root -g)/personal-bot/lib/codex-marketplace" && codex plugin add personal-bot@pbot-local`（安装后在 `/hooks` 信任 hooks） · [Codex 与 Qoder CLI 指南](docs/hosts/codex-qoder.md)
-- **Qoder CLI**：`qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin" --scope project` · [Codex 与 Qoder CLI 指南](docs/hosts/codex-qoder.md)
+- **Pi**：`pi install npm:personal-bot` · [Pi 使用指南](docs/hosts/pi.md)
+- **dsh**：`dsh plugin --profile pbot add personal-bot@latest`（首次创建 profile：`dsh --profile pbot --from-default-profile web --dump-config`） · [dsh 使用指南](docs/hosts/dsh.md)
+- **Claude Code**：`claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope user` · [Claude Code 使用指南](docs/hosts/claude-code.md)
+- **Antigravity**：`agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` · [Antigravity 使用指南](docs/hosts/antigravity.md)
+- **Codex**：`codex plugin marketplace add realqiyan/personal-bot && codex plugin add personal-bot@personal-bot`（安装后在 `/hooks` 中信任 hooks） · [Codex 与 Qoder 指南](docs/hosts/codex-qoder.md)
+- **Qoder CLI**：运行 `pbot install qoder`（用户级市场安装）。桌面应用可导入 `npm run pack:qoder` 生成的 ZIP，IDE 可导入 `plugin/`。[Qoder 安装指南](docs/hosts/codex-qoder.md)
 - **其他 MCP 宿主（Cursor 等）**：将宿主的 stdio MCP 服务命令配置为 `pbot mcp`（或 `npx personal-bot@latest mcp`）。
 
 ## 使用
@@ -183,32 +183,36 @@ pbot history read <节点ID>
 
 详见[历史对话](docs/guides/history.md)。
 
-## 升级
+## 升级与状态检查
 
 ### 统一升级（推荐）
 
-在工作区根目录执行（或通过 `--workspace <目录>` 指定）：
+在任意目录执行（或通过 `--workspace <目录>` 指定）：
 
 ```bash
 pbot upgrade
 # 等价别名：pbot update
+
+# 检查当前工作区与本机全部宿主的安装与版本对齐状态
+pbot doctor
 ```
 
-`pbot upgrade` 会将全局 `pbot` CLI 与本机/当前工作区已安装的各宿主插件（通过各宿主官方 CLI 查询）统一升级到 npm 最新稳定版，并保留各宿主原有安装作用域。常用选项：
+`pbot upgrade` 更新全局 `pbot` CLI 以及 npm 宿主（Pi、dsh、Antigravity）。Claude Code、Codex、Qoder CLI 为薄壳插件，自动共享本机全局 `pbot` 运行时；仅当薄壳版本低于要求或传入 `--force-plugins` 时才会触发对应市场更新。
 
-- `--version <x.y.z>`：指定目标版本
+- `--version <x.y.z>`：指定 npm 目标版本及市场薄壳最低版本
 - `--hosts <h1,h2>`：仅升级指定宿主（如 `claude,codex`）
 - `--dsh-profile <名称>`：指定 dsh profile（默认 `pbot`）
+- `--force-plugins`：强制刷新薄壳市场插件
 
 ### 单宿主手动升级
 
 - **全局 CLI**：`npm install -g personal-bot@latest`
-- **Pi**：`pi install --local npm:personal-bot@latest`（随后在 Pi 中执行 `/reload`）
+- **Pi**：`pi install npm:personal-bot@latest`（随后在 Pi 中执行 `/reload`）
 - **dsh**：先停止运行中的 dsh 服务，再执行 `dsh plugin --profile pbot update personal-bot --latest`
-- **Claude Code**：`claude plugin update personal-bot`（重启会话生效）
+- **Claude Code**：更新全局 `pbot` 即可；如需刷新薄壳，执行 `claude plugin marketplace update personal-bot && claude plugin update personal-bot@personal-bot --scope user`
 - **Antigravity**：先执行 `npm install -g personal-bot@latest`，再执行 `agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` 或 `pbot install antigravity`（重启会话生效）
-- **Codex**：先执行 `npm install -g personal-bot@latest`，再执行 `codex plugin add personal-bot@pbot-local`（若 hooks 有变化，需在 `/hooks` 中重新确认信任）
-- **Qoder CLI**：先执行 `npm install -g personal-bot@latest`，再执行 `qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin"`
+- **Codex**：更新全局 `pbot` 即可；如需刷新薄壳，执行 `codex plugin marketplace upgrade personal-bot`（若 hooks 有变化，在 `/hooks` 中重新确认信任）
+- **Qoder CLI**：更新全局 `pbot` 即可；如需刷新薄壳，执行 `pbot update --hosts qoder --force-plugins`
 
 ## 卸载
 
@@ -221,12 +225,12 @@ pbot upgrade
 按实际安装情况移除对应组件：
 
 - **全局 CLI**：`npm uninstall -g personal-bot`
-- **Pi**（在工作区根目录执行）：`pi remove --local npm:personal-bot`
+- **Pi**：`pi remove npm:personal-bot`
 - **dsh**（先停止服务）：`dsh plugin --profile pbot remove personal-bot`
-- **Claude Code**：`claude plugin uninstall personal-bot`
+- **Claude Code**：`claude plugin uninstall personal-bot@personal-bot --scope user`
 - **Antigravity**：`agy plugin uninstall personal-bot`
-- **Codex**：`codex plugin remove personal-bot@pbot-local`（可选：`codex plugin marketplace remove pbot-local`）
-- **Qoder CLI**：`qodercli plugin uninstall personal-bot`
+- **Codex**：`codex plugin remove personal-bot@personal-bot`（如需删除市场：`codex plugin marketplace remove personal-bot`）
+- **Qoder CLI**：`qodercli plugin uninstall personal-bot@personal-bot --scope user`（若要保留插件数据，加上 `--keep-data`）
 - **其他 MCP 宿主**：从宿主的 MCP 配置中移除 `pbot` 条目。
 
 ### 可选的数据清理

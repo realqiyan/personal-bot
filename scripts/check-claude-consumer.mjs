@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 if (!process.argv[2]) throw new Error("Pass the path of the personal-bot npm tarball.");
 const tarball = resolve(process.argv[2]);
@@ -24,19 +24,25 @@ try {
     assert.throws(() => require.resolve(name), { code: "MODULE_NOT_FOUND" });
   }
   const manifest = JSON.parse(await readFile(join(packed, "package.json"), "utf8"));
-  const plugin = JSON.parse(await readFile(join(packed, ".claude-plugin/plugin.json"), "utf8"));
   const marketplace = JSON.parse(await readFile(join(packed, ".claude-plugin/marketplace.json"), "utf8"));
-  const hooks = JSON.parse(await readFile(join(packed, "hooks/hooks.json"), "utf8"));
-  assert.equal(plugin.version, manifest.version);
-  assert.equal(marketplace.plugins[0].version, manifest.version);
-  assert.equal(marketplace.plugins[0].source.version, manifest.version);
+  assert.equal(marketplace.plugins[0].version, manifest.config.pluginVersion);
+  assert.equal(marketplace.name, "personal-bot");
+  const gitPlugin = join(packed, marketplace.plugins[0].source);
+  const plugin = JSON.parse(await readFile(join(gitPlugin, ".claude-plugin/plugin.json"), "utf8"));
+  const hooks = JSON.parse(await readFile(join(gitPlugin, "hooks/hooks.json"), "utf8"));
+  const { mcpServers } = JSON.parse(await readFile(join(gitPlugin, ".mcp.json"), "utf8"));
+  assert.equal(plugin.version, manifest.config.pluginVersion);
+  await stat(join(gitPlugin, "bin/pbot.sh"));
+  for (const dir of Array.isArray(plugin.skills) ? plugin.skills : [plugin.skills]) {
+    await stat(join(gitPlugin, dir));
+  }
   assert.equal(plugin.types, undefined);
   assert.equal(hooks.modules, undefined);
-  for (const path of [...plugin.skills, "lib/claude.js", "lib/extension/mcp.js", "lib/extension/acp-worker.js", ".mcp.json", "resources/skills/.claude-plugin/plugin.json"]) {
+  for (const path of ["lib/claude.js", "lib/extension/mcp.js", "lib/extension/acp-worker.js", "plugin/skills/shared/provider-connections/SKILL.md"]) {
     await stat(resolve(packed, path));
   }
   const validation = JSON.parse(execFileSync(process.env.PBOT_CLAUDE_COMMAND ?? "claude",
-    ["plugin", "validate", "--json", join(packed, ".claude-plugin/plugin.json")],
+    ["plugin", "validate", "--json", gitPlugin],
     { cwd: workspace, env, encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }));
   assert.equal(validation.success, true, JSON.stringify(validation));
   const version = execFileSync(process.execPath, [join(packed, "bin/pbot.mjs"), "--version"],
@@ -47,6 +53,7 @@ try {
   const status = cli(["status"]);
   execFileSync("tar", ["-xzf", tarball, "-C", extracted], { cwd: workspace, env, timeout: 30_000 });
   const raw = join(extracted, "package");
+  await assert.rejects(stat(join(raw, ".mcp.json")), { code: "ENOENT" });
   await assert.rejects(stat(join(raw, "node_modules")), { code: "ENOENT" });
   execFileSync(process.execPath, [join(raw, "bin/pbot.mjs"), "--at-least", manifest.version], { cwd: workspace, env });
   await assert.rejects(stat(join(raw, "npm-shrinkwrap.json")), { code: "ENOENT" });
@@ -58,27 +65,33 @@ try {
   assert.equal(status.version, manifest.version);
   assert.equal(status.configuration.enabled, false);
   assert.equal(status.workspaceRoot, workspace);
+  // Run the marketplace launchers against the CLI extracted from this tarball.
+  const rawPlugin = join(raw, marketplace.plugins[0].source);
+  await symlink(join(raw, "bin/pbot.mjs"), join(root, "pbot"));
+  const pluginEnv = { ...env, PATH: [root, env.PATH].join(delimiter), npm_config_offline: "true" };
+  function runPluginCommand(declaration, cwd, input) {
+    const args = declaration.args.map(value => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", rawPlugin));
+    return JSON.parse(execFileSync(declaration.command, args, {
+      cwd, env: { ...pluginEnv, ...declaration.env }, encoding: "utf8", timeout: 30_000, input: JSON.stringify(input) + "\n",
+    }));
+  }
   const hook = hooks.hooks.SessionStart[0].hooks[0];
-  assert.equal(hook.command, "node");
-  const args = hook.args.map(value => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", raw));
-  const result = JSON.parse(execFileSync(process.execPath, args, { cwd: workspace, env, encoding: "utf8", timeout: 10_000,
-    input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: workspace }) }));
+  const result = runPluginCommand(hook, workspace, { hook_event_name: "SessionStart", source: "startup", cwd: workspace });
   assert.deepEqual(result, {});
   const expansion = hooks.hooks.UserPromptExpansion[0].hooks[0];
-  const blocked = JSON.parse(execFileSync(expansion.command, expansion.args.map(value => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", raw)),
-    { cwd: workspace, env, encoding: "utf8", timeout: 10_000,
-      input: JSON.stringify({ hook_event_name: "UserPromptExpansion", cwd: workspace, expansion_type: "slash_command", command_name: "personal-bot:project-maintenance" }) }));
+  const blocked = runPluginCommand(expansion, workspace, { hook_event_name: "UserPromptExpansion", cwd: workspace,
+    expansion_type: "slash_command", command_name: "personal-bot:project-maintenance" });
   assert.equal(blocked.decision, "block");
   await mkdir(join(enabled, ".pbot"));
   await writeFile(join(enabled, ".pbot/config.json"), JSON.stringify({ enabled: true }));
-  const enabledPrompt = JSON.parse(execFileSync(process.execPath, args,
-    { cwd: enabled, env, encoding: "utf8", timeout: 30_000,
-      input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: enabled }) }));
+  const enabledPrompt = runPluginCommand(hook, enabled, { hook_event_name: "SessionStart", source: "startup", cwd: enabled });
   const environment = JSON.parse(enabledPrompt.hookSpecificOutput.additionalContext.split("\n\n").at(-1));
   assert.deepEqual(environment, { host: "claude", workspaceRoot: enabled, resourceRoot: join(raw, "resources") + "/" });
   assert.equal(enabledPrompt.hookSpecificOutput.hookEventName, "SessionStart");
+  const response = runPluginCommand(mcpServers.pbot, enabled, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  assert.ok(response.result.tools.some(tool => tool.name === "worker_create"));
   await assert.rejects(stat(join(workspace, ".pbot")), { code: "ENOENT" });
-  console.log(`Packed Claude command hooks, native plugin validation and standalone CLI passed; extracted Claude hooks and CLI ran without node_modules: personal-bot@${version}, Node ${process.version}.`);
+  console.log(`Claude marketplace plugin, hooks, MCP and standalone CLI passed for personal-bot@${version} on Node ${process.version}.`);
 } finally {
   await rm(root, { recursive: true, force: true });
 }

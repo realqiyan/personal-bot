@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.dsh.json",
+  "compilerOptions": { "emitDeclarationOnly": true },
+  "include": ["src/ui/dsh/index.ts"]
+}

@@ -1,17 +1,19 @@
 import { basename, dirname, join, matchesGlob, normalize, relative, resolve, sep } from "node:path";
 import { getAgentDir, loadSkillsFromDir, parseArgs, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { resourceRoot } from "../../../common/paths.js";
+import { bundledSkillsRoot, resourceRoot } from "../../../common/paths.js";
 
 /** Dynamic resources follow the owning package's native include/exclude settings. */
 export function workspaceSkillPaths(pi: ExtensionAPI, cwd: string): string[] {
   if (parseArgs(process.argv.slice(2)).noSkills) return [];
   const root = resolve(resourceRoot, ".."), origin = pi.getCommands().find(command => command.name === "pbot")?.sourceInfo;
-  const files = loadSkillsFromDir({ dir: join(resourceRoot, "skills"), source: "pbot" }).skills.map(skill => skill.filePath);
+  const files = loadSkillsFromDir({ dir: bundledSkillsRoot, source: "pbot" }).skills.map(skill => skill.filePath);
   const posix = (path: string) => normalize(path).split(sep).join("/");
   const matches = (file: string, pattern: string, exact = false) => {
     const target = posix(pattern), parent = dirname(file);
-    const paths = [relative(root, file), file, relative(root, parent), parent];
+    // Existing Pi package filters can still refer to the previous bundled skill directory.
+    const previous = join(resourceRoot, "skills", relative(bundledSkillsRoot, file));
+    const paths = [file, parent, previous, dirname(previous)].flatMap(path => [path, relative(root, path)]);
     if (!exact) paths.push(basename(file), basename(parent));
     return paths.some(path => exact ? posix(path) === target : matchesGlob(posix(path), target));
   };

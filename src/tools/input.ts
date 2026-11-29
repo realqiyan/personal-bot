@@ -1,5 +1,5 @@
 import type { TSchema } from "typebox";
-import { Type } from "typebox";
+import * as Type from "./typebox.js";
 import type { ValidateFunction } from "ajv";
 import { object } from "../common/json.js";
 import { schemaDetail } from "../common/schema.js";

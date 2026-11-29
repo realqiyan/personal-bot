@@ -4,7 +4,7 @@ import type {} from "@deepseek-ai/dsh-fs";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { scopeParentOf } from "@deepseek-ai/dsh-scope";
 import { FileSystemSkillProvider } from "@deepseek-ai/dsh-skill-filesystem";
-import { resourceRoot } from "../../../common/paths.js";
+import { bundledSkillsRoot } from "../../../common/paths.js";
 
 export interface DshSkillsOptions {
   /** Also register `<workspaceRoot>/.agents/skills` (useful when agent cwd is nested inside the workspace). */
@@ -19,7 +19,7 @@ export function registerDshSkills(ctx: Context, agent: Agent, options: DshSkills
     filesystem = new FileSystemSkillProvider(ctx, control, {
       providerName: "pbot",
       includeDefaultRoots: false,
-      bundledSkillDir: join(resourceRoot, "skills"),
+      bundledSkillDir: bundledSkillsRoot,
       ...(customSkillDirs ? { customSkillDirs } : {}),
     });
     return {

@@ -80,7 +80,7 @@ MCP Server (src/extension/mcp/workers.ts) -> AgentService -> AcpWorkerHost -> sr
 
 ## 3. 薄 stdio MCP 桥接（`worker_*`、`workspace_mcp_*`、`history_*`）
 
-- `src/extension/mcp/workers.ts` 与 `src/mcp.ts` 使用 Node 内置模块实现 JSON-RPC 2.0 stdio MCP 服务（不依赖 `@modelcontextprotocol/sdk`），封装 `AgentService` + `AcpWorkerHost`、`WorkspaceMcpBridge`（`src/extension/mcp/bridge.ts`）与只读跨宿主历史查询。
+- `src/extension/mcp/workers.ts` 与 `src/mcp.ts` 使用 Node 内置模块实现 JSON-RPC stdio MCP 服务（不依赖 `@modelcontextprotocol/sdk`），封装 `AgentService` + `AcpWorkerHost`、`WorkspaceMcpBridge`（`src/extension/mcp/bridge.ts`）与只读跨宿主历史查询。
 - 每次调用动态读取工作区 `.pbot/config.json` 并刷新 `acp` 映射，新增自定义 Harness 即改即生效。
 - 支持 `PBOT_MCP_SESSION_ID` 与 `PBOT_MCP_AGENT_DIR`，使 Pi/dsh 的 `/pbot worker` 命令与自动挂载的 MCP 进程共享同一会话归属。
 - `lib/extension/mcp.js` 与 `lib/extension/acp-worker.js` 通过 `esbuild` 独立打包，确保插件缓存目录在无 `node_modules` 环境下稳定运行。
@@ -103,5 +103,5 @@ HostUpgraderRegistry (src/integrations/installation/upgraders/registry.ts)
 ```
 
 - `HostUpgrader` 契约定义在 `src/model/installation.ts`（`host: string` + `upgrade(context): Promise<HostUpgradeResult>`）。
-- 升级编排主链路默认遍历 `HostUpgraderRegistry` 中已注册的全部宿主（或 `--hosts` 指定列表）动态查表调用，由各宿主适配器通过官方 CLI 自查是否安装与当前版本，不读取宿主私有文件，也不感知具体宿主实现；单宿主失败或跳过不阻塞其余宿主。
+- 升级编排遍历注册表或 `--hosts` 指定的宿主。上下文中的 `targetVersion` 是 npm 目标，查询失败时为 `null`。`requestedVersion` 只在显式传入 `--version` 时存在。市场适配器按已登记来源刷新并回读安装版本，npm 适配器安装选定版本。单个来源失败会计入结果，其余宿主继续检查。
 - 接入新宿主升级能力只需新增 `src/integrations/installation/upgraders/<host>.ts` 并在 `registry.ts` 注册，无需修改 `upgrade-service.ts` 或 `upgrade.ts`。

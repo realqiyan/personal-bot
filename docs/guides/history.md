@@ -10,7 +10,7 @@
 
 ## 所有宿主共用的 CLI
 
-全局安装用 `npm install -g personal-bot`，然后运行 `pbot`。临时运行用 `npx --yes personal-bot@<插件的确切版本>` 替换命令中的 `pbot`。CLI 支持 Linux/macOS、Node.js 22.19+ 和 npm；摘要还需要所选 ACP 后端已安装并完成认证。
+全局安装用 `npm install -g personal-bot`，然后运行 `pbot`。临时运行用 `npx --yes personal-bot@latest` 替换命令中的 `pbot`。CLI 在 Linux 或 macOS 上使用最新版 Node.js 和 npm；摘要还需要所选 ACP 后端已安装并完成认证。
 
 ```sh
 pbot init --workspace ~/notes
@@ -37,7 +37,7 @@ CLI 默认输出缩进 JSON；`--json` 输出单行 JSON 到 stdout，生成进�
 
 显式运行 `init` 或在已启用的工作区执行命令时，CLI 从目标根目录的 npm、Pi 本地安装清单以及 `PBOT_PLUGIN_VERSION` 环境变量中取最高版本。配置缺失、停用或损坏时，`status` 用当前 CLI 报告配置，`minimumCliVersion` 为 `null`。关闭 `features.history` 后，历史命令直接报告功能已停用。`pbot --version` 显示当前 CLI 的版本，`pbot --at-least <版本>` 在本地比较版本，满足要求时返回 0。
 
-满足最低版本时直接运行。版本不足时，npm 管理的全局安装会原位更新到所需版本，再按原参数和工作目录执行。项目依赖、npm link、npx 安装以及另一个进程正在更新或无法加锁的全局前缀，使用 npm 的版本缓存自动安装或复用所需版本，保留项目依赖与锁文件。更新失败时返回非零，原操作停止。已有 0.3.2 及更早的全局启动器需要先安装一次带升级功能的版本，或直接使用新版插件给出的精确版本 npx 命令。
+满足最低版本时直接运行。版本不足时，npm 管理的全局安装会原位更新到所需版本，再按原参数和工作目录执行。项目依赖、npm link、npx 安装以及另一个进程正在更新或无法加锁的全局前缀，使用 npm 的版本缓存自动安装或复用所需版本，保留项目依赖与锁文件。更新失败时返回非零，原操作停止。旧启动器缺少升级功能时，可执行 `npm install -g personal-bot@latest`。
 
 ## 可选历史与摘要配置（`.pbot/config.json`）
 

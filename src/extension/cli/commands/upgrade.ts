@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { gte, valid } from "semver";
 import { checkStableVersion } from "../../../common/package-source.js";
 import { packageRoot } from "../../../common/paths.js";
 import { packageVersion } from "../../../common/version.js";
@@ -41,7 +42,7 @@ function formatLine(result: HostUpgradeResult): string {
 
 function printHumanSummary(summary: WorkspaceUpgradeSummary): void {
   console.log(`工作区：${summary.workspaceRoot}`);
-  console.log(`目标版本：${summary.targetVersion}`);
+  console.log(`npm 目标版本：${summary.targetVersion ?? "不可用"}`);
   console.log(`[${summary.cli.state}] cli ${summary.cli.previousVersion} → ${summary.cli.version}: ${summary.cli.detail}`);
   if (!summary.results.length) {
     console.log("未注册任何宿主升级适配器。");
@@ -71,32 +72,28 @@ export const upgradeCommand: CliCommand = {
       async controller => {
         const workspace = await resolveCliWorkspace(workspaceArg, ctx.cwd);
         const processes = new SetupProcesses(controller.signal, process.env);
-        const targetVersion = parsed.version ?? await latestStableVersion(processes, ctx.cwd);
-
+        // The previous global CLI already selected the release before handing off to this process.
+        const previousVersion = process.env.PBOT_UPGRADING_PREVIOUS_VERSION;
+        const parentTarget = process.env.PBOT_UPGRADING_CLI;
+        const resumed = previousVersion && parentTarget && valid(parentTarget) && gte(packageVersion, parentTarget);
+        let targetVersion = parsed.version ?? (resumed ? parentTarget : null);
         let cli: CliUpgradeSummary;
-        if (process.env.PBOT_UPGRADING_CLI === targetVersion) {
-          cli = {
-            state: "updated",
-            previousVersion: process.env.PBOT_UPGRADING_PREVIOUS_VERSION || packageVersion,
-            version: packageVersion,
-            detail: `已将全局 CLI 更新到 ${packageVersion}。`,
-          };
-        } else {
-          const cliResult = await upgradeManagedGlobalCli(targetVersion, process.env);
-          if (cliResult.state === "updated" && cliResult.globalDirectory) {
-            const nextEnv = {
-              ...process.env,
-              PBOT_UPGRADING_CLI: targetVersion,
-              PBOT_UPGRADING_PREVIOUS_VERSION: packageVersion,
-            };
-            return execCliEntry(join(cliResult.globalDirectory, "bin", "pbot.mjs"), ctx.rawArgs, nextEnv);
+        try {
+          targetVersion ??= await latestStableVersion(processes, ctx.cwd);
+          if (resumed && parentTarget === targetVersion) {
+            cli = { state: "updated", previousVersion, version: packageVersion, detail: `已将全局 CLI 更新到 ${packageVersion}。` };
+          } else {
+            const result = await upgradeManagedGlobalCli(targetVersion, process.env);
+            if (result.state === "updated" && result.globalDirectory) {
+              const env = { ...process.env, PBOT_UPGRADING_CLI: targetVersion, PBOT_UPGRADING_PREVIOUS_VERSION: packageVersion };
+              return await execCliEntry(join(result.globalDirectory, "bin", "pbot.mjs"), ctx.rawArgs, env);
+            }
+            cli = { state: result.state, previousVersion: packageVersion, version: packageVersion, detail: result.detail };
           }
-          cli = {
-            state: cliResult.state,
-            previousVersion: packageVersion,
-            version: packageVersion,
-            detail: cliResult.detail,
-          };
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          const detail = error instanceof Error ? error.message : String(error);
+          cli = { state: "failed", previousVersion: packageVersion, version: packageVersion, detail: `npm 更新失败：${detail}` };
         }
 
         const targets = resolveUpgradeTargets(parsed.hosts);
@@ -109,6 +106,8 @@ export const upgradeCommand: CliCommand = {
           createContext: () => ({
             workspace,
             targetVersion,
+            ...(parsed.version ? { requestedVersion: parsed.version } : {}),
+            ...(parsed.forcePlugins ? { forcePlugins: true } : {}),
             packageRoot,
             env: process.env,
             signal: controller.signal,

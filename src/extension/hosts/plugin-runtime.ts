@@ -1,5 +1,4 @@
-import { join } from "node:path";
-import { resourceRoot } from "../../common/paths.js";
+import { bundledSkillsRoot, resourceRoot } from "../../common/paths.js";
 import { packageVersion } from "../../common/version.js";
 import { requireThat } from "../../common/validation.js";
 import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
@@ -74,8 +73,7 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
     ? await discoverWorkspaceSkills(root)
     : [];
   if (includeSkills && adapter.indexBundledSkills) {
-    const directory = join(resourceRoot, "skills");
-    workspaceSkills.push(...await discoverSkills(directory, directory));
+    workspaceSkills.push(...await discoverSkills(bundledSkillsRoot, bundledSkillsRoot));
   }
   const notices = event.isSessionStart && features.history ? [...historyStartupNotices(root)] : [];
   if (!includePrompts && !workspaceSkills.length && !notices.length) return adapter.formatPass(payload);

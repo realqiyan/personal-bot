@@ -36,7 +36,12 @@ export type HostUpgradeState = "updated" | "up-to-date" | "skipped" | "failed";
 
 export interface HostUpgradeContext {
   workspace: string;
-  targetVersion: string;
+  /** Resolved npm release, or null when the registry lookup failed. */
+  targetVersion: string | null;
+  /** An explicit minimum for hosts whose marketplace selects the release. */
+  requestedVersion?: string;
+  /** Force refreshing thin-shell marketplace plugins even when already compatible. */
+  forcePlugins?: boolean;
   packageRoot: string;
   env: NodeJS.ProcessEnv;
   signal: AbortSignal;
@@ -69,8 +74,31 @@ export interface CliUpgradeSummary {
 
 export interface WorkspaceUpgradeSummary {
   workspaceRoot: string;
-  targetVersion: string;
+  targetVersion: string | null;
   cli: CliUpgradeSummary;
   results: HostUpgradeResult[];
+  ok: boolean;
+}
+
+export type HostDoctorMode = "npm" | "thin-shell";
+export type HostDoctorState = "ok" | "outdated" | "not-installed" | "missing-cli" | "error";
+
+export interface HostDoctorResult {
+  host: string;
+  mode: HostDoctorMode;
+  state: HostDoctorState;
+  scope?: string;
+  version?: string;
+  detail: string;
+}
+
+export interface WorkspaceDoctorSummary {
+  workspaceRoot: string;
+  workspaceEnabled: boolean;
+  workspaceError?: string;
+  cliVersion: string;
+  pluginVersion: string;
+  pluginMinCliVersion: string;
+  hosts: HostDoctorResult[];
   ok: boolean;
 }

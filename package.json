@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -57,11 +57,16 @@
   "files": [
     "bin",
     "lib",
+    "!lib/personal-bot-qoder.zip",
     "src",
     "resources",
+    "plugin",
+    ".agents/plugins/marketplace.json",
+    ".codex-plugin/plugin.json",
+    ".qoder-plugin/marketplace.json",
+    ".qoder-plugin/plugin.json",
     ".claude-plugin/plugin.json",
     ".claude-plugin/marketplace.json",
-    ".mcp.json",
     "hooks/hooks.json",
     "scripts/README.md",
     "LICENSE",
@@ -73,21 +78,30 @@
   ],
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.2-rc.1"
+    "dsh": ">=0.2.2-rc.1",
+    "claude-code": ">=2.1.325"
+  },
+  "config": {
+    "ciNode": "24.x",
+    "ciPnpm": "12.18.0",
+    "pluginVersion": "0.4.3",
+    "pluginMinCliVersion": "0.4.1"
   },
   "scripts": {
-    "check": "tsc --noEmit && npm run check:dependencies",
+    "check": "node bump-version.mjs --check && tsc --noEmit && npm run check:dependencies",
     "check:dependencies": "depcruise --config .dependency-cruiser.cjs src",
-    "build": "node scripts/clean-dist.mjs && tsc && npm run build:cli && npm run build:dsh && npm run build:plugins",
+    "build": "node scripts/clean-build.mjs dist && tsc && npm run build:lib",
+    "build:lib": "node scripts/clean-build.mjs lib && npm run build:dsh && npm run build:plugins",
     "build:cli": "node scripts/build-cli.mjs",
     "build:dsh": "node scripts/build-dsh.mjs",
     "build:plugins": "node scripts/build-plugins.mjs",
+    "pack:qoder": "mkdir -p lib && cd plugin && zip -q -X -r -FS ../lib/personal-bot-qoder.zip .qoder-plugin hooks/qoder.json mcp/qoder.json skills/manage README.md LICENSE DISCLAIMER.md",
     "build:claude": "npm run build:plugins",
     "test": "npm run build && node --test --test-concurrency=1 tests/*/*.test.mjs",
     "test:smoke": "npm run build && node --test --test-concurrency=1 tests/smoke/*.test.mjs",
     "test:e2e": "npm run build && node --test --test-concurrency=1 tests/e2e/*.test.mjs",
     "test:e2e:acp": "npm run build && node --test --test-concurrency=1 tests/e2e/acp-defaults.e2e.mjs",
-    "prepack": "npm run check && npm run build:cli && npm run build:dsh && npm run build:plugins"
+    "prepack": "npm run check && npm run build:lib"
   },
   "peerDependencies": {
     "@anthropic-ai/claude-agent-sdk": "*",

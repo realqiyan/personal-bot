@@ -9,9 +9,10 @@ import { resourceRoot } from "../../dist/common/paths.js";
 
 for (const [filter, expected] of [
   [{ skills: [] }, []],
-  [{ skills: ["resources/skills/provider-connections"] }, ["provider-connections"]],
-  [{ skills: ["!**", "+resources/skills/provider-connections"] }, ["provider-connections"]],
-  [{ autoload: false, extensions: ["+src/pbot.ts"], skills: ["+resources/skills/provider-connections"] }, ["provider-connections"]],
+  [{ skills: ["!resources/skills/provider-connections"] }, ["project-maintenance"]],
+  [{ skills: ["plugin/skills/shared/provider-connections"] }, ["provider-connections"]],
+  [{ skills: ["!**", "+plugin/skills/shared/provider-connections"] }, ["provider-connections"]],
+  [{ autoload: false, extensions: ["+src/pbot.ts"], skills: ["+plugin/skills/shared/provider-connections"] }, ["provider-connections"]],
 ]) {
   test("Pi applies package filters to workspace-owned skill discovery: " + JSON.stringify(filter), async t => {
     const { loader, session } = await host(t, { packageEntry: { source: resolve("."), ...filter } });

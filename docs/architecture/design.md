@@ -106,22 +106,22 @@ Pi 在 `before_agent_start`、dsh 在 `system-prompt/assemble` 重读并替换�
 Pi 和 dsh 将主工作区的运行根和会话 ID 传给挂载的 MCP，聊天命令与 MCP 共享实例归属。独立 MCP 默认在执行工作区使用上述运行目录。`PBOT_MCP_AGENT_DIR` 可直接指定运行根，模板始终从主工作区读取。`worker_close` 停止实例，主会话结束时仅清理所属实例，并可回收空运行根。旧 `.pbot/subagents/` 完全排除在发现、恢复、迁移和清理范围之外，旧文件保留原位，原实例需要重新创建。
 
 - `atomic-json` 先校验对象再写入临时文件并原子替换，拒绝符号链接、路径越界与特殊文件；短目录锁（`.control` / `.write-<host>`）串行化控制写操作。
-- 兼容线规则：发布版本遵循 `package.json` 的 `MAJOR.MINOR.PATCH`，1.0 前按次版本、之后按主版本判断控制记录兼容性，不引入自动迁移或存储版本计数器。
+- 兼容线规则：发布版本遵循 `package.json` 的 `MAJOR.MINOR.PATCH`，主版本为零时按次版本、之后按主版本判断控制记录兼容性，不引入自动迁移或存储版本计数器。
 
 ## 统一 CLI（`pbot`）
 
-`bin/pbot.mjs` 直接委派给独立打包的 `lib/extension/cli.js`（同时保留 `lib/extension/workspace-cli.js` 兼容入口供既有插件技能调用），由 `src/extension/cli/index.ts` 统一负责参数提取（`--workspace`、`--json`、`--help`）、本地探针（`--version`、`--at-least`）、工作区版本自动更新中间件与声明式命令分发：
-- `pbot init|status` 与 `pbot history status|list|summary|migrate|search|read`：与 Pi/dsh 共用 `src/extension/history/command.ts`。根目录、精确版本和输出契约见[历史与 CLI 指南](../guides/history.md)。
-- `pbot upgrade|update [--workspace <dir>] [--version <ver>] [--hosts <h1,h2>] [--dsh-profile <name>] [--json]`：统一升级全局 CLI 与本机/当前工作区已安装的各宿主插件。
+`bin/pbot.mjs` 直接委派给独立打包的 `lib/extension/cli.js`，由 `src/extension/cli/index.ts` 统一负责参数提取（`--workspace`、`--json`、`--help`）、本地探针（`--version`、`--at-least`）、工作区版本自动更新中间件与声明式命令分发：
+- `pbot init|status|doctor` 与 `pbot history status|list|summary|migrate|search|read`：与 Pi/dsh 共用 `src/extension/history/command.ts`；`doctor` 一览当前工作区与本机全部宿主的安装作用域和版本对齐状态。根目录、精确版本和输出契约见[历史与 CLI 指南](../guides/history.md)。
+- `pbot upgrade|update [--workspace <dir>] [--version <ver>] [--hosts <h1,h2>] [--dsh-profile <name>] [--force-plugins] [--json]`：更新全局 CLI 与 npm 宿主（Pi、dsh、Antigravity）；薄壳市场宿主（Claude、Codex、Qoder）仅在薄壳版本不足或指定 `--force-plugins` 时触发市场更新。
 - `pbot mcp [list|add|remove ...]`：无参数时运行独立打包的 `lib/extension/mcp.js` 供任意 MCP 客户端连接；带子命令时管理工作区 `.pbot/mcp.json`。
 - `pbot plugin <host> hook|init|status`：经 `PluginHostRegistry` 运行轻插件宿主的无状态 hook 或工作区命令。
 - `pbot install <host|all> [--workspace <dir>] [--dsh-profile <name>] [--json]`：经 `HostInstallerRegistry` 为指定宿主或本机已安装的各宿主统一安装插件。
 
 ## 构建与分发
 
-构建顺序固定为 **`dist → build:cli → build:dsh → build:plugins`**（`build:cli` 清空 `lib/`）：
-1. `build:cli`：打包独立 CLI（`lib/extension/cli.js` 与 `lib/extension/workspace-cli.js` 兼容入口）。
-2. `build:dsh`：编译 dsh Host，打包内置 TypeBox 及许可证，构建 Web 客户端模块 `lib/client.js`。
-3. `build:plugins`：编译共享插件运行时（`lib/plugin.js`、`lib/claude.js`），用 `esbuild` 打包零外部依赖的 `lib/extension/mcp.js` 与 `lib/extension/acp-worker.js`（内联 `@agentclientprotocol/sdk`），执行已注册的各插件宿主目标（同步 Claude 清单、组装自包含 `lib/antigravity-plugin/`）。
+`build` 编译测试所需的 `dist/` 后运行 `build:lib`。发布前的 `prepack` 也运行 `build:lib`。它清理 `lib/`，再按顺序构建两组产物。
+
+1. `build:dsh` 编译 dsh Host，打包所用的 TypeBox 构造函数及许可证。Web 客户端由 esbuild 生成 `lib/client.js`，TypeScript 提供对应的类型声明。
+2. `build:plugins` 为 npm 和 Antigravity 各提供一份独立可用的 CLI、MCP 和 ACP worker。同一次编译的文件用于两种交付。npm 包提供 `lib/claude.js` 兼容入口，Antigravity 安装目录保留原生 hooks、技能、MCP 和 worker 运行时。
 
 宿主 SDK 与 TypeBox 均声明为 optional peer dependency，绝不进入 runtime dependencies；stdio MCP 服务仅用 Node 内置模块实现，插件缓存目录无 `node_modules` 亦可独立运行。详细脚本见[维护脚本](../../scripts/README.md)。

@@ -2,7 +2,7 @@
 
 Personal Bot 以原生插件形式接入 DeepSeek Harness（dsh），提供工作区资料与技能、Web 工作区/历史管理页、`pbot_history` 历史检索，并通过 `@deepseek-ai/dsh-mcp-client` 自动挂载统一的跨 Harness 调度 MCP 服务（`mcp__pbot__worker_*`）。dsh 原生会话、模型、认证、原生 `subagent` 工具与外部 MCP 保持完全独立，不被干扰或覆盖。
 
-最低宿主版本为 `0.2.2-rc.1`，需要 Node.js 24.9+、npm 与 pnpm。
+使用最新版 dsh、Node.js、npm 与 pnpm。
 
 ## 安装与首次启动
 

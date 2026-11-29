@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "pbot": {
+      "command": "sh",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh",
+        "mcp"
+      ],
+      "env": {
+        "PBOT_HOST": "claude"
+      }
+    }
+  }
+}

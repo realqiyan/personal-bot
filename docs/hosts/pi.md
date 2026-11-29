@@ -4,13 +4,13 @@ Personal Bot 以 Pi 扩展形式接入 [Pi](https://pi.dev)，提供共享工作
 
 ## 安装与启用
 
-支持 Linux 和 macOS，需要 Node.js 22.19+ 与 npm。在目标工作区根目录执行：
+支持 Linux 和 macOS，使用最新版 Node.js、npm 和 Pi。默认安装到用户级（在任意目录执行）：
 
 ```bash
 # 通过 pbot CLI 安装
 pbot install pi
 # 或使用 Pi 原生命令
-pi install --local npm:personal-bot
+pi install npm:personal-bot
 pi
 ```
 

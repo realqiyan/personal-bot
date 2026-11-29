@@ -33,7 +33,7 @@ test("Claude native settings supply the default effort and explicit effort stays
   assert.equal(await readFile(join(config, "settings.json"), "utf8"), stored);
 });
 
-test("Claude discovers bundled and project skills through its native catalog without loading pbot roles as agents", { timeout: 30000 }, async t => {
+test("Claude discovers project skills through its native catalog without loading pbot skills or roles", { timeout: 30000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "pbot-claude-skills-")), config = join(root, "config");
   await mkdir(config);
   await mkdir(join(root, ".claude/skills/local-check"), { recursive: true });
@@ -61,8 +61,7 @@ test("Claude discovers bundled and project skills through its native catalog wit
   t.signal.addEventListener("abort", close, { once: true });
   try {
     const commands = await session.supportedCommands();
-    assert.deepEqual(commands.filter(command => command.name.startsWith("personal-bot:")).map(command => command.name).sort(),
-      ["personal-bot:project-maintenance", "personal-bot:provider-connections"]);
+    assert.deepEqual(commands.filter(command => command.name.startsWith("personal-bot:")), []);
     assert.equal(commands.filter(command => command.name === "local-check").length, 1);
     assert.equal((await session.supportedAgents()).some(agent => agent.name.startsWith("personal-bot:")), false);
   } finally {

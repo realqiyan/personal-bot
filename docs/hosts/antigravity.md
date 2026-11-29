@@ -4,7 +4,7 @@ Personal Bot 以自包含原生插件（`lib/antigravity-plugin/`）接入 Googl
 
 ## 安装与启用
 
-支持 Linux 和 macOS，需要 Node.js 22.19+ 与 Antigravity CLI（`agy` 1.5+）：
+支持 Linux 和 macOS，安装最新版 Node.js 与 Antigravity CLI（`agy`）：
 
 ```sh
 npx personal-bot@latest install antigravity
@@ -28,11 +28,11 @@ agy plugin install ./lib/antigravity-plugin
 /pbot status
 ```
 
-需要确定性执行时，可在工作区根目录直接运行插件 CLI：
+需要确定性执行时，可在工作区根目录直接运行 CLI：
 
 ```sh
-node /path/to/installed/personal-bot/lib/plugin.js antigravity init
-node /path/to/installed/personal-bot/lib/plugin.js antigravity status
+pbot init
+pbot status
 ```
 
 ## 资料、技能与互补协作

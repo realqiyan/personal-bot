@@ -7,7 +7,7 @@ import { listPluginHosts, pluginHosts } from "./integrations/hosts/plugin-regist
 export async function main(args: readonly string[], replayHook?: ReplayPluginHook): Promise<void> {
   const [host, ...rest] = args;
   const adapter = host ? pluginHosts.get(host) : undefined;
-  requireThat(adapter, `用法：node <插件目录>/lib/plugin.js <${listPluginHosts().join("|")}> hook|init|status`);
+  requireThat(adapter, `用法：pbot plugin <${listPluginHosts().join("|")}> hook|init|status`);
   await runPluginHost(adapter, rest, replayHook);
 }
 

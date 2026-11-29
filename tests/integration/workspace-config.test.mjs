@@ -4,16 +4,16 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { host } from "../helpers/pi-host.mjs";
 import { initializeWorkspaceConfig, workspaceConfigPath } from "../../dist/services/workspace/workspace-config.js";
-import { resourceRoot } from "../../dist/common/paths.js";
+import { bundledSkillsRoot } from "../../dist/common/paths.js";
 
 function pbotSkills(options) {
-  const directory = resolve(resourceRoot, "skills") + "/";
+  const directory = resolve(bundledSkillsRoot) + "/";
   return options.skills.filter(skill => resolve(skill.filePath).startsWith(directory));
 }
 
 test("Pi leaves an unconfigured workspace inactive with native tools and no Personal Bot model context", async t => {
   const { root, session, loader, errors } = await host(t, { workspaceEnabled: false });
-  assert.deepEqual(loader.getSkills().skills.filter(skill => resolve(skill.filePath).startsWith(resolve(resourceRoot))), []);
+  assert.deepEqual(loader.getSkills().skills.filter(skill => resolve(skill.filePath).startsWith(resolve(bundledSkillsRoot))), []);
   assert.deepEqual(pbotSkills(session._baseSystemPromptOptions), []);
   assert.equal(session.getAllTools().some(tool => tool.name.startsWith("pbot_")), false);
   assert.ok(session.agent.state.tools.some(tool => tool.name === "write"));

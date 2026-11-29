@@ -1,8 +1,9 @@
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { bundleNode, compileProject, root } from "./compile-project.mjs";
-import { workspaceCliShim } from "./build-cli.mjs";
+import { buildCli } from "./build-cli.mjs";
 
 const { version, repository, description } = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
 
@@ -12,23 +13,32 @@ async function copyLicenseAndDisclaimer(directory) {
   }
 }
 
-/** Sync root Claude Code plugin and marketplace manifests. */
-async function buildClaudePlugin({ version }) {
-  for (const file of [".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"]) {
-    const path = resolve(root, file);
-    const manifest = JSON.parse(await readFile(path, "utf8"));
-    if (file.endsWith("marketplace.json")) {
-      for (const entry of manifest.plugins) {
-        entry.version = version;
-        if (entry.name === "personal-bot") entry.description = description;
-        if (entry.source.source === "npm") entry.source.version = version;
-      }
-    } else {
-      manifest.version = version;
-      manifest.description = description;
-    }
-    await writeFile(path, JSON.stringify(manifest, null, 2) + "\n");
+async function writeJson(path, data) {
+  await writeFile(path, JSON.stringify(data, null, 2) + "\n");
+}
+
+/** Generate the unified Git marketplace plugin in plugin/ for Claude Code, Codex, and Qoder. */
+async function buildMarketplacePlugin() {
+  const directory = resolve(root, "plugin");
+  for (const path of [".claude-plugin", ".codex-plugin", ".qoder-plugin", "hooks", "mcp", "bin", "skills/manage/pbot/agents", "skills/shared"]) {
+    await mkdir(resolve(directory, path), { recursive: true });
   }
+  await copyLicenseAndDisclaimer(directory);
+  await writeFile(resolve(directory, "skills/manage/pbot/agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
+
+  const launcher = "${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh";
+  const hooks = JSON.parse(await readFile(resolve(root, "hooks/hooks.json"), "utf8"));
+  for (const groups of Object.values(hooks.hooks)) {
+    for (const group of groups) {
+      for (const hook of group.hooks) {
+        Object.assign(hook, { command: "sh", args: [launcher, "plugin", "claude", "hook"], timeout: 120 });
+      }
+    }
+  }
+  await writeJson(resolve(directory, "hooks/hooks.json"), hooks);
+  await writeJson(resolve(directory, ".mcp.json"), {
+    mcpServers: { pbot: { command: "sh", args: [launcher, "mcp"], env: { PBOT_HOST: "claude" } } },
+  });
 }
 
 /** Assemble a self-contained Antigravity plugin bundle in lib/antigravity-plugin/. */
@@ -39,7 +49,10 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
   await mkdir(resolve(agyRoot, "resources/prompts"), { recursive: true });
   await copyLicenseAndDisclaimer(agyRoot);
 
-  await cp(runtime, resolve(agyRoot, "lib"), { recursive: true });
+  await cp(runtime, resolve(agyRoot, "lib"), {
+    recursive: true,
+    filter: path => !path.endsWith(".d.ts") && path !== resolve(runtime, "claude.js"),
+  });
   await mkdir(resolve(agyRoot, "bin"));
   await cp(resolve(root, "bin/pbot-pi-acp.mjs"), resolve(agyRoot, "bin/pbot-pi-acp.mjs"));
 
@@ -89,13 +102,15 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
     },
   }, null, 2) + "\n");
 
-  // ACP members use the shared resource tree. The native host discovers its own skills directory.
-  await cp(resolve(root, "resources/skills"), resolve(agyRoot, "resources/skills"), { recursive: true });
-  for (const entry of await readdir(resolve(root, "resources/skills"), { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-    await cp(resolve(root, "resources/skills", entry.name), resolve(agyRoot, "skills", entry.name), { recursive: true });
+  // Copy the shared and management skills into the self-contained Antigravity bundle.
+  await cp(resolve(root, "plugin/skills/shared"), resolve(agyRoot, "plugin/skills/shared"), { recursive: true });
+  for (const group of ["shared", "manage"]) {
+    const source = resolve(root, "plugin/skills", group);
+    for (const entry of await readdir(source, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      await cp(resolve(source, entry.name), resolve(agyRoot, "skills", entry.name), { recursive: true });
+    }
   }
-  await cp(resolve(root, "resources/antigravity/skills"), resolve(agyRoot, "skills"), { recursive: true });
 
   await cp(resolve(root, "resources/agents"), resolve(agyRoot, "resources/agents"), { recursive: true });
   await cp(resolve(root, "resources/templates"), resolve(agyRoot, "resources/templates"), { recursive: true });
@@ -104,62 +119,9 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
   }
 }
 
-async function writeJson(path, data) {
-  await writeFile(path, JSON.stringify(data, null, 2) + "\n");
-}
-
-// Native clients cache these manifests. The installed pbot executable owns the
-// runtime and resources, including optional host bridges for delegated workers.
-async function buildPromptPlugin(host, directory, version) {
-  await rm(directory, { recursive: true, force: true });
-  const manifestDir = resolve(directory, `.${host}-plugin`);
-  const skillDir = resolve(directory, "skills/pbot");
-  await mkdir(manifestDir, { recursive: true });
-  await mkdir(skillDir, { recursive: true });
-  await mkdir(resolve(directory, "hooks"), { recursive: true });
-  await copyLicenseAndDisclaimer(directory);
-  await writeJson(resolve(manifestDir, "plugin.json"), {
-    name: "personal-bot", version, description,
-    skills: "./skills/", mcpServers: "./.mcp.json",
-  });
-  // Version-aware CLIs check the bound workspace before updating. Older launchers need the pinned runtime.
-  const launch = `if pbot --at-least 0.3.3 </dev/null >/dev/null 2>&1; then exec pbot "$@"; fi
-exec npx --yes --ignore-scripts --prefer-offline personal-bot@${version} "$@"`;
-  const command = {
-    type: "command",
-    command: `PBOT_PLUGIN_VERSION=${version} sh -c '${launch}' pbot plugin ${host} hook`,
-    timeout: 120,
-  };
-  await writeJson(resolve(directory, "hooks/hooks.json"), {
-    hooks: { SessionStart: [{ hooks: [command] }], UserPromptSubmit: [{ hooks: [command] }], Stop: [{ hooks: [command] }] },
-  });
-  await writeJson(resolve(directory, ".mcp.json"), {
-    mcpServers: { pbot: { command: "sh", args: ["-c", launch, "pbot", "mcp"], env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: version } } },
-  });
-  const skill = await readFile(resolve(root, "resources/plugin/skills/pbot/SKILL.md"), "utf8");
-  await writeFile(resolve(skillDir, "SKILL.md"), skill.replaceAll("<host>", host).replaceAll("<release>", version));
-}
-
-async function buildCodexPlugin({ version }) {
-  const marketplace = resolve(root, "lib/codex-marketplace");
-  const index = resolve(marketplace, ".agents/plugins");
-  await mkdir(index, { recursive: true });
-  const path = "./plugins/personal-bot";
-  await buildPromptPlugin("codex", resolve(marketplace, path), version);
-  const agents = resolve(marketplace, path, "skills/pbot/agents");
-  await mkdir(agents, { recursive: true });
-  await writeFile(resolve(agents, "openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
-  await writeJson(resolve(index, "marketplace.json"), {
-    name: "pbot-local", plugins: [{ name: "personal-bot", source: { source: "local", path },
-      policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" }, category: "Productivity" }],
-  });
-}
-
 /** Extensible list of plugin host build targets. */
 const pluginTargets = [
-  { id: "codex", build: buildCodexPlugin },
-  { id: "qoder", build: ({ version }) => buildPromptPlugin("qoder", resolve(root, "lib/qoder-plugin"), version) },
-  { id: "claude", build: buildClaudePlugin },
+  { id: "marketplace", build: buildMarketplacePlugin },
   { id: "antigravity", build: buildAntigravityPlugin },
 ];
 
@@ -170,11 +132,11 @@ const repoUrl = typeof repository === "string"
     : undefined;
 
 // Both distributions receive the same isolated plugin runtime, without the optional host SDKs.
+execFileSync(process.execPath, [resolve(root, "bump-version.mjs"), "--check"], { stdio: "inherit" });
 const runtime = await mkdtemp(resolve(tmpdir(), "pbot-plugin-runtime-"));
 try {
   compileProject("tsconfig.claude.json", runtime);
-  await bundleNode("src/extension/cli/index.ts", resolve(runtime, "extension/cli.js"));
-  await writeFile(resolve(runtime, "extension/workspace-cli.js"), workspaceCliShim);
+  await buildCli(runtime);
   await bundleNode("src/mcp.ts", resolve(runtime, "extension/mcp.js"));
   await bundleNode("src/extension/acp/worker.ts", resolve(runtime, "extension/acp-worker.js"));
   await cp(runtime, resolve(root, "lib"), { recursive: true });

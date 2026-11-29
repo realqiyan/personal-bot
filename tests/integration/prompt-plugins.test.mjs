@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { HistoryFiles } from "../../dist/storage/history-files.js";
@@ -10,12 +10,9 @@ import { checkHistoryMigrationNotice } from "../../dist/services/history/history
 import { checkHistorySummaryReminder } from "../../dist/services/history/summary-runner.js";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
-const bundles = {
-  codex: "lib/codex-marketplace/plugins/personal-bot",
-  qoder: "lib/qoder-plugin",
-};
+const bundle = "plugin";
 const hookEvents = ["SessionStart", "Stop", "UserPromptSubmit"];
-for (const [host, bundle] of Object.entries(bundles)) {
+for (const host of ["codex", "qoder"]) {
   test(host + " installed hooks honor root opt-in, feature flags and main-session history", async t => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pbot host ")));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -23,7 +20,7 @@ for (const [host, bundle] of Object.entries(bundles)) {
     await mkdir(workspace);
     await symlink(resolve("bin/pbot.mjs"), join(root, "pbot"));
     const env = { HOME: root, PATH: root + ":" + process.env.PATH };
-    const hooks = JSON.parse(await readFile(join(bundle, "hooks/hooks.json"), "utf8")).hooks;
+    const hooks = JSON.parse(await readFile(join(bundle, "hooks", `${host}.json`), "utf8")).hooks;
     assert.deepEqual(Object.keys(hooks).sort(), hookEvents);
     const session_id = "session-1";
     const run = (hook_event_name, fields = {}) => {
@@ -53,7 +50,8 @@ for (const [host, bundle] of Object.entries(bundles)) {
     const environment = JSON.parse(context.additionalContext.split("\n\n").at(-1));
     assert.equal(environment.host, host);
     assert.equal(environment.workspaceRoot, workspace);
-    const skillPath = join(environment.resourceRoot, "skills/project-maintenance/SKILL.md");
+    const skillPath = resolve(environment.resourceRoot, "../plugin/skills/shared/project-maintenance/SKILL.md");
+    assert.ok((await stat(skillPath)).isFile());
     assert.ok(context.additionalContext.includes(skillPath));
     assert.deepEqual(run("UserPromptSubmit", { cwd: hookCwd, prompt: "input" }), {});
     assert.deepEqual(run("Stop", { last_assistant_message: "answer" }), {});
@@ -103,7 +101,7 @@ for (const [host, bundle] of Object.entries(bundles)) {
     assert.match(raw.exchanges[0].text, /input[\s\S]+answer/);
     assert.match(raw.exchanges[1].text, /follow up[\s\S]+second answer/);
 
-    const { pbot } = JSON.parse(await readFile(join(bundle, ".mcp.json"), "utf8")).mcpServers;
+    const { pbot } = JSON.parse(await readFile(join(bundle, "mcp", `${host}.json`), "utf8")).mcpServers;
     assert.equal(pbot.env.PBOT_HOST, host);
     env.CLAUDE_PROJECT_DIR = root;
     const mcp = (method, params) => JSON.parse(execFileSync(pbot.command, pbot.args, {
@@ -141,12 +139,38 @@ test("Codex history correlates interrupted, attachment-only and steered turns ac
   assert.deepEqual(files.listRaw(), [raw]);
 });
 
+test("Qoder's repository marketplace and desktop ZIP carry the same native plugin", async t => {
+  const root = await mkdtemp(join(tmpdir(), "pbot qoder distribution "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const market = JSON.parse(await readFile(".qoder-plugin/marketplace.json", "utf8"));
+  const directory = resolve(market.plugins[0].source);
+  const workspaceManifest = JSON.parse(await readFile(".qoder-plugin/plugin.json", "utf8"));
+  assert.equal(resolve(workspaceManifest.skills), join(directory, "skills/manage"));
+  assert.equal(resolve(workspaceManifest.hooks), join(directory, "hooks/qoder.json"));
+  assert.equal(resolve(workspaceManifest.mcpServers), join(directory, "mcp/qoder.json"));
+  await cp("package.json", join(root, "package.json"));
+  await cp(directory, join(root, market.plugins[0].source), { recursive: true });
+  execFileSync("npm", ["run", "--silent", "pack:qoder"], { cwd: root });
+  const extracted = join(root, "import");
+  execFileSync("unzip", ["-q", join(root, "lib/personal-bot-qoder.zip"), "-d", extracted]);
+  const manifest = JSON.parse(await readFile(join(extracted, ".qoder-plugin/plugin.json"), "utf8"));
+  assert.equal(manifest.name, market.plugins[0].name);
+  assert.equal(manifest.version, workspaceManifest.version);
+  assert.ok((await stat(join(extracted, manifest.skills, "pbot/SKILL.md"))).isFile());
+  const { mcpServers } = JSON.parse(await readFile(join(extracted, manifest.mcpServers), "utf8"));
+  assert.equal(mcpServers.pbot.env.PBOT_HOST, "qoder");
+  const { hooks } = JSON.parse(await readFile(join(extracted, manifest.hooks), "utf8"));
+  assert.deepEqual(Object.keys(hooks).sort(), hookEvents);
+});
+
 for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
   test(host + " native installer discovers the generated plugin", async t => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pbot native plugin ")));
     t.after(() => rm(root, { recursive: true, force: true }));
+    const workspace = join(root, "workspace");
+    await mkdir(workspace);
     const env = { PATH: process.env.PATH, HOME: root, CODEX_HOME: join(root, "codex") };
-    const run = args => execFileSync(executable, args, { env, cwd: root, encoding: "utf8", timeout: 30000 });
+    const run = args => execFileSync(executable, args, { env, cwd: workspace, encoding: "utf8", timeout: 30000 });
     if (host === "codex") await mkdir(env.CODEX_HOME);
     try { run(["--version"]); }
     catch (error) {
@@ -154,9 +178,28 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       throw error;
     }
     if (host === "codex") {
-      run(["plugin", "marketplace", "add", resolve("lib/codex-marketplace")]);
-      const installed = JSON.parse(run(["plugin", "add", "personal-bot@pbot-local", "--json"]));
-      assert.equal(installed.pluginId, "personal-bot@pbot-local");
+      const repo = join(root, "local marketplace");
+      for (const file of [".agents/plugins/marketplace.json", "plugin"]) {
+        await cp(resolve(file), join(repo, file), { recursive: true });
+      }
+      const manifestPath = join(repo, "plugin/.codex-plugin/plugin.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, version: "0.1.0" }));
+      run(["plugin", "marketplace", "add", repo]);
+      const pbot = args => JSON.parse(execFileSync(resolve("bin/pbot.mjs"), [...args, "--json"], {
+        cwd: workspace, env, encoding: "utf8",
+      })).results[0];
+      assert.equal(pbot(["install", "codex"]).version, "0.1.0");
+      const upgrade = () => pbot(["upgrade", "--version", manifest.version, "--hosts", "codex"]);
+      assert.equal(upgrade().state, "skipped");
+      await writeFile(manifestPath, JSON.stringify(manifest));
+      assert.equal(upgrade().state, "updated");
+      const { installed: [installed] } = JSON.parse(run(["plugin", "list", "-m", "personal-bot", "--json"]));
+      assert.equal(installed.pluginId, "personal-bot@personal-bot");
+      assert.equal(installed.marketplaceSource.source, repo);
+      assert.equal(installed.version, manifest.version);
+      const policy = await readFile(join(installed.source.path, "skills/manage/pbot/agents/openai.yaml"), "utf8");
+      assert.match(policy, /allow_implicit_invocation: false/);
       const server = JSON.parse(run(["mcp", "list", "--json"])).find(item => item.name === "pbot");
       assert.equal(server.enabled, true);
       assert.equal(server.transport.env.PBOT_HOST, host);
@@ -167,14 +210,55 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
         "mcp", "list", "--json"])).find(item => item.name === "pbot");
       assert.deepEqual(forwarded.transport.env_vars, ["PBOT_TEST_LABEL"]);
     } else {
-      const args = ["--config-dir", join(root, "qoder"), "plugin"];
-      const directory = resolve(bundles.qoder);
+      const args = ["plugin"];
+      const directory = resolve(bundle);
       const { report } = JSON.parse(run([...args, "validate", "--strict", "--json", directory]));
       assert.equal(report.valid, true);
       assert.deepEqual(report.resources.agents, []);
-      assert.equal(JSON.parse(run([...args, "install", directory, "--json"])).ok, true);
-      const plugin = JSON.parse(run([...args, "list", "--json"])).find(item => item.name === "personal-bot");
+      const repo = join(root, "repo");
+      for (const path of [".claude-plugin", ".qoder-plugin", "plugin"]) {
+        await cp(resolve(path), join(repo, path), { recursive: true });
+      }
+      const native = JSON.parse(run([...args, "validate", "--strict", "--json", repo])).report;
+      assert.equal(native.target.manifestPath, ".qoder-plugin/plugin.json");
+      assert.deepEqual(native.resources.skills.map(skill => skill.name), ["pbot"]);
+      // Install an older catalog entry to exercise user-scope upgrades through the real CLI.
+      const manifestPath = join(repo, "plugin/.qoder-plugin/plugin.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, version: "0.1.0" }));
+      run([...args, "marketplace", "add", repo, "--scope", "user"]);
+      const id = "personal-bot@personal-bot";
+      const pbot = (args, cwd = workspace, status = 0) => {
+        const result = spawnSync(resolve("bin/pbot.mjs"), [...args, "--json"], { env, cwd, encoding: "utf8", timeout: 90_000 });
+        assert.equal(result.status, status, result.stderr + result.stdout);
+        return JSON.parse(result.stdout).results[0];
+      };
+      const other = join(root, "other");
+      await mkdir(other);
+      const projectPlugin = args => execFileSync(executable, ["plugin", ...args], { env, cwd: other });
+      projectPlugin(["install", id, "--scope", "project"]);
+      const unrelated = pbot(["update", "--hosts", "qoder", "--version", manifest.version]);
+      assert.equal(unrelated.state, "skipped");
+      assert.equal(unrelated.version, undefined);
+      projectPlugin(["uninstall", id, "--scope", "project", "--keep-data"]);
+      const installed = pbot(["install", "qoder"]);
+      assert.equal(installed.version, "0.1.0");
+      assert.equal(installed.scope, "user");
+      const update = () => pbot(["update", "--version", manifest.version, "--hosts", "qoder"]);
+      const list = () => JSON.parse(run([...args, "list", "--json"]));
+      const pending = update();
+      assert.equal(pending.state, "skipped");
+      assert.equal(pending.version, "0.1.0");
+      await writeFile(manifestPath, JSON.stringify(manifest));
+      const updated = update();
+      assert.equal(updated.state, "updated");
+      assert.equal(updated.version, manifest.version);
+      const [plugin, ...others] = list();
+      assert.deepEqual(others, []);
+      assert.equal(plugin.id, id);
+      assert.equal(plugin.scope, "user");
       assert.equal(plugin.enabled, true);
+      assert.deepEqual(plugin.resources.skills.map(skill => skill.name), ["pbot"]);
       assert.deepEqual(plugin.resources.hooks.map(item => item.event).sort(), hookEvents);
       assert.ok(plugin.resources.mcpServers.some(item => item.name === "pbot" && item.type === "stdio"));
     }

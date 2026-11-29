@@ -94,8 +94,20 @@ test("pbot install <host> and pbot install all invoke native host CLIs", async (
     await writeExecutable(binDir, "dsh", `#!/bin/sh\n${logger}\nexit 0\n`);
     await writeExecutable(binDir, "claude", `#!/bin/sh\n${logger}\nexit 0\n`);
     await writeExecutable(binDir, "agy", `#!/bin/sh\n${logger}\nexit 0\n`);
-    await writeExecutable(binDir, "codex", `#!/bin/sh\n${logger}\nexit 0\n`);
-    await writeExecutable(binDir, "qodercli", `#!/bin/sh\n${logger}\nexit 0\n`);
+    await writeExecutable(binDir, "codex", `#!/bin/sh
+${logger}
+case "$1 $2 $3" in
+  'plugin marketplace list') echo '{"marketplaces":[]}' ;;
+  'plugin add personal-bot@personal-bot') echo '{"pluginId":"personal-bot@personal-bot","version":"0.3.1"}' ;;
+esac
+`);
+    await writeExecutable(binDir, "qodercli", `#!/bin/sh
+${logger}
+case "$1 $2 $3" in
+  'plugin list --json'|'plugin marketplace list') echo '[]' ;;
+  'plugin install personal-bot@personal-bot') echo '{"ok":true,"pluginId":"personal-bot@personal-bot","version":"0.3.1"}' ;;
+esac
+`);
 
     const env = {
       ...process.env,
@@ -117,18 +129,19 @@ test("pbot install <host> and pbot install all invoke native host CLIs", async (
       assert.equal(byHost[host].state, "installed", `expected ${host} installed`);
     }
     assert.equal(byHost.dsh.scope, "profile:myprof");
-    assert.equal(byHost.claude.scope, "project");
-    assert.equal(byHost.qoder.scope, "project");
-    assert.equal(byHost.pi.scope, "local");
+    assert.equal(byHost.claude.scope, "user");
+    assert.equal(byHost.qoder.scope, "user");
+    assert.equal(byHost.pi.scope, "user");
 
     const log = await readFile(logFile, "utf8");
-    assert.match(log, /pi install --local npm:personal-bot/);
+    assert.match(log, /pi install npm:personal-bot/);
     assert.match(log, /dsh plugin --profile myprof add personal-bot@latest/);
-    assert.match(log, /claude plugin install personal-bot --marketplace realqiyan\/personal-bot --scope project --yes/);
+    assert.match(log, /claude plugin install personal-bot --marketplace realqiyan\/personal-bot --scope user --yes/);
     assert.match(log, /agy plugin install .*lib\/antigravity-plugin/);
-    assert.match(log, /codex plugin marketplace add .*lib\/codex-marketplace/);
-    assert.match(log, /codex plugin add personal-bot@pbot-local/);
-    assert.match(log, /qodercli plugin install .*lib\/qoder-plugin --scope project/);
+    assert.match(log, /codex plugin marketplace add realqiyan\/personal-bot/);
+    assert.match(log, /codex plugin add personal-bot@personal-bot/);
+    assert.match(log, /qodercli plugin marketplace add realqiyan\/personal-bot --scope user/);
+    assert.match(log, /qodercli plugin install personal-bot@personal-bot --scope user --json/);
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(workspace, { recursive: true, force: true });

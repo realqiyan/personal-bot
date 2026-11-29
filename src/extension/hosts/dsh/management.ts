@@ -3,7 +3,7 @@ import type { Context } from "@deepseek-ai/cordis";
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import type {} from "@deepseek-ai/dsh-typert-registry";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { Type, type Static } from "typebox";
+import type { Static } from "typebox";
 import { json, type Json } from "../../../common/json.js";
 import { requireThat } from "../../../common/validation.js";
 import { schema } from "../../../common/schema.js";
@@ -11,6 +11,7 @@ import { packageVersion } from "../../../common/version.js";
 import { inspectWorkspaceSummaries } from "../../../services/history/summary-runner.js";
 import { historyInput } from "../../../tools/history/contract.js";
 import { executeHistory } from "../../../tools/history/actions.js";
+import * as Type from "../../../tools/typebox.js";
 import { pbotReadRemote } from "../../../ui/dsh/remote.js";
 import type { DshWorkspaces, DshWorkspace } from "./workspace.js";
 

@@ -1,49 +1,37 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { valid } from "semver";
 import { object } from "../../../common/json.js";
-import type { HostInstallContext, HostInstaller, HostInstallResult } from "../../../model/installation.js";
-
-async function readManifestVersion(path: string): Promise<string | undefined> {
-  try {
-    const data: unknown = JSON.parse(await readFile(path, "utf8"));
-    return object(data) && typeof data.version === "string" && valid(data.version) ? data.version : undefined;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
+import type { HostInstaller } from "../../../model/installation.js";
+import { qoderMarketplace, qoderPluginId, qoderRepository } from "../qoder-plugin.js";
 
 export const qoderInstaller: HostInstaller = {
   host: "qoder",
-  async install(context: HostInstallContext): Promise<HostInstallResult> {
-    const qodercli = context.env.PBOT_QODER_COMMAND || await context.findExecutable("qodercli");
-    if (!qodercli) {
+  async install(context) {
+    const cli = context.env.PBOT_QODER_COMMAND || await context.findExecutable("qodercli") || await context.findExecutable("qoder");
+    if (!cli) {
       return {
         host: this.host,
         state: context.explicit ? "failed" : "skipped",
-        scope: "project",
+        scope: "user",
         detail: "未找到 Qoder CLI（qodercli）。请先安装 Qoder CLI 后重试。",
       };
     }
-    const pluginDir = join(context.packageRoot, "lib", "qoder-plugin");
-    const bundledVersion = await readManifestVersion(join(pluginDir, ".qoder-plugin", "plugin.json"));
-    if (!bundledVersion) {
-      return {
-        host: this.host,
-        state: "failed",
-        scope: "project",
-        detail: `缺少 Qoder CLI 插件构建产物：${pluginDir}。请先运行 npm run build。`,
-      };
+    const raw = await context.run(cli, ["plugin", "marketplace", "list", "--json"], context.workspace);
+    const markets: unknown = JSON.parse(raw);
+    if (!Array.isArray(markets)) throw new Error("无法读取 Qoder 市场列表。");
+    if (!markets.some(item => object(item) && item.name === qoderMarketplace)) {
+      await context.run(cli, ["plugin", "marketplace", "add", qoderRepository, "--scope", "user"], context.workspace);
     }
-    await context.run(qodercli, ["plugin", "install", pluginDir, "--scope", "project"], context.workspace);
+    const result: unknown = JSON.parse(await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", "user", "--json"], context.workspace));
+    if (!object(result) || result.ok !== true || result.pluginId !== qoderPluginId || typeof result.version !== "string" || !valid(result.version)) {
+      throw new Error(`Qoder 未返回 ${qoderPluginId} 的安装版本。`);
+    }
     return {
       host: this.host,
       state: "installed",
-      version: bundledVersion,
-      scope: "project",
-      detail: `已通过 qodercli plugin install（project 作用域）安装 Qoder CLI 插件（${bundledVersion}）。`,
-      nextStep: "在目标工作区执行 pbot plugin qoder init 启用 Personal Bot。",
+      scope: "user",
+      version: result.version,
+      detail: `已从 ${qoderMarketplace} 市场安装用户级 ${qoderPluginId}。`,
+      nextStep: "在目标工作区运行 pbot init 启用 Personal Bot。",
     };
   },
 };

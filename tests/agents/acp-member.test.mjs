@@ -64,7 +64,7 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
     assert.equal(session.systemPrompt.includes(metadata), !noSkills);
     const paths = loader.getSkills().skills.map(skill => skill.filePath);
     assert.equal(paths.includes(join(root, ".agents/skills/local-check/SKILL.md")), !noSkills);
-    assert.equal(paths.includes(join(resourceRoot, "skills/provider-connections/SKILL.md")), !noSkills);
+    assert.equal(paths.some(path => path.endsWith("provider-connections/SKILL.md")), false);
     for (const message of first) session.sessionManager.appendMessage(message);
     session.agent.state.messages = session.sessionManager.buildSessionContext().messages;
     assert.equal((await prepare()).some(message => message.role === "system"), false);

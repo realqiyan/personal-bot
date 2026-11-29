@@ -22,14 +22,17 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
+      node: ${{ steps.toolchain.outputs.node }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: toolchain
+        run: node -p '"node=" + require("./package.json").config.ciNode' >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version: "24.x"
+          node-version: ${{ steps.toolchain.outputs.node }}
       - name: Require a stable version tag on the default branch
         id: release
         env:
@@ -71,7 +74,7 @@ jobs:
           name: npm-candidate
       - uses: actions/setup-node@v4
         with:
-          node-version: "24.x"
+          node-version: ${{ needs.preflight.outputs.node }}
           registry-url: https://registry.npmjs.org
       - name: Check artifact and unused registry version
         env:

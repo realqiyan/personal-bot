@@ -24,7 +24,7 @@ Personal Bot 复用各宿主的原生 CLI、MCP、认证与权限体系，不额
   - **Claude Code**：使用 `claude mcp add --scope project <server> ...`（写入 `.mcp.json`），会话内 `/mcp` 核对状态。
   - **Antigravity**：全局使用 `agy mcp add|remove|list`（管理 `~/.gemini/config/mcp_config.json`）。
   - **其他宿主（如 Codex、Qoder CLI）**：使用对应宿主自带的原生 MCP 命令或配置入口管理。
-- 外部系统接入与排障使用工作区按需技能 [provider-connections](../../resources/skills/provider-connections/SKILL.md)。
+- 外部系统接入与排障使用工作区按需技能 [provider-connections](../../plugin/skills/shared/provider-connections/SKILL.md)。
 
 ## 运行环境与可选扩展
 

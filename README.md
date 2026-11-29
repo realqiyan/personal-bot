@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 Personal Bot connects [Pi](https://pi.dev), DeepSeek Harness (`dsh`), Claude Code, Antigravity, Codex, Qoder CLI, and any MCP-compatible host to one shared workspace—providing shared materials and skills, workspace-scoped MCP servers, cross-host conversation history, and cross-harness ACP v1 worker delegation. Host-native subagent and team tools remain untouched.
 
-> Most detailed guides in `docs/` are currently in Chinese: [Documentation Index](docs/README.md) · [Pi](docs/hosts/pi.md) · [dsh](docs/hosts/dsh.md) · [Claude Code](docs/hosts/claude-code.md) · [Antigravity](docs/hosts/antigravity.md) · [Codex & Qoder CLI](docs/hosts/codex-qoder.md).
+> Most detailed guides in `docs/` are currently in Chinese: [Documentation Index](docs/README.md) · [Pi](docs/hosts/pi.md) · [dsh](docs/hosts/dsh.md) · [Claude Code](docs/hosts/claude-code.md) · [Antigravity](docs/hosts/antigravity.md) · [Codex & Qoder](docs/hosts/codex-qoder.md).
 
 ## Features
 
@@ -43,7 +43,7 @@ Personal Bot connects [Pi](https://pi.dev), DeepSeek Harness (`dsh`), Claude Cod
 
 ## Installation
 
-**Prerequisites**: Linux or macOS, Node.js `22.19+` and npm (`dsh` requires Node.js `24.9+` and `pnpm`).
+On Linux or macOS, install the latest Node.js, npm and host application. dsh also requires pnpm.
 
 ### 1. Install the shared CLI (recommended)
 
@@ -58,24 +58,24 @@ The `pbot` CLI works across all hosts (`pbot install`, `pbot init`, `pbot status
 **Option A: Via `pbot install` (recommended)**
 
 ```bash
-# Install for all detected hosts on this machine (skips hosts not installed)
+# Install for all detected hosts at user scope (skips hosts not installed)
 pbot install all
 
 # Or install for a single host: pi | dsh | claude | antigravity | codex | qoder
-pbot install pi --workspace /path/to/workspace
+pbot install pi
 pbot install claude
 ```
 
-Pass `--dsh-profile <name>` to customize the `dsh` profile (defaults to `pbot`). For Codex, review and trust the Personal Bot hooks in `/hooks` before starting a session.
+Pass `--dsh-profile <name>` to customize the `dsh` profile (defaults to `pbot`). All hosts install at user scope by default; workspace activation is controlled solely by `<workspace>/.pbot/config.json`. For Codex, review and trust the Personal Bot hooks in `/hooks` before starting a session.
 
 **Option B: Native install per host**
 
-- **Pi** (in the target workspace): `pi install --local npm:personal-bot` · [Pi Guide](docs/hosts/pi.md)
-- **dsh** (`0.2.2-rc.1+`, Node.js `24.9+`, `pnpm`): `dsh plugin --profile pbot add personal-bot@latest` (first time: `dsh --profile pbot --from-default-profile web --dump-config`) · [dsh Guide](docs/hosts/dsh.md)
-- **Claude Code** (`2.1.325+`): `claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope project` · [Claude Code Guide](docs/hosts/claude-code.md)
-- **Antigravity** (`agy` `1.5+`): `agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` · [Antigravity Guide](docs/hosts/antigravity.md)
-- **Codex**: `codex plugin marketplace add "$(npm root -g)/personal-bot/lib/codex-marketplace" && codex plugin add personal-bot@pbot-local` (then trust hooks in `/hooks`) · [Codex & Qoder CLI Guide](docs/hosts/codex-qoder.md)
-- **Qoder CLI**: `qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin" --scope project` · [Codex & Qoder CLI Guide](docs/hosts/codex-qoder.md)
+- **Pi**: `pi install npm:personal-bot` · [Pi Guide](docs/hosts/pi.md)
+- **dsh**: `dsh plugin --profile pbot add personal-bot@latest` (first time: `dsh --profile pbot --from-default-profile web --dump-config`) · [dsh Guide](docs/hosts/dsh.md)
+- **Claude Code**: `claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope user` · [Claude Code Guide](docs/hosts/claude-code.md)
+- **Antigravity**: `agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` · [Antigravity Guide](docs/hosts/antigravity.md)
+- **Codex**: `codex plugin marketplace add realqiyan/personal-bot && codex plugin add personal-bot@personal-bot` (trust the hooks in `/hooks`) · [Codex & Qoder guide](docs/hosts/codex-qoder.md)
+- **Qoder CLI**: `pbot install qoder` (user-scoped marketplace install). The Qoder desktop app can import the ZIP produced by `npm run pack:qoder`, and Qoder IDE can import `plugin/`. [Qoder installation guide](docs/hosts/codex-qoder.md)
 - **Other MCP Hosts (Cursor, etc.)**: Configure a stdio MCP server pointing to `pbot mcp` (or `npx personal-bot@latest mcp`).
 
 ## Usage
@@ -183,32 +183,36 @@ pbot history read <node-id>
 
 See [History Guide](docs/guides/history.md).
 
-## Upgrade
+## Upgrade & Inspection
 
 ### Unified upgrade (recommended)
 
-In a workspace root (or with `--workspace <dir>`), run:
+Run from any directory (or pass `--workspace <dir>`):
 
 ```bash
 pbot upgrade
 # Alias: pbot update
+
+# Inspect workspace status and all hosts at once
+pbot doctor
 ```
 
-`pbot upgrade` updates the global `pbot` CLI and all host plugins installed on this machine or workspace (discovered via each host's official CLI) to the latest stable npm release while preserving each host's install scope. Useful options:
+`pbot upgrade` updates the global `pbot` CLI and npm-managed hosts (Pi, dsh, Antigravity). Claude Code, Codex, and Qoder CLI are thin-shell plugins that automatically share the global `pbot` runtime; they only run marketplace updates when their shell version is below the required version or when `--force-plugins` is passed.
 
-- `--version <x.y.z>`: pin a specific target version
+- `--version <x.y.z>`: selects the npm release and sets a minimum version for marketplace thin shells
 - `--hosts <h1,h2>`: upgrade only specific hosts (e.g. `claude,codex`)
 - `--dsh-profile <name>`: specify the dsh profile (defaults to `pbot`)
+- `--force-plugins`: force refreshing thin-shell marketplace plugins
 
 ### Per-host manual upgrade
 
 - **Global CLI**: `npm install -g personal-bot@latest`
-- **Pi**: `pi install --local npm:personal-bot@latest` (then run `/reload` in Pi)
+- **Pi**: `pi install npm:personal-bot@latest` (then run `/reload` in Pi)
 - **dsh**: Stop the running dsh service, then run `dsh plugin --profile pbot update personal-bot --latest`
-- **Claude Code**: `claude plugin update personal-bot` (restart Claude Code session)
+- **Claude Code**: Update the global `pbot` CLI; to refresh the thin shell explicitly, run `claude plugin marketplace update personal-bot && claude plugin update personal-bot@personal-bot --scope user`
 - **Antigravity**: Run `npm install -g personal-bot@latest`, then `agy plugin install "$(npm root -g)/personal-bot/lib/antigravity-plugin"` or `pbot install antigravity` (restart Antigravity session)
-- **Codex**: Run `npm install -g personal-bot@latest`, then `codex plugin add personal-bot@pbot-local` (re-check `/hooks` if hook definitions changed)
-- **Qoder CLI**: Run `npm install -g personal-bot@latest`, then `qodercli plugin install "$(npm root -g)/personal-bot/lib/qoder-plugin"`
+- **Codex**: Update the global `pbot` CLI; to refresh the thin shell explicitly, run `codex plugin marketplace upgrade personal-bot` (review changed hooks in `/hooks`)
+- **Qoder CLI**: Update the global `pbot` CLI; to refresh the thin shell explicitly, run `pbot update --hosts qoder --force-plugins`
 
 ## Uninstall
 
@@ -221,12 +225,12 @@ To turn off Personal Bot in a single workspace without removing plugins or data,
 Remove only the components you installed:
 
 - **Global CLI**: `npm uninstall -g personal-bot`
-- **Pi** (in the workspace): `pi remove --local npm:personal-bot`
+- **Pi**: `pi remove npm:personal-bot`
 - **dsh** (stop service first): `dsh plugin --profile pbot remove personal-bot`
-- **Claude Code**: `claude plugin uninstall personal-bot`
+- **Claude Code**: `claude plugin uninstall personal-bot@personal-bot --scope user`
 - **Antigravity**: `agy plugin uninstall personal-bot`
-- **Codex**: `codex plugin remove personal-bot@pbot-local` (optional: `codex plugin marketplace remove pbot-local`)
-- **Qoder CLI**: `qodercli plugin uninstall personal-bot`
+- **Codex**: `codex plugin remove personal-bot@personal-bot` (to remove the marketplace as well: `codex plugin marketplace remove personal-bot`)
+- **Qoder CLI**: `qodercli plugin uninstall personal-bot@personal-bot --scope user` (add `--keep-data` to retain plugin data)
 - **Other MCP hosts**: Remove the `pbot` entry from your host's MCP configuration.
 
 ### Optional data cleanup
