@@ -68,7 +68,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
             type: "string",
             description: "思考深度，如 high。未指定时省略，使用助手默认设置。",
           },
-          workspace,
+          workspace: { ...workspace, description: "worker 的执行目录，可指定已有的普通目录。" + workspace.description },
         },
       },
     },

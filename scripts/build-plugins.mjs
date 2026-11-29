@@ -13,32 +13,12 @@ async function copyLicenseAndDisclaimer(directory) {
   }
 }
 
-async function writeJson(path, data) {
-  await writeFile(path, JSON.stringify(data, null, 2) + "\n");
-}
-
-/** Generate the unified Git marketplace plugin in plugin/ for Claude Code, Codex, and Qoder. */
+/** Refresh the shared assets of the checked-in Git marketplace plugin. */
 async function buildMarketplacePlugin() {
   const directory = resolve(root, "plugin");
-  for (const path of [".claude-plugin", ".codex-plugin", ".qoder-plugin", "hooks", "mcp", "bin", "skills/manage/pbot/agents", "skills/shared"]) {
-    await mkdir(resolve(directory, path), { recursive: true });
-  }
+  await mkdir(resolve(directory, "skills/manage/pbot/agents"), { recursive: true });
   await copyLicenseAndDisclaimer(directory);
   await writeFile(resolve(directory, "skills/manage/pbot/agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
-
-  const launcher = "${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh";
-  const hooks = JSON.parse(await readFile(resolve(root, "hooks/hooks.json"), "utf8"));
-  for (const groups of Object.values(hooks.hooks)) {
-    for (const group of groups) {
-      for (const hook of group.hooks) {
-        Object.assign(hook, { command: "sh", args: [launcher, "plugin", "claude", "hook"], timeout: 120 });
-      }
-    }
-  }
-  await writeJson(resolve(directory, "hooks/hooks.json"), hooks);
-  await writeJson(resolve(directory, ".mcp.json"), {
-    mcpServers: { pbot: { command: "sh", args: [launcher, "mcp"], env: { PBOT_HOST: "claude" } } },
-  });
 }
 
 /** Assemble a self-contained Antigravity plugin bundle in lib/antigravity-plugin/. */

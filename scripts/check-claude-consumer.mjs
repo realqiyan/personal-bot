@@ -54,6 +54,7 @@ try {
   execFileSync("tar", ["-xzf", tarball, "-C", extracted], { cwd: workspace, env, timeout: 30_000 });
   const raw = join(extracted, "package");
   await assert.rejects(stat(join(raw, ".mcp.json")), { code: "ENOENT" });
+  await assert.rejects(stat(join(raw, "hooks/hooks.json")), { code: "ENOENT" });
   await assert.rejects(stat(join(raw, "node_modules")), { code: "ENOENT" });
   execFileSync(process.execPath, [join(raw, "bin/pbot.mjs"), "--at-least", manifest.version], { cwd: workspace, env });
   await assert.rejects(stat(join(raw, "npm-shrinkwrap.json")), { code: "ENOENT" });
@@ -69,8 +70,8 @@ try {
   const rawPlugin = join(raw, marketplace.plugins[0].source);
   await symlink(join(raw, "bin/pbot.mjs"), join(root, "pbot"));
   const pluginEnv = { ...env, PATH: [root, env.PATH].join(delimiter), npm_config_offline: "true" };
-  function runPluginCommand(declaration, cwd, input) {
-    const args = declaration.args.map(value => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", rawPlugin));
+  function runPluginCommand(declaration, cwd, input, pluginRoot = rawPlugin) {
+    const args = declaration.args.map(value => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot));
     return JSON.parse(execFileSync(declaration.command, args, {
       cwd, env: { ...pluginEnv, ...declaration.env }, encoding: "utf8", timeout: 30_000, input: JSON.stringify(input) + "\n",
     }));
@@ -88,6 +89,11 @@ try {
   const environment = JSON.parse(enabledPrompt.hookSpecificOutput.additionalContext.split("\n\n").at(-1));
   assert.deepEqual(environment, { host: "claude", workspaceRoot: enabled, resourceRoot: join(raw, "resources") + "/" });
   assert.equal(enabledPrompt.hookSpecificOutput.hookEventName, "SessionStart");
+  const rootManifest = JSON.parse(await readFile(join(raw, ".claude-plugin/plugin.json"), "utf8"));
+  const rootHooks = JSON.parse(await readFile(join(raw, rootManifest.hooks), "utf8")).hooks;
+  assert.deepEqual(runPluginCommand(rootHooks.SessionStart[0].hooks[0], enabled, {
+    hook_event_name: "SessionStart", source: "startup", cwd: enabled,
+  }, raw), enabledPrompt);
   const response = runPluginCommand(mcpServers.pbot, enabled, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
   assert.ok(response.result.tools.some(tool => tool.name === "worker_create"));
   await assert.rejects(stat(join(workspace, ".pbot")), { code: "ENOENT" });

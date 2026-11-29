@@ -147,6 +147,7 @@ for (const host of ["claude", "codex", "qoder"]) {
     await mkdir(bin);
     await mkdir(join(modules, ".bin"), { recursive: true });
     await symlink(process.execPath, join(bin, "node"));
+    await symlink(run("which", ["dirname"]).trim(), join(bin, "dirname"));
     await symlink(run("which", ["npx"]).trim(), join(bin, "npx"));
     await symlink("/bin/sh", join(bin, "sh"));
     await writeFile(join(workspace, "package.json"), JSON.stringify({ private: true, dependencies: { "personal-bot": version } }));

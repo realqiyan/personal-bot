@@ -29,6 +29,7 @@ export interface AgentAcpConfig extends AcpCommand {
   permission?: AcpPermissionPolicy;
 }
 export interface AgentWorkerRecord {
+  ownerWorkspace?: string;
   agentId: string;
   release: string;
   workspace: string;

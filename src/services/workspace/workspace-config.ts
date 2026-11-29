@@ -83,7 +83,10 @@ function config(value: unknown): Record<string, unknown> {
   return value;
 }
 
-export function workspaceFeatures(configuration?: Pick<WorkspaceConfiguration, "features"> | WorkspaceFeatures): ResolvedWorkspaceFeatures {
+export function workspaceFeatures(configuration?: Partial<Pick<WorkspaceConfiguration, "enabled" | "features">> | WorkspaceFeatures): ResolvedWorkspaceFeatures {
+  if (configuration && "enabled" in configuration && configuration.enabled === false) {
+    return { prompts: false, skills: false, mcp: false, history: false };
+  }
   const raw: WorkspaceFeatures | undefined = configuration && "features" in configuration
     ? configuration.features
     : configuration as WorkspaceFeatures | undefined;

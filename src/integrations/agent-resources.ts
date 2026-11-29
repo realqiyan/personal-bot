@@ -54,7 +54,9 @@ function formatWorkerTemplates(templates: readonly WorkerTemplate[]): string {
       .map(([field, value]) => `${field} ${JSON.stringify(value)}`).join("，");
     return `- ${label}　${description}（${settings}）`;
   });
-  return "## 工作区助手模板\n\n选用模板时，用 worker_discover 查询最新设置（target=templates）。\n\n" + lines.join("\n");
+  return "## Worker 成员\n\n用户点名以下名称、ID 或工作区分工指定其中一项时，" +
+    "用 worker_discover 在主工作区查询 target=templates，将匹配项的 create 原样传给 worker_create，" +
+    "再用返回的 workerId 调用 worker_request 发送任务。指定的 worker 不可用时，向用户报告原因。\n\n" + lines.join("\n");
 }
 
 export async function loadWorkspaceContext(options: {

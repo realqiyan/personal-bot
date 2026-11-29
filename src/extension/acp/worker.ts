@@ -12,7 +12,7 @@ import { acpContent } from "../../integrations/acp/input.js";
 import { toAcpMcpServers } from "../../integrations/acp/mcp.js";
 import { resolveAcpHarness } from "../../integrations/acp/registry.js";
 import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
-import { readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../services/workspace/workspace-config.js";
 import { readWorkspaceMcpConfig, resolveWorkspaceMcpServers } from "../../services/workspace/workspace-mcp.js";
 import { discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
 import { object } from "../../common/json.js";
@@ -91,7 +91,8 @@ async function runWorker(args: string[]) {
   requireThat(directory && id && generation, "缺少 ACP worker 启动信息。");
   const files = new AgentFiles(dirname(directory));
   requireThat(files.directory(id) === directory, "ACP worker 目录不匹配。");
-  const d = toDescriptor(files.worker(id)), reference = files.reference(id);
+  const record = files.worker(id);
+  const d = toDescriptor(record), reference = files.reference(id);
   requireThat(d.agentId === id && releaseLine(d.release) === releaseLine(packageVersion), "ACP worker 身份或版本不匹配。");
   const validating = args.includes("--validate"), lifetime = new AbortController();
   const agentRun = validating ? undefined : new AgentRun(files, id, generation);
@@ -105,6 +106,7 @@ async function runWorker(args: string[]) {
     const exactAnswer = Boolean(harness.exactAnswer);
     const packageRoot = resolve(resourceRoot, "..");
     const configuration = await readWorkspaceConfig(d.workspace);
+    requireThat(configuration.enabled || (!configuration.present && record.ownerWorkspace !== undefined), workspaceDisabledMessage(configuration));
     const features = workspaceFeatures(configuration);
     const baseEnv: NodeJS.ProcessEnv = {
       ...process.env,

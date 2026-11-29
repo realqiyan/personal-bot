@@ -23,6 +23,7 @@ const number = (v: unknown): v is number => typeof v === "number" && Number.isFi
 
 export function workerRecord(v: unknown): AgentWorkerRecord {
   requireThat(object(v) && text(v.agentId) && text(v.release) && text(v.workspace) && text(v.parentSessionId) &&
+    (v.ownerWorkspace === undefined || text(v.ownerWorkspace)) &&
     text(v.generation) && Number.isSafeInteger(v.sequence) && typeof v.stop === "boolean" && number(v.startedAt) &&
     (v.pid === undefined || (Number.isSafeInteger(v.pid) && Number(v.pid) > 1)) &&
     (v.options === undefined || object(v.options)), "worker 控制记录无效。");
@@ -118,7 +119,7 @@ export class AgentFiles {
   remove(id: string, path: string) {
     tryUnlink(join(this.directory(id), path));
   }
-  create(value: AgentDescriptor, run: { generation: string; sequence: number; stop: boolean; startedAt: number }, acp: AcpSessionReference) {
+  create(value: AgentDescriptor, run: { generation: string; sequence: number; stop: boolean; startedAt: number }, acp: AcpSessionReference, ownerWorkspace = value.workspace) {
     this.check();
     acpReference(acp);
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
@@ -128,6 +129,7 @@ export class AgentFiles {
       agentId: value.agentId,
       release: value.release,
       workspace: value.workspace,
+      ...(ownerWorkspace !== value.workspace ? { ownerWorkspace } : {}),
       parentSessionId: value.parentSessionId,
       generation: run.generation,
       sequence: run.sequence,

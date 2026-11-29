@@ -39,7 +39,7 @@ export class AgentService {
   private alive(id: string) { return this.#starting.has(id) || this.#releasing.has(id) || this.host.alive(id); }
   private check() { requireThat(!this.#closed, "worker 服务已关闭。"); }
   private owned(w: AgentWorkerRecord, owner: AgentOwner) {
-    return w.workspace === this.root && w.parentSessionId === owner.sessionId;
+    return (w.ownerWorkspace ?? w.workspace) === this.root && w.parentSessionId === owner.sessionId;
   }
   private get(id: string, owner: AgentOwner): AgentWorkerRecord {
     this.check();
@@ -50,7 +50,7 @@ export class AgentService {
   }
   private records(owner: AgentOwner) {
     this.check();
-    return this.files.list().filter(w => w.workspace === this.root && w.parentSessionId === owner.sessionId &&
+    return this.files.list().filter(w => this.owned(w, owner) &&
       releaseLine(w.release) === releaseLine(packageVersion));
   }
 
@@ -169,7 +169,7 @@ export class AgentService {
     return this.view(w, owner);
   }
 
-  async start(input: AgentStartOptions, owner: AgentOwner) {
+  async start(input: AgentStartOptions, owner: AgentOwner, workspace = this.root) {
     this.check();
     const { backend, message: initialMessage, files: initialFiles, ...supplied } = input;
     this.host.available(backend);
@@ -179,16 +179,16 @@ export class AgentService {
     const prepared = this.files.control(() => {
       requireThat(this.list(owner).filter(v => v.alive).length < 50, "最多 50 个存活或启动中 worker；请先停止一个空闲会话。");
       const agentId = randomUUID();
-      const files = (initialFiles ?? []).map(p => realpathSync(resolve(this.root, p)));
+      const files = (initialFiles ?? []).map(p => realpathSync(resolve(workspace, p)));
       const d: AgentDescriptor = {
         agentId,
         release: packageVersion,
-        workspace: this.root,
+        workspace,
         parentSessionId: owner.sessionId,
         options,
       };
       const run = { generation: randomUUID(), sequence: 0, stop: false, startedAt: Date.now() };
-      this.files.create(d, run, reference);
+      this.files.create(d, run, reference, this.root);
       const initial = initialMessage ?? "";
       const request = initial || files.length ? this.files.enqueue(agentId, initial, "steer", files) : undefined;
       this.#starting.set(agentId, { generation: run.generation, controller: new AbortController(), stage: "launch" });
@@ -240,7 +240,7 @@ export class AgentService {
       requireThat(this.alive(id) && this.#starting.get(id)?.stage !== "validate" && !latest.stop, "worker 已停止或仍在恢复校验，请等待显式恢复完成。");
       const view = this.view(latest, owner);
       requireThat(!(delivery === "steer" && view.state !== "idle"), "该 ACP worker 运行中不支持 steer；请用 delivery: followUp 排队。");
-      const files = attachments.map(path => realpathSync(resolve(this.root, path)));
+      const files = attachments.map(path => realpathSync(resolve(w.workspace, path)));
       const request = this.files.enqueue(id, text, delivery, files);
       return { ...this.view(this.files.worker(w.agentId), owner), requestId: request.requestId, messageStatus: "queued" as const };
     });

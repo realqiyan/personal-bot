@@ -16,6 +16,8 @@ pi
 
 在 Pi 聊天框执行 `/pbot init` 补建缺失资料目录与根 `AGENTS.md`，并写入 `.pbot/config.json`（`{ "enabled": true }`）。首次从停用状态初始化后自动触发 `/reload` 使工具、技能和 MCP 服务一起生效。
 
+在工作区运行 `pi list` 可检查 `personal-bot` 是否已登记。只在当前项目安装可运行 `pi install --local npm:personal-bot`。已有会话执行 `/reload` 后，用 `/pbot worker discover {"target":"templates"}` 查看可派发的具名 worker。
+
 ## 命令与工具
 
 | 入口 | 用途 |

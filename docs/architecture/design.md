@@ -62,7 +62,7 @@
 | --- | --- |
 | 顶层键（模板 ID） | 匹配 `^[a-z0-9][a-z0-9-]{0,63}$`。修改显示名后仍可按此 ID 引用 |
 | `name`、`description` | `name` 为可选显示名，默认使用 ID。`description` 必填，说明适合委派的任务，仅供主 Agent 选择 |
-| `create.backend` | 必填，接受 Harness 名称、别名或执行工作区配置的自定义 ACP 后端 |
+| `create.backend` | 必填，接受 Harness 名称、别名或 ACP 配置中的自定义后端 |
 | `create.workspace` | 省略或写 `.` 表示模板所属工作区。普通相对路径（含 `./` 和 `../`）从该工作区根目录展开，`~` 和 `~/…` 从本机用户主目录展开，绝对路径按本机规则规范化 |
 | `create.model`、`create.thinking` | 均可选，省略时使用目标 Harness 的默认设置 |
 
@@ -82,7 +82,7 @@
 | 个别条目无效 | 返回有效模板及 `errors`。每项给出不可用模板的 `id` 和说明 `message` |
 | 文件不可读、JSON 损坏或顶层不是对象 | 返回 MCP 工具错误 `isError: true`，说明当前工作区的助手模板不可用 |
 
-主 Agent 在派发前重新查询，按模板 ID 取出最新的 `create`。`worker_create` 检查执行目录存在且已启用 Personal Bot，按该目录的 ACP 配置解析后端、命令和权限，并由目标 Harness 确定模型与思考深度。创建成功后，主 Agent 用返回的 `workerId` 调用 `worker_request` 发送本次任务与所需背景。执行 worker 使用自己的 `general-purpose` 上下文，模板编辑只影响之后的发现与创建。[MCP 工具契约](../../src/extension/mcp/tool-contract.ts)
+主 Agent 在派发前重新查询，按模板 ID 取出最新的 `create`。`worker_create` 检查执行目录存在。该目录启用 Personal Bot 时使用其 ACP 配置，没有配置文件时使用主工作区的后端、命令和权限，并由目标 Harness 确定模型与思考深度。创建成功后，主 Agent 用返回的 `workerId` 调用 `worker_request` 发送本次任务与所需背景。执行目录启用提示词时，worker 加载该目录的 `general-purpose` 上下文。模板编辑只影响之后的发现与创建。[MCP 工具契约](../../src/extension/mcp/tool-contract.ts)
 
 ### 主 Agent 上下文
 
@@ -103,7 +103,7 @@ Pi 在 `before_agent_start`、dsh 在 `system-prompt/assemble` 重读并替换�
 | `<主工作区>/.pbot/worker/templates.json` | 用户维护的模板清单，生命周期独立于 worker 实例 |
 | `<控制工作区>/.pbot/worker/runtime/<workerId>/` | MCP worker 的控制记录，包括 `worker.json`、`state.json`、最新一轮的 `output.json` 及按需创建的队列和交互文件 |
 
-Pi 和 dsh 将主工作区的运行根和会话 ID 传给挂载的 MCP，聊天命令与 MCP 共享实例归属。独立 MCP 默认在执行工作区使用上述运行目录。`PBOT_MCP_AGENT_DIR` 可直接指定运行根，模板始终从主工作区读取。`worker_close` 停止实例，主会话结束时仅清理所属实例，并可回收空运行根。旧 `.pbot/subagents/` 完全排除在发现、恢复、迁移和清理范围之外，旧文件保留原位，原实例需要重新创建。
+Pi 和 dsh 将主工作区的运行根和会话 ID 传给挂载的 MCP，聊天命令与 MCP 共享实例归属。独立 MCP 默认在已启用的执行工作区保存实例。普通目录中的 worker 归主工作区管理，控制记录保存实际执行目录以便恢复。`PBOT_MCP_AGENT_DIR` 可直接指定运行根，模板始终从主工作区读取。`worker_close` 停止实例，主会话结束时仅清理所属实例，并可回收空运行根。旧 `.pbot/subagents/` 完全排除在发现、恢复、迁移和清理范围之外，旧文件保留原位，原实例需要重新创建。
 
 - `atomic-json` 先校验对象再写入临时文件并原子替换，拒绝符号链接、路径越界与特殊文件；短目录锁（`.control` / `.write-<host>`）串行化控制写操作。
 - 兼容线规则：发布版本遵循 `package.json` 的 `MAJOR.MINOR.PATCH`，主版本为零时按次版本、之后按主版本判断控制记录兼容性，不引入自动迁移或存储版本计数器。

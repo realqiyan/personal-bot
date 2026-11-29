@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { HistoryFiles } from "../../dist/storage/history-files.js";
@@ -19,8 +19,11 @@ for (const host of ["codex", "qoder"]) {
     const workspace = join(root, "workspace");
     await mkdir(workspace);
     await symlink(resolve("bin/pbot.mjs"), join(root, "pbot"));
-    const env = { HOME: root, PATH: root + ":" + process.env.PATH };
-    const hooks = JSON.parse(await readFile(join(bundle, "hooks", `${host}.json`), "utf8")).hooks;
+    const installed = join(root, "installed $plugin");
+    await cp(bundle, installed, { recursive: true });
+    const rootVariable = host === "qoder" ? "QODER_PLUGIN_ROOT" : "PLUGIN_ROOT";
+    const env = { HOME: root, PATH: root + ":" + process.env.PATH, [rootVariable]: installed, npm_config_offline: "true" };
+    const hooks = JSON.parse(await readFile(join(installed, "hooks", `${host}.json`), "utf8")).hooks;
     assert.deepEqual(Object.keys(hooks).sort(), hookEvents);
     const session_id = "session-1";
     const run = (hook_event_name, fields = {}) => {
@@ -101,7 +104,7 @@ for (const host of ["codex", "qoder"]) {
     assert.match(raw.exchanges[0].text, /input[\s\S]+answer/);
     assert.match(raw.exchanges[1].text, /follow up[\s\S]+second answer/);
 
-    const { pbot } = JSON.parse(await readFile(join(bundle, "mcp", `${host}.json`), "utf8")).mcpServers;
+    const { pbot } = JSON.parse(await readFile(join(installed, "mcp", `${host}.json`), "utf8")).mcpServers;
     assert.equal(pbot.env.PBOT_HOST, host);
     env.CLAUDE_PROJECT_DIR = root;
     const mcp = (method, params) => JSON.parse(execFileSync(pbot.command, pbot.args, {
@@ -149,10 +152,20 @@ test("Qoder's repository marketplace and desktop ZIP carry the same native plugi
   assert.equal(resolve(workspaceManifest.hooks), join(directory, "hooks/qoder.json"));
   assert.equal(resolve(workspaceManifest.mcpServers), join(directory, "mcp/qoder.json"));
   await cp("package.json", join(root, "package.json"));
+  await cp("scripts/pack-qoder.sh", join(root, "scripts/pack-qoder.sh"));
   await cp(directory, join(root, market.plugins[0].source), { recursive: true });
-  execFileSync("npm", ["run", "--silent", "pack:qoder"], { cwd: root });
+  const minimumFile = join(root, "plugin/min-cli-version");
+  const minimum = await readFile(minimumFile, "utf8");
+  const pack = () => execFileSync("npm", ["run", "--silent", "pack:qoder"], { cwd: root });
+  // ZIP stores timestamps with two-second precision; equal-sized releases may have the same timestamp.
+  for (const value of [minimum.replace(/\d/g, "9"), minimum]) {
+    await writeFile(minimumFile, value);
+    await utimes(minimumFile, 1700000000, 1700000000);
+    pack();
+  }
   const extracted = join(root, "import");
   execFileSync("unzip", ["-q", join(root, "lib/personal-bot-qoder.zip"), "-d", extracted]);
+  assert.equal(await readFile(join(extracted, "min-cli-version"), "utf8"), minimum);
   const manifest = JSON.parse(await readFile(join(extracted, ".qoder-plugin/plugin.json"), "utf8"));
   assert.equal(manifest.name, market.plugins[0].name);
   assert.equal(manifest.version, workspaceManifest.version);
@@ -161,6 +174,25 @@ test("Qoder's repository marketplace and desktop ZIP carry the same native plugi
   assert.equal(mcpServers.pbot.env.PBOT_HOST, "qoder");
   const { hooks } = JSON.parse(await readFile(join(extracted, manifest.hooks), "utf8"));
   assert.deepEqual(Object.keys(hooks).sort(), hookEvents);
+  // Run the same declarations as a repository plugin and a standalone desktop import.
+  await cp("bin/pbot.sh", join(root, "bin/pbot.sh"));
+  await symlink(resolve("bin/pbot.mjs"), join(root, "bin/pbot"));
+  const workspace = join(root, "workspace");
+  await mkdir(workspace);
+  for (const pluginRoot of [root, extracted]) {
+    const env = { HOME: root, PATH: join(root, "bin") + ":" + process.env.PATH, QODER_PLUGIN_ROOT: pluginRoot, npm_config_offline: "true" };
+    const run = (command, args, input) => JSON.parse(execFileSync(command, args, {
+      cwd: workspace, env: { ...env, ...mcpServers.pbot.env }, input: JSON.stringify(input) + "\n", encoding: "utf8",
+    }));
+    assert.deepEqual(run("sh", ["-c", hooks.SessionStart[0].hooks[0].command], {
+      hook_event_name: "SessionStart", cwd: workspace, source: "startup",
+    }), {});
+    const mcp = mcpServers.pbot;
+    const response = run(mcp.command, mcp.args, {
+      jsonrpc: "2.0", id: 1, method: "initialize", params: {},
+    });
+    assert.equal(response.result.serverInfo.name, "personal-bot");
+  }
 });
 
 for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {

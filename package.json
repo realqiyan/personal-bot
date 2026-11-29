@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -67,8 +67,8 @@
     ".qoder-plugin/plugin.json",
     ".claude-plugin/plugin.json",
     ".claude-plugin/marketplace.json",
-    "hooks/hooks.json",
     "scripts/README.md",
+    "scripts/pack-qoder.sh",
     "LICENSE",
     "DISCLAIMER.md",
     "README.md",
@@ -84,8 +84,8 @@
   "config": {
     "ciNode": "24.x",
     "ciPnpm": "12.18.0",
-    "pluginVersion": "0.4.3",
-    "pluginMinCliVersion": "0.4.1"
+    "pluginVersion": "0.4.4",
+    "pluginMinCliVersion": "0.4.4"
   },
   "scripts": {
     "check": "node bump-version.mjs --check && tsc --noEmit && npm run check:dependencies",
@@ -95,7 +95,7 @@
     "build:cli": "node scripts/build-cli.mjs",
     "build:dsh": "node scripts/build-dsh.mjs",
     "build:plugins": "node scripts/build-plugins.mjs",
-    "pack:qoder": "mkdir -p lib && cd plugin && zip -q -X -r -FS ../lib/personal-bot-qoder.zip .qoder-plugin hooks/qoder.json mcp/qoder.json skills/manage README.md LICENSE DISCLAIMER.md",
+    "pack:qoder": "sh scripts/pack-qoder.sh",
     "build:claude": "npm run build:plugins",
     "test": "npm run build && node --test --test-concurrency=1 tests/*/*.test.mjs",
     "test:smoke": "npm run build && node --test --test-concurrency=1 tests/smoke/*.test.mjs",

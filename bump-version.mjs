@@ -42,39 +42,32 @@ async function releaseFiles(pkg, version, bumpPlugin) {
 
   const config = { ...(pkg.config ?? {}) };
   const shellVersion = bumpPlugin ? version : (config.pluginVersion ?? version);
-  const minCliVersion = config.pluginMinCliVersion ?? shellVersion;
   parts(shellVersion);
-  parts(minCliVersion);
   config.pluginVersion = shellVersion;
-  config.pluginMinCliVersion = minCliVersion;
+  config.pluginMinCliVersion = shellVersion;
 
-  const launch = `if pbot --at-least ${minCliVersion} </dev/null >/dev/null 2>&1; then exec pbot "$@"; fi
-exec npx --yes --ignore-scripts --prefer-offline "personal-bot@>=${minCliVersion}" "$@"`;
+  const launch = (await read("plugin/bin/launch.sh")).trimEnd();
   const metadata = { name: pkg.name, version: shellVersion, description: pkg.description };
   const claudePath = ".claude-plugin/plugin.json";
   const claude = { ...JSON.parse(await read(claudePath)), ...metadata };
   claude.engines = { ...claude.engines, "claude-code": pkg.engines["claude-code"] };
-  files.set(claudePath, json({ ...claude, mcpServers: { pbot: {
+  files.set(claudePath, json({ ...claude, hooks: "./plugin/hooks/hooks.json", mcpServers: { pbot: {
     command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/lib/extension/mcp.js"], env: { PBOT_HOST: "claude" },
   } } }));
   const marketPath = ".claude-plugin/marketplace.json";
   const market = JSON.parse(await read(marketPath));
   Object.assign(market.plugins.find(entry => entry.name === pkg.name), { version: shellVersion, description: pkg.description });
   files.set(marketPath, json(market));
-  const { mcpServers: _rootMcp, ...gitClaude } = claude;
+  const { mcpServers: _rootMcp, hooks: _rootHooks, ...gitClaude } = claude;
   files.set("plugin/" + claudePath, json({ ...gitClaude, skills: ["./skills/manage/", "./skills/shared/"] }));
-  // Existing CLIs interpret PBOT_PLUGIN_VERSION as the minimum required runtime.
-  files.set("plugin/bin/pbot.sh", `#!/bin/sh\nexport PBOT_PLUGIN_VERSION=${minCliVersion}\n${launch}\n`);
-
+  files.set("plugin/min-cli-version", shellVersion + "\n");
   for (const host of ["codex", "qoder"]) {
     const manifest = `.${host}-plugin/plugin.json`;
     files.set(manifest, json({ ...metadata, skills: "./plugin/skills/manage/", hooks: `./plugin/hooks/${host}.json`, mcpServers: `./plugin/mcp/${host}.json` }));
     files.set(`plugin/${manifest}`, json({ ...metadata, skills: "./skills/manage/", hooks: `./hooks/${host}.json`, mcpServers: `./mcp/${host}.json` }));
-    const hook = { type: "command", command: `PBOT_PLUGIN_VERSION=${minCliVersion} sh -c '${launch}' pbot plugin ${host} hook`, timeout: 120 };
-    const group = [{ hooks: [hook] }];
-    files.set(`plugin/hooks/${host}.json`, json({ hooks: { SessionStart: group, UserPromptSubmit: group, Stop: group } }));
+    // Codex's legacy MCP args lack plugin-root expansion. Both hosts can launch from the workspace.
     files.set(`plugin/mcp/${host}.json`, json({ mcpServers: { pbot: {
-      command: "sh", args: ["-c", launch, "pbot", "mcp"], env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: minCliVersion },
+      command: "sh", args: ["-c", launch, "pbot", "mcp"], env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: shellVersion },
     } } }));
   }
   // Publish the authoritative version last. --sync can repair an interrupted change.

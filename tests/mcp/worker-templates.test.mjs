@@ -42,7 +42,12 @@ test("template discovery resolves portable paths against the bound workspace and
   const missing = catalog.templates[2].create;
   await assert.rejects(runtime.callTool("worker_create", missing), { code: "ENOENT" });
   await mkdir(missing.workspace, { recursive: true });
-  await assert.rejects(runtime.callTool("worker_create", missing), error => error.message.includes(missing.workspace));
+  await assert.rejects(runtime.callTool("worker_create", missing, undefined, root), /target-only/);
+  await mkdir(join(missing.workspace, ".pbot"));
+  for (const config of ['{"enabled":false}', "{invalid"]) {
+    await writeFile(join(missing.workspace, ".pbot/config.json"), config);
+    await assert.rejects(runtime.callTool("worker_create", missing, undefined, root), error => error.message.includes(missing.workspace));
+  }
   for (const config of ['{"enabled":false}', "{invalid"]) {
     await writeFile(join(root, ".pbot/config.json"), config);
     await assert.rejects(discover(), error => error.message.includes(root) && !error.message.includes(".pbot"));

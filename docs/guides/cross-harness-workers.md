@@ -38,11 +38,11 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 }
 ```
 
-`description` 和 `create.backend` 必填。省略 `name` 时使用 ID，省略模型或思考深度时使用目标 Harness 的默认设置。`workspace` 省略或写为 `.` 时使用主工作区，普通相对路径从主工作区根展开，`~` 和 `~/…` 从本机用户目录展开，也可填写绝对路径。主工作区和执行工作区都需要启用 Personal Bot。
+`description` 和 `create.backend` 必填。省略 `name` 时使用 ID，省略模型或思考深度时使用目标 Harness 的默认设置。`workspace` 省略或写为 `.` 时使用主工作区，普通相对路径从主工作区根展开，`~` 和 `~/…` 从本机用户目录展开，也可填写绝对路径。执行目录必须存在。显式停用或无效的配置会阻止启动。已启用 Personal Bot 的目录使用自己的 ACP 配置和工作区资源；普通目录使用主工作区的 ACP 后端和权限设置，直接启动 worker。
 
-开启工作区提示后，主 Agent 可以看到各模板的职责。派发时查询 `worker_discover({"target":"templates"})`，把选定条目的 `create` 交给 `worker_create`，再通过 `worker_request` 发送本次任务。查询返回最新配置及绝对执行目录，修改模板影响之后创建的实例。Pi 和 dsh 中可输入 `/pbot worker discover {"target":"templates"}` 检查刚保存的条目。
+在宿主加载 Personal Bot 且工作区开启提示时，协调者会看到模板名称、ID、职责和启动设置。用户点名或工作区分工指定模板时，主 Agent 通过 Personal Bot 的 `worker_discover({"target":"templates"})` 查询最新设置，把匹配项的 `create` 交给 `worker_create`，再用返回的 `workerId` 调用 `worker_request`。Pi 和 dsh 中可输入 `/pbot worker discover {"target":"templates"}` 检查当前模板。
 
-实例数据默认位于 `.pbot/worker/runtime/<workerId>/`。升级后需要重新创建原先位于 `.pbot/subagents/` 的实例。旧目录中的文件保留原位。[模板契约](../architecture/design.md#工作区-worker-模板) · [存储布局](../architecture/design.md#文件存储)
+普通执行目录的实例由主工作区管理。实例数据默认位于 `.pbot/worker/runtime/<workerId>/`。升级后需要重新创建原先位于 `.pbot/subagents/` 的实例。旧目录中的文件保留原位。[模板契约](../architecture/design.md#工作区-worker-模板) · [存储布局](../architecture/design.md#文件存储)
 
 ## 6 个 MCP 工具契约
 

@@ -41,13 +41,13 @@ const progressIntervalMs = 5_000;
 export type ProgressReporter = (message: string) => void;
 
 const workerCapabilityInstruction =
-  "可查询工作区的助手模板，也可按用户要求或工作区分工委派给指定助手或模型。常规任务优先自行处理或使用宿主内置子代理。";
+  "让worker执行可以独立验收的工作。用户或工作区分工点名 worker 助手时，用 worker_discover 查询模板并按其 create 设置派发。常规任务优先自行处理或使用宿主内置子代理。";
 
 const workspaceMcpCapabilityInstruction =
   "可调用本工作区 .pbot/mcp.json 中登记的 MCP 工具。";
 
 const historyCapabilityInstruction =
-  "可检索本工作区各宿主归档的问答和摘要。";
+  "可检索本工作区各宿主历史的问答和摘要。";
 
 export function buildMcpInstructions(options: { workspaceMcp: boolean; history: boolean }): string {
   const parts = [workerCapabilityInstruction];
@@ -391,10 +391,15 @@ export class McpWorkerRuntime {
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
     const isWorkerScoped = name === "worker_close" || name === "worker_request" || name === "worker_response" || name === "worker_output";
     const isTemplateQuery = name === "worker_discover" && rawArgs.target === "templates";
-    const root = isWorkerScoped
+    const workspace = isWorkerScoped
       ? await this.resolveWorkerWorkspace(asString(rawArgs, "workerId", true)!, defaultWorkspace)
       : await this.resolveWorkspace(asString(rawArgs, "workspace", isTemplateQuery && rawArgs.workspace !== undefined) ?? defaultWorkspace);
-    const configuration = await readWorkspaceConfig(root);
+    let root = workspace;
+    let configuration = await readWorkspaceConfig(workspace);
+    if (name === "worker_create" && !configuration.present && rawArgs.workspace !== undefined) {
+      root = await this.resolveWorkspace(defaultWorkspace);
+      configuration = await readWorkspaceConfig(root);
+    }
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
     requireThat(configuration.enabled, isTemplateQuery
       ? `无法在工作区 ${root} 查询助手模板。`
@@ -465,7 +470,7 @@ export class McpWorkerRuntime {
           backend,
           ...(model ? { model } : {}),
           ...(thinking ? { thinking } : {}),
-        }, owner);
+        }, owner, workspace);
         this.#workerWorkspaces.set(created.agentId, root);
         const ready = await this.waitReady(service, owner, created.agentId, readyTimeoutMs, progress);
         return {

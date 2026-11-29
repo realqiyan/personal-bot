@@ -167,7 +167,7 @@ process.stdin.on("data", chunk => {
           });
           return;
         }
-        const body = text.includes("LONG_REPORT")
+        const body = text === "REPORT_CWD" ? process.cwd() : text.includes("LONG_REPORT")
           ? "LONG_START:" + "X".repeat(17_000) + ":LONG_END"
           : "TURN=" + turns + " MODEL=" + currentModel + " THINKING=" + currentThinking + " ENV=" + (process.env.TEST_HARNESS_TAG || "") + "\\n" + text;
         send({
@@ -307,7 +307,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   };
   const sourceFile = await writeWorkerTemplates(source, templates);
   await writeFile(join(source, ".pbot/config.json"), JSON.stringify({
-    enabled: true, acp: { "local-deny": { command: process.execPath, args: [acpBin], permission: "allow" } },
+    enabled: true, acp: { "local-deny": { command: process.execPath, args: [acpBin], env: { TEST_SUPPORTS_RESUME: "1" }, permission: "allow" } },
   }));
   await writeWorkerTemplates(workspace, { other: { description: targetRole, create: { backend: "pi" } } });
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({
@@ -692,6 +692,28 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(nextWorker.data.selection.model, "acme-sonnet-4-5");
   await access(join(workspace, ".pbot/worker/runtime", nextWorker.data.workerId, "worker.json"));
   await assert.rejects(access(join(source, ".pbot/worker/runtime")), { code: "ENOENT" });
+  const plain = await hosted.call("worker_create", { workspace: disabledWorkspace, backend: "local-deny" });
+  assert.equal(plain.isError, false, plain.text);
+  const plainId = plain.data.workerId;
+  const record = JSON.parse(await readFile(join(source, ".pbot/worker/runtime", plainId, "worker.json"), "utf8"));
+  assert.equal(record.workspace, disabledWorkspace);
+  assert.equal(record.acp.permission, "allow");
+  const plainWorkers = await hosted.call("worker_discover", { target: "workers", workerId: plainId });
+  assert.equal(plainWorkers.data.workers[0].workerId, plainId);
+  const reply = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  assert.equal(reply.data.report, disabledWorkspace);
+  assert.equal((await hosted.call("worker_close", { workerId: plainId })).isError, false);
+  await assert.rejects(access(join(disabledWorkspace, ".pbot")), { code: "ENOENT" });
+  await mkdir(join(disabledWorkspace, ".pbot"));
+  await writeFile(join(disabledWorkspace, ".pbot/config.json"), '{"enabled":false}');
+  for (let i = 0; i < 50; i++) {
+    const check = await hosted.call("worker_discover", { target: "workers", workerId: plainId });
+    if (!check.data.workers[0].alive) break;
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 100));
+  }
+  const blockedResume = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  assert.equal(blockedResume.isError, true);
+  assert.ok(blockedResume.text.includes(join(disabledWorkspace, ".pbot/config.json")), blockedResume.text);
   await writeFile(sourceFile, "{");
   const broken = await hosted.call("worker_discover", { target: "templates", workspace: source });
   assert.equal(broken.isError, true);

@@ -6,7 +6,7 @@ import type { AcpAnswer, AcpInput } from "../../model/acp.js";
 import { requireThat } from "../../common/validation.js";
 import { packageVersion, releaseLine } from "../../common/version.js";
 import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
-import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
 
 export async function acpMember() {
   const id = process.env.PBOT_SUBAGENT_RUN_ID, directory = process.env.PBOT_SUBAGENT_DIR, generation = process.env.PBOT_SUBAGENT_GENERATION;
@@ -16,7 +16,6 @@ export async function acpMember() {
   const d = toDescriptor(files.worker(id));
   requireThat(d.agentId === id && releaseLine(d.release) === releaseLine(packageVersion), "ACP 成员身份或版本无效。");
   const configuration = await readWorkspaceConfig(d.workspace);
-  requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
   const features = workspaceFeatures(configuration);
   const check = () => {
     files.check();
