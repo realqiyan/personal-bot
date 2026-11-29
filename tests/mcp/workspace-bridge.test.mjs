@@ -33,7 +33,7 @@ process.stdin.on("data", chunk => {
       send({
         jsonrpc: "2.0",
         id: msg.id,
-        result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "local-stdio", version: "1.0.0" } },
+        result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "local-stdio", version: "1.0.0" }, instructions: process.env.DOWNSTREAM_USAGE },
       });
     } else if (msg.method === "tools/list") {
       if (!msg.params?.cursor) {
@@ -192,6 +192,7 @@ class McpClient {
 }
 
 async function startHttpMcpServer(t, beforeInitialize) {
+  const instructions = "LOCAL_HTTP_USAGE";
   let deleted = false;
   const server = createServer((req, res) => {
     if (req.method === "DELETE") {
@@ -218,7 +219,7 @@ async function startHttpMcpServer(t, beforeInitialize) {
         res.end(JSON.stringify({
           jsonrpc: "2.0",
           id: msg.id,
-          result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "local-http", version: "1.0.0" } },
+          result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "local-http", version: "1.0.0" }, instructions },
         }));
         return;
       }
@@ -260,7 +261,7 @@ async function startHttpMcpServer(t, beforeInitialize) {
   await new Promise(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
   t.after(() => new Promise(resolveClose => server.close(() => resolveClose())));
   const address = server.address();
-  return { url: `http://127.0.0.1:${address.port}/mcp`, isDeleted: () => deleted };
+  return { url: `http://127.0.0.1:${address.port}/mcp`, instructions, isDeleted: () => deleted };
 }
 
 test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads, passes to ACP workers, and supports worker-only mode", async t => {
@@ -298,7 +299,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
       "local-stdio": {
         command: process.execPath,
         args: [stdioBin, "v1"],
-        env: { DOWNSTREAM_SECRET: "${TEST_STDIO_SECRET}" },
+        env: { DOWNSTREAM_SECRET: "${TEST_STDIO_SECRET}", DOWNSTREAM_USAGE: "LOCAL_STDIO_USAGE" },
         cwd: "sub",
         description: "Local stdio test server",
       },
@@ -354,6 +355,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const stdioTools = await mcp.call("workspace_mcp_discover", { workspace, server: "local-stdio" });
   assert.equal(stdioTools.isError, false, stdioTools.text);
   assert.deepEqual(stdioTools.data.tools.map(item => item.name), ["echo_env", "fail_tool"]);
+  assert.equal(stdioTools.data.instructions, "LOCAL_STDIO_USAGE");
 
   // 3. Call stdio tool with env expansion and relative cwd.
   const stdioResult = await mcp.call("workspace_mcp_call", {
@@ -368,14 +370,16 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.deepEqual(stdioEcho, { tag: "v1", msg: "hello-stdio", secret: "stdio-secret-123", cwd: subdir });
 
   const stdioFail = await mcp.call("workspace_mcp_call", { workspace, server: "local-stdio", tool: "fail_tool" });
-  assert.equal(stdioFail.isError, false);
-  assert.equal(stdioFail.data.isError, true);
-  assert.equal(stdioFail.data.content[0].text, "EXPECTED_DOWNSTREAM_ERROR");
+  assert.equal(stdioFail.isError, true);
+  const failure = JSON.parse(stdioFail.text);
+  assert.equal(failure.isError, true);
+  assert.equal(failure.content[0].text, "EXPECTED_DOWNSTREAM_ERROR");
 
   // 4. Discover & call Streamable HTTP server (both JSON and SSE + session ID + expanded headers).
   const httpTools = await mcp.call("workspace_mcp_discover", { workspace, server: "local-http" });
   assert.equal(httpTools.isError, false, httpTools.text);
   assert.deepEqual(httpTools.data.tools.map(item => item.name), ["http_json", "http_sse"]);
+  assert.equal(httpTools.data.instructions, httpServer.instructions);
 
   const httpJson = await mcp.call("workspace_mcp_call", { workspace, server: "local-http", tool: "http_json", arguments: { n: 1 } });
   assert.equal(httpJson.isError, false, httpJson.text);
@@ -413,6 +417,8 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const reloaded = await mcp.call("workspace_mcp_call", { workspace, server: "local-stdio", tool: "echo_env", arguments: { msg: "after-edit" } });
   assert.equal(reloaded.isError, false, reloaded.text);
   assert.equal(JSON.parse(reloaded.data.content[0].text).tag, "v2");
+  const updatedTools = await mcp.call("workspace_mcp_discover", { workspace, server: "local-stdio" });
+  assert.equal(Object.hasOwn(updatedTools.data, "instructions"), false);
 
   // 6. ACP workers receive workspace MCP servers via ACP v1 session/new mcpServers + S1 skills index.
   const workerWithHttp = await mcp.call("worker_create", { workspace, backend: "echo-http" });

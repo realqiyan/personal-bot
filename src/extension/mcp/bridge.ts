@@ -29,7 +29,18 @@ interface DownstreamClient {
   readonly fingerprint: string;
   readonly alive: boolean;
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  notifyInitialized(): void | Promise<void>;
   close(): Promise<void>;
+}
+
+async function initialize(client: DownstreamClient): Promise<string | undefined> {
+  const result = await client.request("initialize", {
+    protocolVersion,
+    capabilities: {},
+    clientInfo: { name: "personal-bot", version: packageVersion },
+  });
+  await client.notifyInitialized();
+  return object(result) && typeof result.instructions === "string" ? result.instructions : undefined;
 }
 
 function rpcError(server: string, method: string, error: { code?: number; message?: string; data?: unknown }): Error {
@@ -107,12 +118,7 @@ class StdioMcpClient implements DownstreamClient {
     }
   }
 
-  async initialize(): Promise<void> {
-    await this.request("initialize", {
-      protocolVersion,
-      capabilities: {},
-      clientInfo: { name: "personal-bot", version: packageVersion },
-    });
+  notifyInitialized(): void {
     if (this.alive) {
       this.#child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
     }
@@ -200,13 +206,8 @@ class HttpMcpClient implements DownstreamClient {
     };
   }
 
-  async initialize(): Promise<void> {
-    await this.request("initialize", {
-      protocolVersion,
-      capabilities: {},
-      clientInfo: { name: "personal-bot", version: packageVersion },
-    });
-    // Send initialized notification; Streamable HTTP servers may reply 202/204/405.
+  async notifyInitialized(): Promise<void> {
+    // Streamable HTTP servers may reply 202/204/405 to notifications.
     try {
       await fetch(this.#server.url, {
         method: "POST",
@@ -274,7 +275,7 @@ function configuredServer(root: string, configuration: WorkspaceMcpConfiguration
 interface Connection {
   key: string;
   client: DownstreamClient;
-  ready: Promise<void>;
+  ready: Promise<string | undefined>;
   users: number;
   retired: boolean;
   closing?: Promise<void>;
@@ -295,7 +296,7 @@ export class WorkspaceMcpBridge {
   }
 
   async #withClient<T>(
-    root: string, server: ResolvedWorkspaceMcpServer, operation: (client: DownstreamClient) => Promise<T>,
+    root: string, server: ResolvedWorkspaceMcpServer, operation: (client: DownstreamClient, instructions?: string) => Promise<T>,
   ): Promise<T> {
     requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
     const key = `${root}\0${server.name}`;
@@ -309,16 +310,17 @@ export class WorkspaceMcpBridge {
       const client = server.transport === "http"
         ? new HttpMcpClient(server, fingerprint)
         : new StdioMcpClient(server, fingerprint);
-      connection = { key, client, ready: client.initialize(), users: 0, retired: false };
+      connection = { key, client, ready: initialize(client), users: 0, retired: false };
       this.#connections.add(connection);
     }
 
     connection.users++;
     try {
-      try { await connection.ready; }
+      let instructions: string | undefined;
+      try { instructions = await connection.ready; }
       catch (error) { connection.retired = true; throw error; }
       requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
-      return await operation(connection.client);
+      return await operation(connection.client, instructions);
     } finally {
       connection.users--;
       if (connection.retired && !connection.users) await this.#close(connection).catch(() => {});
@@ -360,7 +362,7 @@ export class WorkspaceMcpBridge {
     }
 
     const resolved = configuredServer(root, configuration, serverName);
-    return this.#withClient(root, resolved, async client => {
+    return this.#withClient(root, resolved, async (client, instructions) => {
       const tools: unknown[] = [];
       let cursor: string | undefined;
       for (;;) {
@@ -375,6 +377,7 @@ export class WorkspaceMcpBridge {
         server: resolved.name,
         transport: resolved.transport,
         ...(resolved.description ? { description: resolved.description } : {}),
+        ...(instructions ? { instructions } : {}),
         tools,
       };
     });

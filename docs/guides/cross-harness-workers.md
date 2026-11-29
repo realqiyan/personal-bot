@@ -46,14 +46,14 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 ## 6 个 MCP 工具契约
 
-`initialize` 的 `instructions` 说明当前可用能力及适用场景。一组工具的操作和参数见 `tools/list`。其中 `worker_create` 列出本机可用的预设及工作区 `.pbot/config.json` 中配置的可用助手。各工具提供独立的参数 Schema 和 MCP `annotations`（读写与破坏性标记）。
+`initialize` 的 `instructions` 说明当前可用能力及适用场景，`tools/list` 提供工具和参数。`worker_create` 的 `backend` 参数列出当前可用的程序标识。用 `worker_discover` 查 `backends` 可以查看各程序的名称、别名和可用状态。
 
 | 工具 | 读写属性 | 必填参数 | 可选参数 | 职责与行为 |
 | --- | --- | --- | --- | --- |
 | `worker_create` | 写 | `backend` | `model`, `thinking`, `workspace` | 创建并启动新 ACP worker（在 `workspace` 目录执行），等待握手与模型/思考力度配置完成（非法值立即报错），返回 `idle` 态资源与 `capabilities.resume`（不发任务指令） |
 | `worker_close` | 销毁写 | `workerId` | 无 | 停止并关闭 worker，释放进程并清理瞬时记录（目标支持恢复时后续仍可由 `worker_request` 自动恢复；会话关闭时删除目录） |
-| `worker_request` | 主动写 | `workerId`, `message` | `waitMs` | 主动发送首轮任务、多轮追问或回合后问答回复（已关闭自动恢复）；默认同步等待 50s 返回报告（`waitMs: 0` 立即异步），遇到挂起交互立即返回 `needsResponse: true` |
-| `worker_response` | 被动回复写 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 回复 worker 执行中途发起的挂起请求（`pendingRequests[]`）：`action` 为 `accept` / `decline` / `cancel`；权限审批（`kind: "permission"`）可用 `optionId` 指定策略，问答/选择/表单输入（`kind: "form"`，含 Claude `AskUserQuestion`）用 `content` 提交键值答案，URL 确认（`kind: "url"`）直接用 `action`；默认回复后继续等待 50s |
+| `worker_request` | 写，可修改文件 | `workerId`, `message` | `waitMs` | 主动发送首轮任务、多轮追问或回合后问答回复（已关闭自动恢复）；默认同步等待 50s 返回报告（`waitMs: 0` 立即异步），遇到挂起交互立即返回 `needsResponse: true` |
+| `worker_response` | 写，可批准修改 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 回复 worker 执行中途发起的挂起请求（`pendingRequests[]`）：`action` 为 `accept` / `decline` / `cancel`；权限审批（`kind: "permission"`）可用 `optionId` 指定策略，问答/选择/表单输入（`kind: "form"`，含 Claude `AskUserQuestion`）用 `content` 提交键值答案，URL 确认（`kind: "url"`）直接用 `action`；默认回复后继续等待 50s |
 | `worker_output` | **只读** | `workerId` | `offset`, `waitMs` | 获取最新一轮执行报告：运行中自动等待至结束（默认 50s，可返回 `timedOut` 或 `needsResponse`），已结束立即返回报告；超长报告（单页 16000 字符）含 `nextOffset` 时传 `offset` 立即翻页 |
 | `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | `overview`（默认）列出后端与当前会话的实例，`workers` 查实例状态，`backends` 查目标与权限，`models` 探测模型与思考深度，`templates` 读取工作区模板。查模板时只接受 `target` 和可选的绝对路径 `workspace` |
 

@@ -43,9 +43,12 @@ export class AgentService {
   }
   private get(id: string, owner: AgentOwner): AgentWorkerRecord {
     this.check();
-    const w = this.files.worker(id);
-    requireThat(this.owned(w, owner), "worker 不属于当前会话。");
-    requireThat(releaseLine(w.release) === releaseLine(packageVersion), "worker 版本不兼容；请停止后使用匹配版本。");
+    const w = this.files.optional(id, "worker.json", workerRecord);
+    if (!w) {
+      throw Object.assign(new Error(`找不到助手会话 ${id}。用 worker_discover 查询 target="workers" 取得当前会话的 workerId。`), { code: "ENOENT" });
+    }
+    requireThat(this.owned(w, owner), "请使用当前会话拥有的 workerId。");
+    requireThat(releaseLine(w.release) === releaseLine(packageVersion), "助手会话与当前版本不兼容。可用 worker_create 新建会话。");
     return w;
   }
   private records(owner: AgentOwner) {

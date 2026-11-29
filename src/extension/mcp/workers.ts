@@ -20,7 +20,7 @@ import {
 } from "../../model/acp.js";
 import {
   buildHistoryMcpTools, buildPbotWorkerTools, buildWorkspaceMcpTools, defaultWaitMs, discoverTargets,
-  maxWaitMs, parseMcpToolCall,
+  maxOffset, maxWaitMs, parseMcpToolCall,
 } from "./tool-contract.js";
 
 import { historyPageLimits } from "../../model/history.js";
@@ -41,13 +41,11 @@ const progressIntervalMs = 5_000;
 export type ProgressReporter = (message: string) => void;
 
 const workerCapabilityInstruction =
-  "让worker执行可以独立验收的工作。用户或工作区分工点名 worker 助手时，用 worker_discover 查询模板并按其 create 设置派发。常规任务优先自行处理或使用宿主内置子代理。";
+  "需要其他宿主协作时，可把独立任务委派给指定程序。用户或工作区分工点名成员时，先查成员模板。常规任务优先自行处理或用宿主内置子代理。";
 
-const workspaceMcpCapabilityInstruction =
-  "可调用本工作区 .pbot/mcp.json 中登记的 MCP 工具。";
+const workspaceMcpCapabilityInstruction = "可发现和调用工作区共享的 MCP 工具。";
 
-const historyCapabilityInstruction =
-  "可检索本工作区各宿主历史的问答和摘要。";
+const historyCapabilityInstruction = "可查询各宿主在工作区归档的问答和摘要。";
 
 export function buildMcpInstructions(options: { workspaceMcp: boolean; history: boolean }): string {
   const parts = [workerCapabilityInstruction];
@@ -428,7 +426,7 @@ export class McpWorkerRuntime {
         const sessionId = asString(rawArgs, "sessionId");
         const from = asString(rawArgs, "from");
         const to = asString(rawArgs, "to");
-        const offset = asInt(rawArgs, "offset", 0, 10_000_000) ?? 0;
+        const offset = asInt(rawArgs, "offset", 0, maxOffset) ?? 0;
         const limit = asInt(rawArgs, "limit", 1, historyPageLimits.search.max) ?? historyPageLimits.search.default;
         return searchWorkspaceHistory(root, {
           ...(hostFilter ? { host: hostFilter } : {}),
@@ -447,9 +445,9 @@ export class McpWorkerRuntime {
         const id = asString(rawArgs, "id", true)!;
         const hostFilter = asString(rawArgs, "host");
         if (hostFilter !== undefined) requireThat(isHistoryIdentifier(hostFilter), "无效的 host 来源：" + hostFilter);
-        const offset = asInt(rawArgs, "offset", 0, 10_000_000) ?? 0;
+        const offset = asInt(rawArgs, "offset", 0, maxOffset) ?? 0;
         const limit = asInt(rawArgs, "limit", 1, historyPageLimits.read.max) ?? historyPageLimits.read.default;
-        const childrenOffset = asInt(rawArgs, "childrenOffset", 0, 10_000_000) ?? 0;
+        const childrenOffset = asInt(rawArgs, "childrenOffset", 0, maxOffset) ?? 0;
         return { node: readWorkspaceHistory(root, id, offset, limit, childrenOffset, hostFilter) };
       }
     }
@@ -523,7 +521,7 @@ export class McpWorkerRuntime {
       }
       case "worker_output": {
         const workerId = asString(rawArgs, "workerId", true)!;
-        const offset = asInt(rawArgs, "offset", 0, 10_000_000) ?? 0;
+        const offset = asInt(rawArgs, "offset", 0, maxOffset) ?? 0;
         const waitMs = asInt(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
         return this.waitFor(service, owner, workerId, undefined, waitMs, offset, progress);
       }
@@ -638,6 +636,7 @@ export async function handleMcpRequest(
           jsonrpc: "2.0",
           id,
           result: {
+            ...(object(result) && result.isError === true ? { isError: true } : {}),
             content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
           },
         };

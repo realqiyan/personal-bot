@@ -81,10 +81,11 @@ pbot update [--workspace <目录>]
 
 `pbot mcp list` 读取配置。`add` 与 `remove` 使用短时目录锁 `.pbot/mcp.json.lock` 串行更新服务项。若进程异常退出并遗留锁，先确认操作该文件的命令都已结束，再用 `rmdir .pbot/mcp.json.lock` 清理空锁目录。
 
-启用 `features.mcp`（默认）后，原生挂载与桥接工具二选一，避免同一服务重复暴露：
-- Pi 与 dsh 直接通过原生 API 挂载 `.pbot/mcp.json` 中的服务（不再暴露 `workspace_mcp_*` 桥接工具）；
-- 轻插件宿主（Claude Code、Antigravity）及其他 MCP 宿主通过 `pbot` MCP 提供的 `workspace_mcp_discover` / `workspace_mcp_call` 动态发现并调用（修改 `.pbot/mcp.json` 即改即生效）；
-- 跨 Harness ACP worker 自动通过 ACP v1 `mcpServers`（或 Pi/dsh 受管成员原生挂载）获得同一组服务。
+启用 `features.mcp` 后（默认开启），各宿主按以下方式使用共享服务。
+
+- Pi 与 dsh 原生挂载 `.pbot/mcp.json` 中的服务，可直接调用其工具。
+- Claude Code、Antigravity、Codex、Qoder CLI 和其他独立 MCP 客户端可用 `workspace_mcp_discover` 列出服务。传入 `server` 会返回该服务提供的使用说明和工具定义。`workspace_mcp_call` 调用所选工具，并将下游工具报告的错误标为 `isError: true`。修改服务配置后，下次调用即生效。
+- ACP worker 通过 `mcpServers` 获得工作区服务，Pi 和 dsh 受管成员使用原生挂载。
 
 ## ACP Harness 配置（`acp`）
 

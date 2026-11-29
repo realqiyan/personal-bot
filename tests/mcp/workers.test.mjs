@@ -353,7 +353,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.deepEqual(Object.keys(tools.worker_create.inputSchema.properties), ["backend", "model", "thinking", "workspace"]);
   assert.equal(tools.worker_create.annotations.readOnlyHint, false);
   assert.equal(tools.worker_create.annotations.destructiveHint, false);
-  assert.ok(tools.worker_create.description.includes("local-acp"));
+  assert.ok(tools.worker_create.inputSchema.properties.backend.description.includes("local-acp"));
 
   assert.deepEqual(tools.worker_close.inputSchema.required, ["workerId"]);
   assert.deepEqual(Object.keys(tools.worker_close.inputSchema.properties), ["workerId"]);
@@ -363,11 +363,13 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.deepEqual(tools.worker_request.inputSchema.required, ["workerId", "message"]);
   assert.deepEqual(Object.keys(tools.worker_request.inputSchema.properties), ["workerId", "message", "waitMs"]);
   assert.equal(tools.worker_request.annotations.readOnlyHint, false);
+  assert.equal(tools.worker_request.annotations.destructiveHint, true);
 
   assert.deepEqual(tools.worker_response.inputSchema.required, ["workerId", "action"]);
   assert.deepEqual(tools.worker_response.inputSchema.properties.action.enum, ["accept", "decline", "cancel"]);
   assert.deepEqual(Object.keys(tools.worker_response.inputSchema.properties), ["workerId", "action", "requestId", "optionId", "content", "waitMs"]);
   assert.equal(tools.worker_response.annotations.readOnlyHint, false);
+  assert.equal(tools.worker_response.annotations.destructiveHint, true);
 
   assert.deepEqual(tools.worker_output.inputSchema.required, ["workerId"]);
   assert.deepEqual(Object.keys(tools.worker_output.inputSchema.properties), ["workerId", "offset", "waitMs"]);
@@ -376,6 +378,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.deepEqual(tools.worker_discover.inputSchema.required, []);
   assert.deepEqual(tools.worker_discover.inputSchema.properties.target.enum, ["overview", "workers", "backends", "models", "templates"]);
   assert.equal(tools.worker_discover.annotations.readOnlyHint, true);
+  assert.equal(tools.worker_discover.annotations.openWorldHint, true);
 
   assert.deepEqual(tools.workspace_mcp_discover.inputSchema.required, []);
   assert.deepEqual(Object.keys(tools.workspace_mcp_discover.inputSchema.properties), ["server", "workspace"]);
@@ -406,6 +409,11 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(overview.isError, false, overview.text);
   assert.equal(overview.data.target, "overview");
   assert.deepEqual(overview.data.workers, []);
+  const missingWorker = await mcp.call("worker_output", { workerId: "missing-worker" });
+  assert.equal(missingWorker.isError, true);
+  assert.ok(missingWorker.text.includes("missing-worker"));
+  assert.ok(missingWorker.text.includes("worker_discover"));
+  assert.ok(!missingWorker.text.includes(controlDir));
   assert.ok(overview.data.backends.some(item => item.backend === "local-acp" && item.available && item.permission === "ask"));
   assert.equal(overview.data.backends.find(item => item.backend === "local-allow").permission, "allow");
 
