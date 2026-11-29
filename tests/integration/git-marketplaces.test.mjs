@@ -17,15 +17,17 @@ for (const host of ["claude", "codex", "qoder"]) {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pbot Git market ")));
     t.after(() => rm(root, { recursive: true, force: true }));
     const repo = join(root, "upstream"), workspace = join(root, "workspace");
+    const cliBin = join(root, "bin");
     const env = {
-      HOME: root, PATH: root + ":" + process.env.PATH, CODEX_HOME: join(root, "codex"),
+      HOME: root, PATH: cliBin + ":" + process.env.PATH, CODEX_HOME: join(root, "codex"),
       CLAUDE_CONFIG_DIR: join(root, "claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
       GIT_ALLOW_PROTOCOL: "file", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1",
       npm_config_offline: "true", npm_config_cache: join(root, "npm-cache"),
     };
     await mkdir(workspace);
     await mkdir(env.CODEX_HOME);
-    await symlink(cli, join(root, "pbot"));
+    await mkdir(cliBin);
+    await symlink(cli, join(cliBin, "pbot"));
     const run = (command, args, options = {}) => execFileSync(command, args, {
       cwd: workspace, env, encoding: "utf8", timeout: 90_000, ...options,
     });
