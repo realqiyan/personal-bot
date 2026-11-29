@@ -66,9 +66,10 @@ export class AgentService {
   list(owner: AgentOwner): AgentView[] { return this.records(owner).map(w => this.view(w, owner)); }
 
   private view(w: AgentWorkerRecord, owner: AgentOwner): AgentView {
+    // A worker can persist its final error and exit during the liveness check.
+    const alive = this.alive(w.agentId), pending = this.#starting.get(w.agentId);
     const saved = this.files.optional(w.agentId, "state.json", status);
     const current = saved?.generation === w.generation ? saved : undefined;
-    const alive = this.alive(w.agentId), pending = this.#starting.get(w.agentId);
     const starting = pending && !pending.controller.signal.aborted;
     const selection = current?.selection && Object.keys(current.selection).length ? current.selection : undefined;
     const pendingRequests: AgentPendingRequest[] = alive

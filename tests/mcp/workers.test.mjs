@@ -439,7 +439,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(missingBackend.isError, true);
   const invalidCreate = await mcp.call("worker_create", { workspace, backend: "local-acp", model: "does-not-exist" });
   assert.equal(invalidCreate.isError, true);
-  assert.ok(invalidCreate.text.includes("acme-opus-4-5"));
+  assert.match(invalidCreate.text, /acme-opus-4-5/);
 
   // Discover in a separate coordinator workspace. Only the target configures local-acp.
   const discovered = await mcp.call("worker_discover", { target: "templates", workspace: source });
