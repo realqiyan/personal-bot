@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 宿主装配与上下文 | Pi Lifecycle、dsh DshWorkspaces 随会话持有实例；无状态 hook 每次解析绑定根和配置 | hosts 适配器、plugin-registry、各宿主集成测试 |
 | Web 与 TUI | dsh 管理页持有显示状态，经 Typert 调用宿主；Pi 原生通知和确认队列绑定当前实例 | ui/dsh、ui/pi、tests/dsh、tests/ui |
-| 工具与协议 | 模型工具输入经适配器校验，服务实施查询和控制；MCP stdio 负责请求、响应与进度通知 | tools/history、extension/mcp、tests/tools、tests/mcp |
+| 工具与协议 | 模型工具输入经适配器校验，服务实施查询和控制。MCP stdio 负责请求、响应与等待取消 | tools/history、extension/mcp、tests/tools、tests/mcp |
 | 工作区配置 | workspace-config 校验 opt-in、功能、摘要和 ACP 配置；workspace-mcp 校验、展开并写共享服务定义 | tests/workspace/config、tests/integration/workspace-config |
 | 原始历史与派生状态 | 宿主采集 → history-capture → HistoryFiles；维度规划、锁、指纹与摘要执行由 summary-runner 协调 | tests/history、tests/storage、tests/dsh/history |
 | Worker 与交互 | AgentService 管理 owner、生命周期和请求；AgentFiles 管理 generation 与队列；ACP 子进程交换模型选择、权限、表单及输出 | services/agents、integrations/acp、extension/acp、tests/agents |

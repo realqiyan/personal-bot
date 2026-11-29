@@ -183,6 +183,8 @@ test("a real missing-model failure seals one ACP cycle and resume never repeats 
   const before = service.cycles(created.agentId, owner);
   assert.equal(before.length, 1); assert.equal(before[0].state, "failed");
   assert.deepEqual(before[0].requestIds, [next.requestId]);
+  assert.throws(() => service.outputStatus(created.agentId, owner, created.requestId), /worker_output/);
+  assert.equal(service.outputStatus(created.agentId, owner, next.requestId).cycle.state, "failed");
   const firstReport = await service.read(created.agentId, owner, before[0].cycleId);
   assert.equal(firstReport.cycle.state, "failed"); assert.equal(firstReport.report, "");
   assert.equal(files.messages(created.agentId).length, 0);

@@ -52,12 +52,16 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 | --- | --- | --- | --- | --- |
 | `worker_create` | 写 | `backend` | `model`, `thinking`, `workspace` | 创建并启动新 ACP worker（在 `workspace` 目录执行），等待握手与模型/思考力度配置完成（非法值立即报错），返回 `idle` 态资源与 `capabilities.resume`（不发任务指令） |
 | `worker_close` | 销毁写 | `workerId` | 无 | 停止并关闭 worker，释放进程并清理瞬时记录（目标支持恢复时后续仍可由 `worker_request` 自动恢复；会话关闭时删除目录） |
-| `worker_request` | 写，可修改文件 | `workerId`, `message` | `waitMs` | 主动发送首轮任务、多轮追问或回合后问答回复（已关闭自动恢复）；默认同步等待 50s 返回报告（`waitMs: 0` 立即异步），遇到挂起交互立即返回 `needsResponse: true` |
-| `worker_response` | 写，可批准修改 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 回复 worker 执行中途发起的挂起请求（`pendingRequests[]`）：`action` 为 `accept` / `decline` / `cancel`；权限审批（`kind: "permission"`）可用 `optionId` 指定策略，问答/选择/表单输入（`kind: "form"`，含 Claude `AskUserQuestion`）用 `content` 提交键值答案，URL 确认（`kind: "url"`）直接用 `action`；默认回复后继续等待 50s |
-| `worker_output` | **只读** | `workerId` | `offset`, `waitMs` | 获取最新一轮执行报告：运行中自动等待至结束（默认 50s，可返回 `timedOut` 或 `needsResponse`），已结束立即返回报告；超长报告（单页 16000 字符）含 `nextOffset` 时传 `offset` 立即翻页 |
+| `worker_request` | 写，可修改文件 | `workerId`, `message` | `waitMs` | 派发任务或追问。已关闭的可恢复会话会先启动，再执行任务 |
+| `worker_response` | 写，可批准修改 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 用 `accept`、`decline` 或 `cancel` 答复挂起的请求，然后继续等待。权限审批可用 `optionId` 指定选项，表单用 `content` 提交答案，URL 确认直接用 `action` |
+| `worker_output` | **只读** | `workerId` | `offset`, `waitMs` | 等待或读取最近一轮结果。报告每页最多 16000 字符，续读时将 `nextOffset` 作为 `offset` |
 | `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | `overview`（默认）列出后端与当前会话的实例，`workers` 查实例状态，`backends` 查目标与权限，`models` 探测模型与思考深度，`templates` 读取工作区模板。查模板时只接受 `target` 和可选的绝对路径 `workspace` |
 
-典型调用示例：
+派发、答复及收取结果时，省略 `waitMs` 即在同一次调用内安静等待。worker 完成、失败或停止时返回结果，等待输入或授权时返回 `needsResponse: true` 和 `pendingRequests`。需要查看当前活动时，可主动用 `worker_discover` 查 `workers`。
+
+并行派发可传 `waitMs: 0` 跳过结果等待。需要限时等待时，可传 1–600000 毫秒，到期仍在运行会返回 `timedOut: true`。宿主也可能设有自己的工具时限。在同一会话中，等待超时或取消后，用原 `workerId` 调用 `worker_output` 即可继续等候已派发的任务。
+
+典型调用示例
 
 ```json
 // 1. 发现可用后端与当前会话 worker（本地即时）
@@ -72,7 +76,7 @@ worker_create({ "backend": "claude", "model": "opus", "thinking": "high" })
 // 3. 派发任务 / 多轮追问（已关闭自动恢复）
 worker_request({ "workerId": "<workerId>", "message": "完成模块 A 并运行测试" })
 
-// 4. 超时续等或长报告翻页
+// 4. 收取后台任务、超时续等或长报告翻页
 worker_output({ "workerId": "<workerId>" })
 worker_output({ "workerId": "<workerId>", "offset": 16000 })
 

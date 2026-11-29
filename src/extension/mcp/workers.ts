@@ -36,9 +36,9 @@ export { buildHistoryMcpTools, buildPbotWorkerTools, buildWorkspaceMcpTools, pbo
 const protocolVersion = "2025-03-26";
 const readyTimeoutMs = 45_000;
 const reportPageSize = 16_000;
-const progressIntervalMs = 5_000;
-
-export type ProgressReporter = (message: string) => void;
+const inputClosed = new Error("MCP 输入已关闭。");
+// Leave room for long-running worker calls on native MCP mounts that require a finite timeout.
+export const workerToolTimeoutSeconds = 24 * 60 * 60;
 
 const workerCapabilityInstruction =
   "需要其他宿主协作时，可把独立任务委派给指定程序。用户或工作区分工点名成员时，先查成员模板。常规任务优先自行处理或用宿主内置子代理。";
@@ -185,6 +185,7 @@ export class McpWorkerRuntime {
   readonly #defaultBackend: string | undefined;
   readonly #nativeWorkspaceMcp: boolean;
   readonly #nativeHistory: boolean;
+  #inputEnded = false;
   #closing: Promise<void> | undefined;
 
   constructor(
@@ -312,12 +313,11 @@ export class McpWorkerRuntime {
     owner: AgentOwner,
     workerId: string,
     timeoutMs: number,
-    progress?: ProgressReporter,
+    signal?: AbortSignal,
   ) {
     const deadline = Date.now() + timeoutMs;
-    let lastProgressAt = 0;
-    let lastMarker = "";
     for (;;) {
+      signal?.throwIfAborted();
       requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
       const current = service.status(workerId, owner);
       if (current.state === "error" || current.state === "stopped") {
@@ -325,15 +325,6 @@ export class McpWorkerRuntime {
       }
       if (current.state === "idle" || current.state === "busy") return current;
       if (Date.now() >= deadline) return current;
-      if (progress) {
-        const marker = `${current.state}:${current.activity}`;
-        const now = Date.now();
-        if (marker !== lastMarker || now - lastProgressAt >= progressIntervalMs) {
-          lastMarker = marker;
-          lastProgressAt = now;
-          progress(`${current.backend}: ${current.activity}`);
-        }
-      }
       await delay(50);
     }
   }
@@ -345,12 +336,11 @@ export class McpWorkerRuntime {
     requestId: string | undefined,
     timeoutMs: number,
     offset = 0,
-    progress?: ProgressReporter,
+    signal?: AbortSignal,
   ) {
     const deadline = Date.now() + timeoutMs;
-    let lastProgressAt = 0;
-    let lastMarker = "";
     for (;;) {
+      signal?.throwIfAborted();
       requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
       const { current, cycle, terminal } = service.outputStatus(workerId, owner, requestId);
       if (cycle && cycle.state !== "running") {
@@ -371,20 +361,12 @@ export class McpWorkerRuntime {
       if (Date.now() >= deadline) {
         return { settled: false, timedOut: true, ...presentWorker(current) };
       }
-      if (progress) {
-        const marker = `${current.state}:${current.activity}`;
-        const now = Date.now();
-        if (marker !== lastMarker || now - lastProgressAt >= progressIntervalMs) {
-          lastMarker = marker;
-          lastProgressAt = now;
-          progress(`${current.backend}: ${current.activity}`);
-        }
-      }
+      if (this.#inputEnded && !Number.isFinite(deadline)) throw inputClosed;
       await delay(100);
     }
   }
 
-  async callTool(toolName: string, input: unknown, progress?: ProgressReporter, defaultWorkspace?: string): Promise<unknown> {
+  async callTool(toolName: string, input: unknown, signal?: AbortSignal, defaultWorkspace?: string): Promise<unknown> {
     const { name, args: rawArgs } = parseMcpToolCall(toolName, input);
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
     const isWorkerScoped = name === "worker_close" || name === "worker_request" || name === "worker_response" || name === "worker_output";
@@ -398,6 +380,7 @@ export class McpWorkerRuntime {
       root = await this.resolveWorkspace(defaultWorkspace);
       configuration = await readWorkspaceConfig(root);
     }
+    signal?.throwIfAborted();
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
     requireThat(configuration.enabled, isTemplateQuery
       ? `无法在工作区 ${root} 查询助手模板。`
@@ -470,7 +453,7 @@ export class McpWorkerRuntime {
           ...(thinking ? { thinking } : {}),
         }, owner, workspace);
         this.#workerWorkspaces.set(created.agentId, root);
-        const ready = await this.waitReady(service, owner, created.agentId, readyTimeoutMs, progress);
+        const ready = await this.waitReady(service, owner, created.agentId, readyTimeoutMs, signal);
         return {
           ...presentWorker(ready),
           capabilities: { resume: ready.capabilities.resume },
@@ -486,15 +469,15 @@ export class McpWorkerRuntime {
         requireThat(current.state !== "stopping", "worker 正在停止，请稍后重试。");
         if (current.alive) {
           const sent = service.send(workerId, message, "followUp", owner);
-          if (waitMs > 0) return this.waitFor(service, owner, workerId, sent.requestId, waitMs, 0, progress);
+          if (waitMs > 0) return this.waitFor(service, owner, workerId, sent.requestId, waitMs, 0, signal);
           return presentWorker(sent);
         }
         const startedAt = Date.now();
         const resumed = await service.resume(workerId, message, owner);
-        const ready = await this.waitReady(service, owner, workerId, waitMs > 0 ? Math.min(waitMs, readyTimeoutMs) : readyTimeoutMs, progress);
+        const ready = await this.waitReady(service, owner, workerId, waitMs > 0 ? Math.min(waitMs, readyTimeoutMs) : readyTimeoutMs, signal);
         if (waitMs > 0 && resumed.requestId) {
           const remaining = Math.max(0, waitMs - (Date.now() - startedAt));
-          return this.waitFor(service, owner, workerId, resumed.requestId, remaining, 0, progress);
+          return this.waitFor(service, owner, workerId, resumed.requestId, remaining, 0, signal);
         }
         return {
           ...presentWorker(ready),
@@ -516,14 +499,14 @@ export class McpWorkerRuntime {
           ...(optionId ? { optionId } : {}),
           ...(content !== undefined ? { content } : {}),
         }, owner);
-        if (waitMs > 0) return this.waitFor(service, owner, workerId, undefined, waitMs, 0, progress);
+        if (waitMs > 0) return this.waitFor(service, owner, workerId, undefined, waitMs, 0, signal);
         return presentWorker(updated);
       }
       case "worker_output": {
         const workerId = asString(rawArgs, "workerId", true)!;
         const offset = asInt(rawArgs, "offset", 0, maxOffset) ?? 0;
         const waitMs = asInt(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
-        return this.waitFor(service, owner, workerId, undefined, waitMs, offset, progress);
+        return this.waitFor(service, owner, workerId, undefined, waitMs, offset, signal);
       }
       case "worker_discover": {
         const target = asString(rawArgs, "target") ?? "overview";
@@ -568,6 +551,11 @@ export class McpWorkerRuntime {
     throw new Error(`未知工具：${name satisfies never}`);
   }
 
+  /** Drain one-shot stdio requests with a ready result or an explicit time limit. */
+  endInput() {
+    this.#inputEnded = true;
+  }
+
   close(preserve = false): Promise<void> {
     if (this.#closing) return this.#closing;
     const entries = [...this.#services.values()];
@@ -584,14 +572,19 @@ export class McpWorkerRuntime {
 export async function handleMcpRequest(
   runtime: McpWorkerRuntime,
   message: unknown,
-  notify?: (notification: Record<string, unknown>) => void,
+  calls?: Map<unknown, AbortController>,
 ): Promise<Record<string, unknown> | null> {
   if (!object(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC request" } };
   }
   const hasId = Object.hasOwn(message, "id") && message.id !== undefined;
   const id = hasId ? message.id : null;
-  if (!hasId) return null; // Notifications expect no response.
+  if (!hasId) {
+    if (message.method === "notifications/cancelled" && object(message.params)) {
+      calls?.get(message.params.requestId)?.abort();
+    }
+    return null;
+  }
 
   try {
     if (message.method === "initialize") {
@@ -615,23 +608,10 @@ export async function handleMcpRequest(
     }
     if (message.method === "tools/call") {
       requireThat(object(message.params) && typeof message.params.name === "string", "tools/call 缺少 name。");
-      const meta = object(message.params._meta) ? message.params._meta : undefined;
-      const progressToken = meta && (typeof meta.progressToken === "string" || typeof meta.progressToken === "number")
-        ? meta.progressToken
-        : undefined;
-      let progressStep = 0;
-      const progress: ProgressReporter | undefined = progressToken !== undefined && notify
-        ? (statusMessage: string) => {
-          progressStep++;
-          notify({
-            jsonrpc: "2.0",
-            method: "notifications/progress",
-            params: { progressToken, progress: progressStep, message: statusMessage },
-          });
-        }
-        : undefined;
+      const controller = new AbortController();
+      calls?.set(id, controller);
       try {
-        const result = await runtime.callTool(message.params.name, message.params.arguments ?? {}, progress);
+        const result = await runtime.callTool(message.params.name, message.params.arguments ?? {}, controller.signal);
         return {
           jsonrpc: "2.0",
           id,
@@ -641,6 +621,7 @@ export async function handleMcpRequest(
           },
         };
       } catch (error) {
+        if (error === inputClosed || (controller.signal.aborted && error === controller.signal.reason)) return null;
         return {
           jsonrpc: "2.0",
           id,
@@ -649,6 +630,8 @@ export async function handleMcpRequest(
             content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
           },
         };
+      } finally {
+        calls?.delete(id);
       }
     }
     return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found: " + message.method } };
@@ -663,6 +646,7 @@ export async function serveMcpStdio(runtime = new McpWorkerRuntime()): Promise<v
   process.on("SIGINT", shutdown);
   let buffer = "";
   const pending = new Set<Promise<void>>();
+  const calls = new Map<unknown, AbortController>();
   const write = (value: unknown) => { process.stdout.write(JSON.stringify(value) + "\n"); };
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) {
@@ -679,7 +663,7 @@ export async function serveMcpStdio(runtime = new McpWorkerRuntime()): Promise<v
         write({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
         continue;
       }
-      const task = handleMcpRequest(runtime, parsed, write)
+      const task = handleMcpRequest(runtime, parsed, calls)
         .then(reply => { if (reply) write(reply); })
         .catch(error => {
           const id = object(parsed) && Object.hasOwn(parsed, "id") && parsed.id !== undefined ? parsed.id : null;
@@ -689,6 +673,7 @@ export async function serveMcpStdio(runtime = new McpWorkerRuntime()): Promise<v
       pending.add(task);
     }
   }
+  runtime.endInput();
   await Promise.allSettled(pending);
   await runtime.close();
 }

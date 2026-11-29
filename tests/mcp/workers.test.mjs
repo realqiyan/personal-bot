@@ -96,7 +96,7 @@ process.stdin.on("data", chunk => {
       const delayMatch = text.match(/DELAY:(\\d+)/);
       const replyTurn = () => {
         if (text.includes("REQUEST_PERMISSION")) {
-          pendingPerm = msg.id;
+          pendingPerm = { promptId: msg.id, delayMs: Number(text.match(/AFTER_REPLY:(\\d+)/)?.[1] ?? 0) };
           send({
             jsonrpc: "2.0",
             id: "perm-" + turns,
@@ -190,7 +190,7 @@ process.stdin.on("data", chunk => {
           method: "session/update",
           params: {
             sessionId: msg.params.sessionId,
-            update: { sessionUpdate: "tool_call", name: "slow_work" },
+            update: { sessionUpdate: "tool_call", toolCallId: "slow-" + turns, title: "slow_work", status: "in_progress" },
           },
         });
         setTimeout(replyTurn, Number(delayMatch[1]));
@@ -198,12 +198,14 @@ process.stdin.on("data", chunk => {
         replyTurn();
       }
     } else if (typeof msg.id === "string" && msg.id.startsWith("perm-") && pendingPerm) {
-      const promptId = pendingPerm;
+      const { promptId, delayMs } = pendingPerm;
       pendingPerm = false;
       const outcome = msg.result.outcome;
       const summary = outcome.outcome === "selected" ? "selected:" + outcome.optionId : outcome.outcome;
-      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "local-acp-session-1", update: { sessionUpdate: "agent_message_chunk", messageId: "m-perm-" + turns, content: { type: "text", text: "PERM=" + summary } } } });
-      send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
+      setTimeout(() => {
+        send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "local-acp-session-1", update: { sessionUpdate: "agent_message_chunk", messageId: "m-perm-" + turns, content: { type: "text", text: "PERM=" + summary } } } });
+        send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "end_turn" } });
+      }, delayMs);
     } else if (typeof msg.id === "string" && msg.id.startsWith("elicit-") && pendingElicit) {
       const { promptId, mode } = pendingElicit;
       pendingElicit = null;
@@ -223,6 +225,7 @@ class McpClient {
   #pending = new Map();
   #buffer = "";
   notifications = [];
+  unexpectedReplies = [];
   constructor(child) {
     this.child = child;
     child.stdout.setEncoding("utf8");
@@ -243,7 +246,7 @@ class McpClient {
         if (resolver) {
           this.#pending.delete(msg.id);
           resolver(msg);
-        }
+        } else this.unexpectedReplies.push(msg);
       }
     });
   }
@@ -253,7 +256,7 @@ class McpClient {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
         reject(new Error("MCP request timeout: " + method));
-      }, 25_000);
+      }, 75_000);
       this.#pending.set(id, response => { clearTimeout(timer); resolveResponse(response); });
       this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
     });
@@ -275,7 +278,7 @@ class McpClient {
     if (this.child.exitCode !== null || this.child.signalCode !== null) return;
     this.child.stdin.end();
     await new Promise(resolveExit => {
-      const timer = setTimeout(() => { this.child.kill("SIGKILL"); resolveExit(); }, 5000);
+      const timer = setTimeout(() => { this.child.kill("SIGKILL"); }, 12_000);
       this.child.once("close", () => { clearTimeout(timer); resolveExit(); });
     });
   }
@@ -623,37 +626,46 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(oneWorker.data.workers[0].workerId, workerId);
   assert.equal(oneWorker.data.workers[0].cycle.state, "completed");
 
-  // Async worker_request (waitMs: 0) + worker_output timeout + progress notifications + completion.
+  // Explicit background dispatch and a bounded wait still return control to the caller.
   const asyncWorker = await mcp.call("worker_create", { workspace, backend: "local-acp" });
-  const asyncReq = await mcp.call("worker_request", { workerId: asyncWorker.data.workerId, message: "DELAY:600 Async work", waitMs: 0 });
+  const asyncReq = await mcp.call("worker_request", { workerId: asyncWorker.data.workerId, message: "DELAY:1500 Async work", waitMs: 0 });
   assert.equal(asyncReq.isError, false, asyncReq.text);
   assert.equal(Object.hasOwn(asyncReq.data, "report"), false);
+  child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: "observer", method: "tools/call",
+    params: { name: "worker_output", arguments: { workerId: asyncWorker.data.workerId } } }) + "\n");
   const shortWait = await mcp.call("worker_output", { workerId: asyncWorker.data.workerId, waitMs: 100 }, { progressToken: "tok-wait" });
   assert.equal(shortWait.isError, false, shortWait.text);
-  if (shortWait.data.timedOut) {
-    const finished = await mcp.call("worker_output", { workerId: asyncWorker.data.workerId }, { progressToken: "tok-wait" });
-    assert.equal(finished.isError, false, finished.text);
-    assert.equal(finished.data.settled, true);
-    assert.ok(finished.data.report.includes("Async work"));
-  } else {
-    assert.equal(shortWait.data.settled, true);
-    assert.ok(shortWait.data.report.includes("Async work"));
-  }
-  assert.ok(mcp.notifications.some(n => n.method === "notifications/progress" && n.params.progressToken === "tok-wait"));
+  assert.equal(shortWait.data.timedOut, true);
+  assert.equal(shortWait.data.report, undefined);
+  // Cancel one observer while another waits on the same work.
+  child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: "observer" } }) + "\n");
+  const finished = await mcp.call("worker_output", { workerId: asyncWorker.data.workerId }, { progressToken: "tok-wait" });
+  assert.equal(finished.isError, false, finished.text);
+  assert.equal(finished.data.settled, true);
+  assert.ok(finished.data.report.includes("Async work"));
 
-  // Parallel create + parallel request execute concurrently over the same stdio MCP server.
+  // All three default waits span the former 50-second deadline on one live stdio connection.
   const [parWorkerA, parWorkerB] = await Promise.all([
-    mcp.call("worker_create", { workspace, backend: "local-acp" }),
+    mcp.call("worker_create", { workspace, backend: "local-acp" }, { progressToken: "startup" }),
     mcp.call("worker_create", { workspace, backend: "local-acp" }),
   ]);
-  const [parA, parB] = await Promise.all([
-    mcp.call("worker_request", { workerId: parWorkerA.data.workerId, message: "DELAY:300 Parallel A" }),
-    mcp.call("worker_request", { workerId: parWorkerB.data.workerId, message: "DELAY:300 Parallel B" }),
+  const approval = await mcp.call("worker_request", { workerId: parWorkerB.data.workerId, message: "REQUEST_PERMISSION AFTER_REPLY:51500" });
+  assert.equal(approval.data.needsResponse, true);
+  const background = await mcp.call("worker_request", { workerId: asyncWorker.data.workerId, message: "DELAY:51500 Background", waitMs: 0 });
+  assert.equal(background.isError, false, background.text);
+  const [parA, parB, report] = await Promise.all([
+    mcp.call("worker_request", { workerId: parWorkerA.data.workerId, message: "DELAY:51500 Parallel A" }, { progressToken: "task" }),
+    mcp.call("worker_response", { workerId: parWorkerB.data.workerId, action: "accept" }, { progressToken: "approval" }),
+    mcp.call("worker_output", { workerId: asyncWorker.data.workerId }, { progressToken: "output" }),
   ]);
   assert.equal(parA.data.settled, true);
   assert.equal(parB.data.settled, true);
+  assert.equal(report.data.settled, true);
   assert.ok(parA.data.report.includes("Parallel A"));
-  assert.ok(parB.data.report.includes("Parallel B"));
+  assert.ok(parB.data.report.includes("PERM=selected:allow"));
+  assert.ok(report.data.report.includes("Background"));
+  assert.deepEqual(mcp.notifications, []);
+  assert.deepEqual(mcp.unexpectedReplies, []);
 
   // worker_request on a closed resumable worker automatically resumes it.
   const resumable = await mcp.call("worker_create", { workspace, backend: "local-resume" });
@@ -674,13 +686,22 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
 
   for (const id of [
     workerId, allowWorker.data.workerId, denyWorker.data.workerId,
-    asyncWorker.data.workerId, parWorkerA.data.workerId, parWorkerB.data.workerId, resumable.data.workerId,
+    parWorkerA.data.workerId, parWorkerB.data.workerId, resumable.data.workerId,
   ]) {
     const closed = await mcp.call("worker_close", { workerId: id });
     assert.equal(closed.isError, false);
   }
-  // Closing the MCP server removes all worker control directories owned by the session.
+  // EOF must release a pending default wait and its worker.
+  const inFlight = await mcp.call("worker_request", { workerId: asyncWorker.data.workerId, message: "DELAY:60000", waitMs: 0 });
+  assert.equal(inFlight.isError, false, inFlight.text);
+  child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: "on-disconnect", method: "tools/call",
+    params: { name: "worker_output", arguments: { workerId: asyncWorker.data.workerId } } }) + "\n");
+  const running = await mcp.call("worker_output", { workerId: asyncWorker.data.workerId, waitMs: 100 });
+  assert.equal(running.data.timedOut, true);
+  const bounded = mcp.call("worker_output", { workerId: asyncWorker.data.workerId, waitMs: 150 });
   await mcp.close();
+  assert.equal((await bounded).data.timedOut, true);
+  assert.equal(child.exitCode, 0);
   await assert.rejects(access(controlDir), { code: "ENOENT" });
   assert.equal(await readFile(sourceFile, "utf8"), JSON.stringify(templates));
 

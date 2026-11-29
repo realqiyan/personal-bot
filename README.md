@@ -27,7 +27,7 @@ Suppose the user asks Payments Reviewer to review a refund change. In the coordi
 
 1. Call `worker_discover({"target":"templates"})`. Find Payments Reviewer by name and responsibility, then pass its `create` arguments to `worker_create`. If the user specifies a host directly, such as Codex, use `worker_create({"backend":"codex"})`.
 2. Pass the returned `workerId` to `worker_request`. Include the context, paths, scope, and deliverable in `message`. For example, “Review the uncommitted changes in `src/refunds/` for duplicate refund risks. Report file locations and triggering conditions. Leave the files as they are.”
-3. If the request returns `timedOut`, call `worker_output` with the same `workerId` to keep waiting. If it returns `needsResponse`, present the request to the user and submit their decision with `worker_response`.
+3. By default, the call waits quietly for the result or a request for input or authorization. When it returns `needsResponse`, show the request to the user and submit their decision with `worker_response`. To work in parallel, dispatch with `waitMs: 0` and collect the result later with `worker_output`.
 4. Read the report. If it includes `nextOffset`, pass that value as `offset` to `worker_output` for the next page. Use `worker_request` for follow-up questions and `worker_close` when the task is complete.
 
 Use `worker_discover({"target":"backends"})` to check local targets. To set up a new target, install its ACP program and configure the target host's authentication. Pi and dsh also accept `/pbot worker` commands in chat. [Backend setup, worker templates, and examples](docs/guides/cross-harness-workers.md)

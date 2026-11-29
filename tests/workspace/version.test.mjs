@@ -50,6 +50,8 @@ test("the root release script synchronizes Git plugins and the npm lockfile in a
   }
   const manifest = await read("package.json");
   const codex = (await read("plugin/mcp/codex.json")).mcpServers.pbot;
+  const { tool_timeout_sec, ...shared } = codex;
+  assert.equal(tool_timeout_sec, 86_400);
   assert.equal(codex.env.PBOT_PLUGIN_VERSION, initialShell);
   run("--plugin");
   run("--check");
@@ -70,7 +72,7 @@ test("the root release script synchronizes Git plugins and the npm lockfile in a
   assert.equal((await readFile(join(root, "plugin/min-cli-version"), "utf8")).trim(), updated.version);
   for (const host of ["codex", "qoder"]) {
     assert.deepEqual((await read(`plugin/mcp/${host}.json`)).mcpServers.pbot, {
-      ...codex, env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: updated.version },
+      ...(host === "codex" ? codex : shared), env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: updated.version },
     });
   }
   assert.equal((await read("package.json")).config.pluginMinCliVersion, updated.version);

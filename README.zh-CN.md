@@ -27,7 +27,7 @@ Personal Bot 让 Pi、dsh、Claude Code、Antigravity、Codex 和 Qoder CLI 共�
 
 1. 调用 `worker_discover({"target":"templates"})`，按名称和职责找到支付审查员，把该模板返回的 `create` 参数原样交给 `worker_create`。如果用户直接指定宿主，例如 Codex，可用 `worker_create({"backend":"codex"})`。
 2. 用返回的 `workerId` 调用 `worker_request`。在 `message` 中写清助手所需的背景、文件路径、范围和交付物，例如「审查 `src/refunds/` 的未提交改动，检查重复退款风险，列出文件位置和触发条件。只做审查。」
-3. 若返回 `timedOut`，用同一 `workerId` 调用 `worker_output` 继续等待。若返回 `needsResponse`，向用户确认请求，用 `worker_response` 提交答复。
+3. 默认安静等待结果或输入、授权请求。收到 `needsResponse` 时，向用户展示请求，用 `worker_response` 提交答复。需要并行处理其他工作时，用 `waitMs: 0` 派发，稍后用 `worker_output` 收取结果。
 4. 读完报告，有 `nextOffset` 时用它作为 `worker_output` 的 `offset` 续读。需要追问时继续用 `worker_request`，任务结束后用 `worker_close` 关闭助手。
 
 可用 `worker_discover({"target":"backends"})` 查看本机目标。首次使用某个目标时，按指南安装对应的 ACP 程序并配置宿主认证。Pi 和 dsh 也支持在聊天框使用 `/pbot worker`。[后端安装、助手模板与命令示例](docs/guides/cross-harness-workers.md)

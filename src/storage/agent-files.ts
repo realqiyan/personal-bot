@@ -156,11 +156,15 @@ export class AgentFiles {
       return record ? [record] : [];
     });
   }
-  messages(id: string): AgentMessage[] {
-    const dir = join(this.directory(id), "inbox");
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir).filter(n => n.endsWith(".json"))
-      .map(n => this.read(id, "inbox/" + n, message)).sort((a, b) => a.sequence - b.sequence);
+  private entries(id: string, dir: "inbox" | "interactions"): string[] {
+    try { return readdirSync(join(this.directory(id), dir)); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  }
+  messages(id: string, requestId?: string): AgentMessage[] {
+    const entries = requestId ? [fileId(requestId) + ".json"] : this.entries(id, "inbox").filter(n => n.endsWith(".json"));
+    return entries
+      .map(n => this.optional(id, "inbox/" + n, message)).filter(item => item !== undefined)
+      .sort((a, b) => a.sequence - b.sequence);
   }
   removeMessage(id: string, requestId: string) {
     fileId(requestId);
@@ -172,11 +176,9 @@ export class AgentFiles {
     return this.optional(id, "output.json", outputRecord);
   }
   pendingInteractions(id: string, generation: string) {
-    const dir = join(this.directory(id), "interactions");
-    if (!existsSync(dir)) return [];
-    const names = readdirSync(dir);
+    const names = this.entries(id, "interactions");
     return names.filter(n => n.endsWith(".json") && !n.endsWith("-reply.json") && !names.includes(n.slice(0, -5) + "-reply.json"))
-      .map(n => this.read(id, "interactions/" + n, acpInteraction)).filter(item => item.generation === generation);
+      .flatMap(n => this.optional(id, "interactions/" + n, acpInteraction) ?? []).filter(item => item.generation === generation);
   }
   removeInteraction(id: string, requestId: string) {
     fileId(requestId);

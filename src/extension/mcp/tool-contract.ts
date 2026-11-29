@@ -4,7 +4,7 @@ import { inspectAcpBackends } from "../../integrations/acp/launch.js";
 import { historyPageLimits } from "../../model/history.js";
 import { acpElicitationActions, type AcpCommands } from "../../model/acp.js";
 
-export const defaultWaitMs = 50_000;
+export const defaultWaitMs = Infinity;
 export const maxWaitMs = 600_000;
 export const maxOffset = 10_000_000;
 export const discoverTargets = ["overview", "workers", "backends", "models", "templates"] as const;
@@ -26,7 +26,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     type: "integer",
     minimum: 0,
     maximum: maxWaitMs,
-    description: `等候结果的毫秒数，默认 ${defaultWaitMs}。0 表示不等待结果。`,
+    description: "省略时持续等待结果或输入、授权请求。可指定等待上限（毫秒），0 表示不等待任务结果。",
   };
 
   return [
@@ -82,7 +82,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     },
     {
       name: "worker_request" as const,
-      description: "向助手派发任务或追问，助手可按任务修改文件。后台结果用 worker_output 收取。",
+      description: "向助手派发任务或追问，助手可按任务修改文件。默认在本次调用中等候，需并行处理其他工作时可传 waitMs: 0。",
       annotations: {
         title: "Send Request to Worker",
         readOnlyHint: false,
@@ -149,7 +149,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     },
     {
       name: "worker_output" as const,
-      description: "读取最近一轮的结果。返回 timedOut 时，用原 workerId 继续等待。",
+      description: "读取最近一轮结果或待答请求。后台派发或等待超时后，用原 workerId 续等，省略 waitMs 即可。",
       annotations: {
         title: "Get Worker Output",
         readOnlyHint: true,

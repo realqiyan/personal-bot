@@ -16,7 +16,7 @@ import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import { historyStartupNotices } from "../../../services/history/summary-runner.js";
-import { McpWorkerRuntime, defaultWorkerDirectory } from "../../mcp/workers.js";
+import { McpWorkerRuntime, defaultWorkerDirectory, workerToolTimeoutSeconds } from "../../mcp/workers.js";
 
 export const dshDependencies = ["agents", "sessions", "sessionPersistence", "sessionQuery", "llm", "tools", "systemPrompt", "skills", "fs", "workingDirectory", "approval"];
 
@@ -68,7 +68,7 @@ export class DshWorkspace {
               ...server.env,
             },
             cwd: this.root,
-            toolCallTimeoutMs: 600_000,
+            toolCallTimeoutMs: workerToolTimeoutSeconds * 1000,
             failOnStartupError: false,
           }));
         }

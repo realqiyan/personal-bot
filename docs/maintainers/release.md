@@ -15,7 +15,7 @@
 
 在 Linux 或 macOS 上使用最新版 Node.js、npm 和宿主 CLI。用 `patch`、`minor`、`major` 或稳定版本号更新 npm 包和锁文件。Git 插件使用独立版本。更新市场插件时，`node bump-version.mjs --plugin` 将插件版本和最低 CLI 版本一起升至当前 npm 包版本。
 
-发布脚本从 `config.pluginVersion` 生成 `config.pluginMinCliVersion`、`plugin/min-cli-version` 和 Codex、Qoder 两份 MCP 配置的最低版本环境变量。Claude 的 `plugin/.mcp.json` 通过 `${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh` 启动，该脚本直接读取 `plugin/min-cli-version`。Codex 和 Qoder 的两份配置嵌入 `plugin/bin/launch.sh` 的内容，避免在工作区中查找插件安装目录，仅 `PBOT_HOST` 不同。`--check` 核对锁文件、三个宿主的根清单和市场插件清单、Claude 市场条目及启动配置，`--sync` 修复差异。三个宿主的 hook 声明在 `plugin/hooks/` 维护。
+发布脚本从 `config.pluginVersion` 生成 `config.pluginMinCliVersion`、`plugin/min-cli-version` 和 Codex、Qoder 两份 MCP 配置的最低版本环境变量。Claude 的 `plugin/.mcp.json` 通过 `${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh` 启动，该脚本直接读取 `plugin/min-cli-version`。Codex 和 Qoder 的配置嵌入 `plugin/bin/launch.sh` 的内容，各自设置 `PBOT_HOST`。Codex 的 `tool_timeout_sec` 为长时间等待 worker 留出时间。`--check` 核对锁文件、三个宿主的根清单和市场插件清单、Claude 市场条目及启动配置，`--sync` 修复差异。三个宿主的 hook 声明在 `plugin/hooks/` 维护。
 
 ```bash
 npm ci --ignore-scripts

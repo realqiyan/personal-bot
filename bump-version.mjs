@@ -68,6 +68,7 @@ async function releaseFiles(pkg, version, bumpPlugin) {
     // Codex's legacy MCP args lack plugin-root expansion. Both hosts can launch from the workspace.
     files.set(`plugin/mcp/${host}.json`, json({ mcpServers: { pbot: {
       command: "sh", args: ["-c", launch, "pbot", "mcp"], env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: shellVersion },
+      ...(host === "codex" ? { tool_timeout_sec: 24 * 60 * 60 } : {}),
     } } }));
   }
   // Publish the authoritative version last. --sync can repair an interrupted change.

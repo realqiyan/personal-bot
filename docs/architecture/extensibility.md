@@ -82,6 +82,7 @@ MCP Server (src/extension/mcp/workers.ts) -> AgentService -> AcpWorkerHost -> sr
 
 - `src/extension/mcp/workers.ts` 与 `src/mcp.ts` 使用 Node 内置模块实现 JSON-RPC stdio MCP 服务（不依赖 `@modelcontextprotocol/sdk`），封装 `AgentService` + `AcpWorkerHost`、`WorkspaceMcpBridge`（`src/extension/mcp/bridge.ts`）与只读跨宿主历史查询。
 - 每次调用动态读取工作区 `.pbot/config.json` 并刷新 `acp` 映射，新增自定义 Harness 即改即生效。
+- worker 等待复用 `AgentService.outputStatus` 的请求、周期与挂起交互。MCP 在服务进程内检查这些状态，只将终态或待答请求返回给默认等待的协调者。显式 `waitMs` 可限定等待时间。客户端取消调用时结束该次等待，已派发的任务仍由 worker 执行。
 - 支持 `PBOT_MCP_SESSION_ID` 与 `PBOT_MCP_AGENT_DIR`，使 Pi/dsh 的 `/pbot worker` 命令与自动挂载的 MCP 进程共享同一会话归属。
 - `lib/extension/mcp.js` 与 `lib/extension/acp-worker.js` 通过 `esbuild` 独立打包，确保插件缓存目录在无 `node_modules` 环境下稳定运行。
 

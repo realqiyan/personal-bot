@@ -383,24 +383,29 @@ export class AgentService {
     return values;
   }
 
-  private snapshot(id: string, owner: AgentOwner) {
-    const view = this.view(this.get(id, owner), owner);
+  private snapshot(worker: AgentWorkerRecord, owner: AgentOwner) {
+    const view = this.view(worker, owner);
     const cycles = this.cyclesFor(view);
     const latest = cycles.at(-1);
     return { current: latest ? { ...view, cycle: latest } : view, cycles };
   }
 
   status(id: string, owner: AgentOwner) {
-    return this.snapshot(id, owner).current;
+    return this.snapshot(this.get(id, owner), owner).current;
   }
 
   outputStatus(id: string, owner: AgentOwner, requestId?: string) {
-    const { current, cycles } = this.snapshot(id, owner);
-    const request = requestId ?? this.files.messages(id).findLast(item => item.generation === current.generation)?.requestId;
+    const worker = this.get(id, owner);
+    // Check the inbox before the result: a finishing worker can remove its receipt between reads.
+    const queued = this.files.messages(id, requestId).findLast(item => item.generation === worker.generation);
+    const request = requestId ?? queued?.requestId;
+    const { current, cycles } = this.snapshot(worker, owner);
     const cycle = request
       ? cycles.find(item => item.generation === current.generation && item.requestIds.includes(request))
       : current.cycle;
     const stopped = current.state === "stopped" || current.state === "error";
+    requireThat(!requestId || queued || cycle || stopped || current.state === "stopping",
+      "该请求的结果已不可用。用 worker_output 读取最近一轮结果。");
     const terminal = request ? stopped && !cycle : stopped || (current.state === "idle" && !cycle);
     return { current, cycle, terminal };
   }
