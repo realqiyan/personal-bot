@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { host } from "../helpers/pi-host.mjs";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { resourceRoot } from "../../dist/common/paths.js";
 
 for (const [filter, expected] of [
@@ -20,11 +21,13 @@ for (const [filter, expected] of [
 }
 
 test("Pi first run includes native workspace files and local role, then emits only changed sections", async t => {
-  const native = randomUUID(), local = randomUUID();
+  const native = randomUUID(), local = randomUUID(), duty = randomUUID();
+  const template = { name: "Review", description: duty, create: { backend: "codex", workspace: "../code", model: "review-model", thinking: "high" } };
   const { root, session, loader, errors } = await host(t, { noContextFiles: false, prepare: async root => {
     await writeFile(join(root, "AGENTS.md"), native);
     await mkdir(join(root, "agents"));
     await writeFile(join(root, "agents/coordinator.md"), local);
+    await writeWorkerTemplates(root, { reviewer: template, invalid: {} });
   } });
   assert.ok(loader.getAgentsFiles().agentsFiles.some(file => file.path === join(root, "AGENTS.md")));
   // Observe the real SDK preparation before authentication/streaming, without generating responses.
@@ -33,6 +36,8 @@ test("Pi first run includes native workspace files and local role, then emits on
   assert.ok(session.systemPrompt.includes(native));
   assert.ok(session.systemPrompt.includes(local));
   const sections = first.find(message => message.role === "system").sections;
+  assert.equal(session.systemPrompt.split(duty).length - 1, 1);
+  for (const field of ["reviewer", template.name, ...Object.values(template.create)]) assert.ok(sections.pbot.includes(field), field);
   const environment = JSON.parse(session._runSystemPromptOptions.sections.pbot_environment);
   assert.deepEqual(environment, { host: "pi", workspaceRoot: root, resourceRoot });
   assert.equal(Object.hasOwn(sections, "pbot_team"), false);
@@ -41,10 +46,18 @@ test("Pi first run includes native workspace files and local role, then emits on
   assert.equal((await prepare()).some(message => message.role === "system"), false);
   const replacement = randomUUID();
   await writeFile(join(root, "agents/coordinator.md"), replacement);
+  const newDuty = randomUUID();
+  const file = await writeWorkerTemplates(root, { reviewer: { ...template, description: newDuty } });
   const changed = (await prepare()).find(message => message.role === "system");
   assert.deepEqual(Object.keys(changed.sections), ["pbot"]);
   assert.ok(changed.sections.pbot.includes(replacement));
   assert.equal(changed.sections.pbot.includes(local), false);
+  assert.equal(changed.sections.pbot.split(newDuty).length - 1, 1);
+  assert.equal(changed.sections.pbot.includes(duty), false);
+  await writeFile(file, "{");
+  await prepare();
+  assert.ok(session.systemPrompt.includes(replacement));
+  assert.equal(session.systemPrompt.includes(newDuty), false);
   assert.deepEqual(errors, []);
 });
 

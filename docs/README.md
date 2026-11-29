@@ -25,11 +25,10 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 
 | 文档 | 内容 |
 | --- | --- |
-| [架构原则](architecture/principles.md) | 两根核心支柱、统一 MCP 调度、不干扰宿主原生 subagent、可扩展与两类文档方法论 |
-| [技术设计](architecture/design.md) | 模块分层与依赖边界、宿主生命周期、文件存储、精简交互界面、安装器与构建分发 |
+| [架构原则](architecture/principles.md) | 两根核心支柱、统一 MCP 调度、宿主原生 subagent 的边界、扩展方式与资料归属 |
+| [技术设计](architecture/design.md) | 模块分层与依赖边界、宿主生命周期、文件存储、精简交互界面、安装器与构建分发，以及[工作区 worker 模板](architecture/design.md#工作区-worker-模板) |
 | [插件宿主与 ACP 扩展设计](architecture/extensibility.md) | 运行时不感知的 `PluginHostRegistry` 与 `AcpHarnessRegistry`、薄 stdio MCP/ACP 桥接与扩展接入步骤 |
 | [模型上下文](architecture/model-context.md) | 各宿主与 ACP worker 的指令来源、加载时机与更新规则 |
-| [模型指令编写原则](architecture/model-instruction-guidelines.md) | 运行时模型可见资料（`resources/`）的独立编写方法论 |
 
 ## 维护与发布（`docs/maintainers/`）
 

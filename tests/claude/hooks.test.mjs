@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { resourceRoot } from "../../dist/common/paths.js";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const exec = promisify(execFile), entry = resolve("dist/claude.js");
 async function fixture(t) {
@@ -103,9 +104,13 @@ test("Claude hooks inject workspace .agents/skills metadata and honor optional f
   await mkdir(join(workspace, ".agents/skills/data-audit"), { recursive: true });
   await writeFile(join(workspace, ".agents/skills/data-audit/SKILL.md"), "---\nname: data-audit\ndescription: Cross-harness data audit workflow\n---\nDetailed steps\n");
   await writeFile(join(workspace, "AGENTS.md"), "ROOT_AGENTS_MARKER\n");
+  const duty = "CLAUDE_COORDINATOR_TEMPLATE";
+  await writeWorkerTemplates(workspace, { review: { description: duty, create: { backend: "codex" } } });
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
 
   const full = (await hook("SessionStart")).hookSpecificOutput.additionalContext;
+  assert.equal(full.split(duty).length - 1, 1);
+  assert.deepEqual(await hook("SessionStart", { agent_id: "child" }), {});
   assert.ok(full.includes("ROOT_AGENTS_MARKER"));
   assert.ok(full.includes("data-audit"));
   assert.ok(full.includes(".agents/skills/data-audit/SKILL.md"));
@@ -116,6 +121,7 @@ test("Claude hooks inject workspace .agents/skills metadata and honor optional f
   // Prompts disabled, skills still enabled -> injects workspace skills index only, omits workspace/AGENTS prompts.
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { prompts: false, skills: true } }));
   const skillsOnly = (await hook("SessionStart")).hookSpecificOutput.additionalContext;
+  assert.equal(skillsOnly.includes(duty), false);
   assert.equal(skillsOnly.includes("ROOT_AGENTS_MARKER"), false);
   assert.ok(skillsOnly.includes("data-audit"));
   assert.deepEqual(await hook("PreToolUse", { tool_name: "Skill", tool_input: { skill: "personal-bot:project-maintenance" } }), {});

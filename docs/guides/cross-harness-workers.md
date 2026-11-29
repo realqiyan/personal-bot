@@ -19,6 +19,31 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 | Codex / Qoder CLI | 插件 `.mcp.json` 自动启动 `pbot mcp` | `worker_*` |
 | Cursor / 其他 MCP 宿主 | 手动配置 stdio MCP 命令 `npx personal-bot@latest mcp`（或 `pbot mcp`） | `worker_*` |
 
+## 自定义 worker 模板
+
+在主工作区的 `.pbot/worker/templates.json` 中配置可复用的助手模板。每个顶层键是稳定的模板 ID，由 1–64 个小写英文字母、数字或连字符组成，首位为字母或数字。例如，下面的模板可以通过「让支付审查员复核这次退款改动」来选用。
+
+```json
+{
+  "payments-review": {
+    "name": "支付审查员",
+    "description": "复核扣款、退款与幂等性",
+    "create": {
+      "backend": "claude",
+      "workspace": "../payments",
+      "model": "sonnet",
+      "thinking": "high"
+    }
+  }
+}
+```
+
+`description` 和 `create.backend` 必填。省略 `name` 时使用 ID，省略模型或思考深度时使用目标 Harness 的默认设置。`workspace` 省略或写为 `.` 时使用主工作区，普通相对路径从主工作区根展开，`~` 和 `~/…` 从本机用户目录展开，也可填写绝对路径。主工作区和执行工作区都需要启用 Personal Bot。
+
+开启工作区提示后，主 Agent 可以看到各模板的职责。派发时查询 `worker_discover({"target":"templates"})`，把选定条目的 `create` 交给 `worker_create`，再通过 `worker_request` 发送本次任务。查询返回最新配置及绝对执行目录，修改模板影响之后创建的实例。Pi 和 dsh 中可输入 `/pbot worker discover {"target":"templates"}` 检查刚保存的条目。
+
+实例数据默认位于 `.pbot/worker/runtime/<workerId>/`。升级后需要重新创建原先位于 `.pbot/subagents/` 的实例。旧目录中的文件保留原位。[模板契约](../architecture/design.md#工作区-worker-模板) · [存储布局](../architecture/design.md#文件存储)
+
 ## 6 个 MCP 工具契约
 
 `initialize` 的 `instructions` 说明当前可用能力及适用场景。一组工具的操作和参数见 `tools/list`。其中 `worker_create` 列出本机可用的预设及工作区 `.pbot/config.json` 中配置的可用助手。各工具提供独立的参数 Schema 和 MCP `annotations`（读写与破坏性标记）。
@@ -30,7 +55,7 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 | `worker_request` | 主动写 | `workerId`, `message` | `waitMs` | 主动发送首轮任务、多轮追问或回合后问答回复（已关闭自动恢复）；默认同步等待 50s 返回报告（`waitMs: 0` 立即异步），遇到挂起交互立即返回 `needsResponse: true` |
 | `worker_response` | 被动回复写 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 回复 worker 执行中途发起的挂起请求（`pendingRequests[]`）：`action` 为 `accept` / `decline` / `cancel`；权限审批（`kind: "permission"`）可用 `optionId` 指定策略，问答/选择/表单输入（`kind: "form"`，含 Claude `AskUserQuestion`）用 `content` 提交键值答案，URL 确认（`kind: "url"`）直接用 `action`；默认回复后继续等待 50s |
 | `worker_output` | **只读** | `workerId` | `offset`, `waitMs` | 获取最新一轮执行报告：运行中自动等待至结束（默认 50s，可返回 `timedOut` 或 `needsResponse`），已结束立即返回报告；超长报告（单页 16000 字符）含 `nextOffset` 时传 `offset` 立即翻页 |
-| `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | 统一只读发现：`target` 省略或 `"overview"` 即时返回本机 `backends` 与当前会话 `workers`；`"workers"` 查全部或单个 worker 状态；`"backends"` 查可用目标与权限策略；`"models"` 临时探测目标可选模型与思考力度（省略 `backend` 回退 `PBOT_HOST`） |
+| `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | `overview`（默认）列出后端与当前会话的实例，`workers` 查实例状态，`backends` 查目标与权限，`models` 探测模型与思考深度，`templates` 读取工作区模板。查模板时只接受 `target` 和可选的绝对路径 `workspace` |
 
 典型调用示例：
 

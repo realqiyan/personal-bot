@@ -2,6 +2,8 @@
 
 所有宿主（Pi、dsh、Claude Code、Antigravity 及其他 MCP 宿主）共用工作区根目录下的 `.pbot/config.json`。宿主原生配置决定插件安装范围，该文件决定 Personal Bot 是否在当前工作区启用，并承载自定义 ACP Harness 启动配置。
 
+在 `.pbot/worker/templates.json` 中可保存常用的 Harness、执行工作区、模型和思考深度组合。模板归主工作区管理，Harness 的命令和权限取自执行工作区的 `.pbot/config.json`。[配置和选用 worker 模板](cross-harness-workers.md#自定义-worker-模板)
+
 ## 初始化与状态
 
 | 宿主 | 初始化 | 状态 |

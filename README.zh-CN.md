@@ -134,8 +134,11 @@ pbot init --workspace /path/to/workspace
 /pbot worker overview
 /pbot worker backends
 /pbot worker models claude
+/pbot worker discover {"target":"templates"}
 /pbot worker create {"backend":"codex"}
 ```
+
+配置好模板后，可以直接说「让支付审查员复核这次退款改动」。主 Agent 按职责选用模板，把任务交给指定工作区中的 worker。[配置助手模板](docs/guides/cross-harness-workers.md#自定义-worker-模板)
 
 使用内置 ACP 目标前，需先安装并登录对应目标程序（`pi-acp`、`dsh`、`@agentclientprotocol/claude-agent-acp`、`agy`、`@agentclientprotocol/codex-acp` 或 `qodercli`）。如需接入自定义 ACP v1 程序，在 `.pbot/config.json` 中声明即可：
 
@@ -230,7 +233,7 @@ pbot upgrade
 
 卸载操作不会删除你的工作区资料（`AGENTS.md`、`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`、`.agents/skills/`）或本地状态。如需彻底清理 Personal Bot 状态文件，可手动删除：
 
-- 工作区状态目录：工作区内的 `.pbot/`（含 `config.json`、`mcp.json`、`history/` 与 `subagents/`）
+- 工作区配置位于 `.pbot/config.json` 和 `.pbot/mcp.json`，用户保存的 worker 模板位于 `.pbot/worker/templates.json`，实例运行记录位于 `.pbot/worker/runtime/`，历史记录位于 `.pbot/history/`。
 
 ## 文档与开发
 

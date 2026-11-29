@@ -1,15 +1,13 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-skill";
 import type {} from "@deepseek-ai/dsh-working-directory";
 import type {} from "@deepseek-ai/dsh-tools";
-import { agentText } from "../../agent-resources.js";
-import { resourceRoot } from "../../../common/paths.js";
+import { loadWorkspaceContext } from "../../agent-resources.js";
 import { requireThat } from "../../../common/validation.js";
 import { isMcpWorkerTool } from "../../../model/acp.js";
 import type { AgentOptions } from "../../../model/agent.js";
+import type { ReadWorkerTemplates } from "../../../model/worker-template.js";
 
 export async function dshResources(
   ctx: Context,
@@ -18,25 +16,28 @@ export async function dshResources(
   role: "coordinator" | "general-purpose",
   check: () => void,
   coordinatorPrompt: string | null = "history-coordinator.md",
+  readWorkerTemplates?: ReadWorkerTemplates,
 ) {
-  const read = () => Promise.all([agentText(role, root, coordinatorPrompt), readFile(join(resourceRoot, "prompts/workspace.md"), "utf8")]);
-  const [text, workspace] = await read();
+  const read = () => loadWorkspaceContext({
+    host: "dsh", root, role, coordinatorPrompt, ...(readWorkerTemplates ? { readWorkerTemplates } : {}),
+  });
+  const context = await read();
   check();
-  ctx.systemPrompt.section({ name: "pbot:role", order: 1, text, interpolate: false });
-  ctx.systemPrompt.section({ name: "pbot:workspace", order: 2, text: workspace, interpolate: false });
+  ctx.systemPrompt.section({ name: "pbot:role", order: 1, text: context.role, interpolate: false });
+  ctx.systemPrompt.section({ name: "pbot:workspace", order: 2, text: context.workspace, interpolate: false });
   ctx.systemPrompt.context({
     name: "pbot:environment", order: 300, required: true, interpolate: false,
-    text: JSON.stringify({ host: "dsh", workspaceRoot: root, resourceRoot }),
+    text: JSON.stringify(context.environment),
   });
   ctx.on("system-prompt/assemble", async (_assembly, _context, next) => {
     check();
-    const [roleText, workspaceText] = await read();
+    const current = await read();
     check();
     const assembly = await next();
     return {
       ...assembly,
-      sections: assembly.sections.map(section => section.name === "pbot:role" ? { ...section, text: roleText }
-        : section.name === "pbot:workspace" ? { ...section, text: workspaceText } : section),
+      sections: assembly.sections.map(section => section.name === "pbot:role" ? { ...section, text: current.role }
+        : section.name === "pbot:workspace" ? { ...section, text: current.workspace } : section),
     };
   });
 }

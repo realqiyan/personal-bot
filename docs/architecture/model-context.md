@@ -1,6 +1,6 @@
 # 模型上下文
 
-本文说明各宿主主会话与跨 Harness ACP worker 的上下文来源、加载时机与刷新边界。编写规范见[模型指令编写原则](model-instruction-guidelines.md)。
+本文说明各宿主主会话与跨 Harness ACP worker 的上下文来源、加载时机与刷新边界。
 
 ## 共享内容与来源
 
@@ -8,6 +8,7 @@
 | --- | --- |
 | 公共约定与资料目录用途 | `resources/prompts/workspace.md`，已启用主会话与 ACP worker 加载 |
 | 协调者 / 通用专家职责 | `resources/agents/coordinator.md`、`general-purpose.md`，叠加工作区 `agents/<role>.md` |
+| 协调者可选的 worker 模板 | 开启 `features.prompts` 且 `.pbot/worker/templates.json` 有有效条目时，在协调者角色段列出模板 ID、显示名、职责及启动设置。工作区路径保留配置写法 |
 | 协调者的摘要命令 | 内置宿主在 `features.prompts` 和 `features.history` 都开启时加载。Pi/dsh 使用 `resources/prompts/history-coordinator.md`，插件宿主使用 `resources/prompts/plugin-coordinator.md` |
 | MCP 服务、工具与参数说明 | stdio 服务在 `initialize` 中说明当前可用能力，在 `tools/list` 中提供操作和参数。Pi/dsh 的原生历史工具使用 `src/tools/history/contract.ts` |
 | 工作区自有技能 | `<workspace>/.agents/skills/*/SKILL.md`，Pi/dsh/Antigravity/Codex/Qoder CLI 原生发现；Claude Code 与未声明原生发现的 ACP worker 按需注入元数据索引（受 `features.skills` 控制） |
@@ -25,6 +26,8 @@
 | **Codex / Qoder CLI** | 新主会话在 `SessionStart` 接收协调者上下文、包内方法索引和适用的历史提醒。插件挂载 `pbot mcp` | 宿主原生加载 | 含 `agent_id` 的子代理事件直接放行 |
 
 Claude Code、Codex 和 Qoder CLI 在恢复会话或压缩上下文时跳过启动注入。`UserPromptSubmit` 和 `Stop` 分别用于记录用户输入和助手回复。
+
+Pi 和 dsh 在各自的角色段刷新时重读模板。插件宿主在已有的启动注入点读取一次。主 Agent 派发前通过 `worker_discover({"target":"templates"})` 取得当前参数，纯 MCP 客户端也可用同一接口。[工作区 worker 模板](design.md#工作区-worker-模板)
 
 所有宿主在 `PBOT_SUBAGENT_RUN_ID` 存在时（作为 ACP worker 运行）自动跳过主会话上下文注入，避免重复叠加。
 

@@ -7,6 +7,7 @@ import type { PluginHostAdapter } from "../../model/plugin-host.js";
 import { recordHistoryCapture } from "../../services/history/history-capture.js";
 import { historyStartupNotices } from "../../services/history/summary-runner.js";
 import { readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
+import { readWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { initializeWorkspace } from "../../services/workspace/workspace-preparation.js";
 import { discoverSkills, discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
 
@@ -82,6 +83,7 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
     host: adapter.host,
     root,
     role: event.role,
+    readWorkerTemplates,
     coordinatorPrompt: adapter.coordinatorPrompt ?? (features.history ? "plugin-coordinator.md" : null),
     includePrompts,
     includeRootAgents: includePrompts && !adapter.nativeRootAgents,

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -193,12 +194,15 @@ test("Antigravity skips duplicate .agents/skills injection and honors optional f
   await writeFile(join(workspace, ".agents/skills/native-skill/SKILL.md"), "---\nname: native-skill\ndescription: Native Antigravity skill\n---\nBody\n");
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   const historyHint = randomUUID();
+  const duty = randomUUID();
+  await writeWorkerTemplates(workspace, { review: { description: duty, create: { backend: "pi" } } });
   await writeFile(join(pluginDir, "resources/prompts/plugin-coordinator.md"), historyHint);
 
   const started = await hook("SessionStart");
   const message = started.injectSteps[0].systemMessage.systemMessage;
   assert.equal(message.includes("native-skill"), false);
   assert.ok(message.includes(historyHint));
+  assert.equal(message.split(duty).length - 1, 1);
 
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { history: false } }));
   const withoutHistory = await hook("SessionStart");

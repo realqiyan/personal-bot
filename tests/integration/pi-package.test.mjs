@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { host } from "../helpers/pi-host.mjs";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
 import { schema } from "../../dist/common/schema.js";
@@ -108,6 +109,30 @@ test("native write works in the workspace and requires confirmation outside it",
   assert.equal(scriptValue(result).status, "rejected");
   assert.equal(await readFile(join(root, "projects/report.txt"), "utf8"), "Research");
   await assert.rejects(readdir(join(root, "../outside")), { code: "ENOENT" });
+});
+
+test("a coordinator can discover worker templates and pick up changes made by the workspace user", async t => {
+  const templates = {
+    review: { description: "Review payments", create: { backend: "codex", workspace: "../payments" } },
+    notes: { description: "Index notes", create: { backend: "pi", workspace: "~/notes" } },
+  };
+  const { root, session } = await host(t, { prepare: root => writeWorkerTemplates(root, templates) });
+  await session._prepareRun({ messageType: "user", prompt: "Find the payments reviewer" });
+  const discover = async id => scriptValue(await runScript(session, id, `
+    const result = await tools.mcp__pbot__worker_discover({ target: "templates" });
+    return JSON.parse(result.content[0].text).templates;
+  `));
+  const previous = await discover("before-update");
+  templates.review.description = "Review refunds";
+  const file = await writeWorkerTemplates(root, templates);
+  const current = await discover("after-update");
+  const [notes, review] = current;
+  assert.deepEqual(notes, previous[0]);
+  assert.equal(previous[1].description, "Review payments");
+  assert.equal(review.description, "Review refunds");
+  assert.equal(review.create.workspace, join(root, "../payments"));
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), templates);
+  assert.deepEqual(await readdir(join(root, ".pbot/worker")), ["templates.json"]);
 });
 
 test("remaining tool declarations and structured outputs match their contracts", async t => {

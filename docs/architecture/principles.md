@@ -24,10 +24,10 @@ Personal Bot 不绑定单一宿主，所有能力按两条正交主线组织：
 - `src/extension/` 按运行域划分为 `hosts/`、`mcp/`、`acp/`、`history/`、`cli/` 和 `setup/`。宿主与 CLI 在 `history/` 共用历史命令。 `src/integrations/` 按外部集成域划分为 `hosts/`、`acp/` 和 `installation/`。具体宿主在 `hosts/` 下平级建目录。详见[技术设计](design.md)。
 - 资源的创建、状态变更和释放由同一责任主体管理。工具与服务绑定工作区实例，关闭后旧调用失效。
 
-## 区分两类文档方法论
+## 开发文档与运行时资料
 
 - **技术与使用文档（`AGENTS.md`、`README*.md`、`docs/`、`scripts/README.md`）**：只维护当前设计目标、设计方法、模块边界与操作方式；直接重写或删除过时内容，历史交由 Git 保存。
-- **模型可见运行时资料（`resources/`）**：严格遵循[模型指令编写原则](model-instruction-guidelines.md)，只写直接影响操作的规则与入口，按需加载专业方法，绝不混入仓库架构、构建方式或开发规范。
+- **运行时资料**放在 `resources/`，包括各宿主主会话和 ACP worker 加载的提示词、职责、技能、参考资料和模板。
 
 ## 验证行为
 

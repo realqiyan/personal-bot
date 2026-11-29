@@ -8,6 +8,7 @@ import { assembleContextFor } from "@deepseek-ai/dsh-agent";
 import * as pbot from "../../dist/dsh.js";
 import { initializeWorkspaceConfig, workspaceConfigPath } from "../../dist/services/workspace/workspace-config.js";
 import { dshHost } from "../helpers/dsh-host.mjs";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const expectedMcpTools = [
   "mcp__pbot__worker_create",
@@ -28,6 +29,8 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
     const onebase = join(root, "onebase"), other = join(root, "other"), nested = join(onebase, "projects", "child"), invalid = join(root, "invalid");
     for (const directory of [onebase, other, nested, invalid]) await mkdir(directory, { recursive: true });
     await initializeWorkspaceConfig(onebase);
+    const duty = randomUUID();
+    await writeWorkerTemplates(onebase, { review: { description: duty, create: { backend: "codex" } } });
     await initializeWorkspaceConfig(invalid);
     await writeFile(workspaceConfigPath(invalid), '{"enabled":"true"}');
     const create = cwd => host.ctx.agents.create({ sessionId: randomUUID(), meta: { cwd, agentPreset: "pbot-test-standard" },
@@ -54,9 +57,16 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
       const skills = await host.ctx.skills.list({ scope: agent, cwd: agent.session.header.cwd });
       assert.equal(skills.some(skill => skill.provider === "pbot"), enabled);
       const context = await host.ctx.systemPrompt.assemble(assembleContextFor(agent, signal));
+      assert.equal(context.sections.map(section => section.text).join("\n").split(duty).length - 1, enabled ? 1 : 0);
       assert.equal(context.sections.some(section => section.name === "pbot:workspace"), enabled);
       assert.equal(agent.session.snapshotEvents().some(event => event.type === "turn/start"), false);
     }
+    const nextDuty = randomUUID();
+    await writeWorkerTemplates(onebase, { review: { description: nextDuty, create: { backend: "pi" } } });
+    const updated = await host.ctx.systemPrompt.assemble(assembleContextFor(handles[0].agent, signal));
+    const role = updated.sections.find(section => section.name === "pbot:role").text;
+    assert.equal(role.split(nextDuty).length - 1, 1);
+    assert.equal(role.includes(duty), false);
     assert.equal(typeof (await status(handles[3].agent)).configuration.error, "string");
     await assert.rejects(host.ctx.commands.execute(handles[1].agent, "/pbot worker status", [], signal));
     assert.deepEqual(await readdir(other), []);
@@ -147,6 +157,8 @@ process.stdin.on("data", c => {
     await writeFile(join(workerOnlyWs, ".pbot/mcp.json"), JSON.stringify({
       mcpServers: { mini: { command: process.execPath, args: [stdioBin] } },
     }));
+    const duty = randomUUID();
+    await writeWorkerTemplates(workerOnlyWs, { review: { description: duty, create: { backend: "codex" } } });
 
     const extension = await host.ctx.plugin(pbot);
     const create = cwd => host.ctx.agents.create({
@@ -174,6 +186,9 @@ process.stdin.on("data", c => {
     assert.equal(workerOnlySkills.some(skill => skill.provider === "pbot"), false);
     const workerOnlyPrompt = await host.ctx.systemPrompt.assemble(assembleContextFor(workerOnlyHandle.agent, signal));
     assert.equal(workerOnlyPrompt.sections.some(section => section.name === "pbot:workspace"), false);
+    assert.ok(workerOnlyPrompt.sections.every(section => !section.text.includes(duty)));
+    const found = await host.ctx.commands.execute(workerOnlyHandle.agent, '/pbot worker discover {"target":"templates"}', [], signal);
+    assert.equal(JSON.parse(found.result.text).templates[0].description, duty);
 
     await extension.dispose();
     await fullHandle.dispose();

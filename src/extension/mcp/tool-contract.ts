@@ -6,7 +6,7 @@ import { acpElicitationActions, type AcpCommands } from "../../model/acp.js";
 
 export const defaultWaitMs = 50_000;
 export const maxWaitMs = 600_000;
-export const discoverTargets = ["overview", "workers", "backends", "models"] as const;
+export const discoverTargets = ["overview", "workers", "backends", "models", "templates"] as const;
 
 function formatBackendItem(entry: ReturnType<typeof inspectAcpBackends>[number], defaultBackend?: string): string {
   const tags: string[] = [];
@@ -184,10 +184,9 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     },
     {
       name: "worker_discover" as const,
-      description:
-        "查找可复用的会话、查看助手状态或核对模型选项。查询模型会临时启动目标助手。",
+      description: "查找可用助手、模板或已有会话。查询模型会临时启动所选助手。",
       annotations: {
-        title: "Discover Workers, Backends & Models",
+        title: "Discover Workers, Templates, Backends & Models",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -201,7 +200,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
           target: {
             type: "string",
             enum: [...discoverTargets],
-            description: "overview（默认）列助手及当前会话拥有的 worker，workers 只查会话，backends 只查助手可用情况，models 查模型与思考深度。",
+            description: "overview（默认）列助手和本会话的 worker，workers 查会话状态，backends 查可用助手，models 查模型与思考深度。templates 列出工作区的助手模板，选中模板的 create 可直接传给 worker_create。",
           },
           workerId: {
             type: "string",

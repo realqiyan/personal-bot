@@ -1,6 +1,6 @@
 # 技术设计
 
-本文说明 Personal Bot 的模块分层、宿主生命周期、文件存储、精简交互、安装器与构建分发边界。架构原则见[架构原则](principles.md)，插件宿主与 ACP 扩展机制见[插件宿主与 ACP 扩展设计](extensibility.md)。
+本文说明 Personal Bot 的模块分层、宿主生命周期、worker 模板与跨工作区派发、文件存储、精简交互、安装器与构建分发边界。架构原则见[架构原则](principles.md)，插件宿主与 ACP 扩展机制见[插件宿主与 ACP 扩展设计](extensibility.md)。
 
 ## 模块与依赖
 
@@ -54,6 +54,42 @@
 - **dsh**：按根 Agent 的原始 `cwd` 读取配置，启用后注册技能、上下文、工作区外写保护、`pbot_history` 与根会话原始问答采集，并通过 `@deepseek-ai/dsh-mcp-client` 挂载同一 `lib/extension/mcp.js`（暴露 `mcp__pbot__worker_*`）。Web 工作台仅保留**工作区**与**历史**两页，经原生 Typert Remote（`snapshot`、`history`）查询，不增设 HTTP 服务；聊天命令为 `/pbot`、`status`、`init`、`history`、`worker`。
 - **轻插件宿主（Claude Code、Antigravity 及后续扩展）**：由 `plugin-runtime.ts` 通过 `PluginHostAdapter` 处理无状态 command hook（上下文注入、技能门控与 `raw` 历史采集）及 `init`/`status` CLI，跨 Harness 调度与只读跨宿主历史查询由宿主挂载 `lib/extension/mcp.js` 完成。不设自定义面板，也不拦截宿主原生 subagent。
 
+## 工作区 worker 模板
+
+主工作区在 `.pbot/worker/templates.json` 中保存常用的 Harness、执行工作区、模型和思考深度组合。顶层是以稳定模板 ID 为键的 JSON 对象。主 Agent 按职责选用模板，同一模板可创建多个独立的 worker 实例。
+
+| 字段 | 配置契约 |
+| --- | --- |
+| 顶层键（模板 ID） | 匹配 `^[a-z0-9][a-z0-9-]{0,63}$`。修改显示名后仍可按此 ID 引用 |
+| `name`、`description` | `name` 为可选显示名，默认使用 ID。`description` 必填，说明适合委派的任务，仅供主 Agent 选择 |
+| `create.backend` | 必填，接受 Harness 名称、别名或执行工作区配置的自定义 ACP 后端 |
+| `create.workspace` | 省略或写 `.` 表示模板所属工作区。普通相对路径（含 `./` 和 `../`）从该工作区根目录展开，`~` 和 `~/…` 从本机用户主目录展开，绝对路径按本机规则规范化 |
+| `create.model`、`create.thinking` | 均可选，省略时使用目标 Harness 的默认设置 |
+
+每个条目及其 `create` 对象只接受表中字段，字符串须有非空白内容且不能含 NUL。
+
+工作区用户维护模板。主 Agent 通过 `worker_discover` 选择模板，通过 `worker_create` 创建会话。配置文件的位置和格式属于工作区维护文档，Agent 依赖工具提供的创建参数。[配置示例](../guides/cross-harness-workers.md#自定义-worker-模板)
+
+### 发现与派发
+
+`worker_discover({"target":"templates"})` 从已启用的主工作区读取清单。该查询仅接受 `target` 和可选的绝对路径 `workspace`，后者指定模板所属工作区。省略时采用宿主绑定的工作区，独立 MCP 缺少绑定时采用服务当前目录。
+
+发现结果按模板 ID 排序，每项包含 `id`、有效显示名 `name`、`description` 和可直接传给 `worker_create` 的 `create`。查询只读取配置并将 `create.workspace` 展开为绝对路径，即使目标目录尚未创建，也能查看模板。[模板读取与路径解析](../../src/services/workspace/worker-templates.ts)
+
+| 清单状态 | 发现结果 |
+| --- | --- |
+| 文件缺失或顶层为 `{}` | 返回 `templates: []` |
+| 个别条目无效 | 返回有效模板及 `errors`。每项给出不可用模板的 `id` 和说明 `message` |
+| 文件不可读、JSON 损坏或顶层不是对象 | 返回 MCP 工具错误 `isError: true`，说明当前工作区的助手模板不可用 |
+
+主 Agent 在派发前重新查询，按模板 ID 取出最新的 `create`。`worker_create` 检查执行目录存在且已启用 Personal Bot，按该目录的 ACP 配置解析后端、命令和权限，并由目标 Harness 确定模型与思考深度。创建成功后，主 Agent 用返回的 `workerId` 调用 `worker_request` 发送本次任务与所需背景。执行 worker 使用自己的 `general-purpose` 上下文，模板编辑只影响之后的发现与创建。[MCP 工具契约](../../src/extension/mcp/tool-contract.ts)
+
+### 主 Agent 上下文
+
+宿主装配层把模板读取函数传给共享的角色组装逻辑。当工作区启用、`features.prompts` 开启且存在有效模板时，`coordinator` 角色段展示 ID、显示名、职责和启动配置。摘要保留工作区路径原写法，省略时显示 `.`。清单损坏或没有有效条目时，主会话照常加载。关闭提示词注入后仍可显式查询模板。
+
+Pi 在 `before_agent_start`、dsh 在 `system-prompt/assemble` 重读并替换角色段。Claude Code、Antigravity、Codex 和 Qoder CLI 在已有的主会话 `SessionStart` 注入点附上摘要。纯 MCP 客户端通过发现接口读取清单。[各宿主的上下文加载时机](model-context.md)
+
 ## 文件存储
 
 | 位置 | 内容与所有者 |
@@ -64,7 +100,10 @@
 | `<workspace>/AGENTS.md`、`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/` | 用户工作区资料（`init` 只补缺、不覆盖） |
 | `<workspace>/.pbot/history/raw/[<YYYY>/<MM>/]<id>.json` | 全宿主（Pi、dsh、Claude Code、Antigravity 等）原始问答与已知分支（默认按 UTC `YYYY/MM/` 分层，可配置 `history.layout: "flat"` 切回平铺；各自只写本宿主来源） |
 | `<workspace>/.pbot/history/summaries/<dimension>/[<YYYY>/<MM>/]<id>.json` | 按维度派生的摘要产物（内置 `session` 与 `monthly` 月度汇总，由 `SummaryRunner` 按 `.write-summary-<dimension>` 锁并发生成，携带来源指纹支持去重与增量更新，可独立重建，损坏不影响原始问答查询） |
-| `<workspace>/.pbot/subagents/<id>/`（或 `PBOT_MCP_AGENT_DIR`） | MCP `worker_*` 的最小运行时控制记录（常驻 `worker.json`、`state.json` 与最新一轮 `output.json`；`inbox/`、`interactions/`、`acp-answer.json` 按需创建、用完即删；会话关闭时清理整个 `<id>/` 目录） |
+| `<主工作区>/.pbot/worker/templates.json` | 用户维护的模板清单，生命周期独立于 worker 实例 |
+| `<控制工作区>/.pbot/worker/runtime/<workerId>/` | MCP worker 的控制记录，包括 `worker.json`、`state.json`、最新一轮的 `output.json` 及按需创建的队列和交互文件 |
+
+Pi 和 dsh 将主工作区的运行根和会话 ID 传给挂载的 MCP，聊天命令与 MCP 共享实例归属。独立 MCP 默认在执行工作区使用上述运行目录。`PBOT_MCP_AGENT_DIR` 可直接指定运行根，模板始终从主工作区读取。`worker_close` 停止实例，主会话结束时仅清理所属实例，并可回收空运行根。旧 `.pbot/subagents/` 完全排除在发现、恢复、迁移和清理范围之外，旧文件保留原位，原实例需要重新创建。
 
 - `atomic-json` 先校验对象再写入临时文件并原子替换，拒绝符号链接、路径越界与特殊文件；短目录锁（`.control` / `.write-<host>`）串行化控制写操作。
 - 兼容线规则：发布版本遵循 `package.json` 的 `MAJOR.MINOR.PATCH`，1.0 前按次版本、之后按主版本判断控制记录兼容性，不引入自动迁移或存储版本计数器。

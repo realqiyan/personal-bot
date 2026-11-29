@@ -8,6 +8,7 @@ import { HistoryFiles } from "../../dist/storage/history-files.js";
 import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
 import { checkHistoryMigrationNotice } from "../../dist/services/history/history-migrate.js";
 import { checkHistorySummaryReminder } from "../../dist/services/history/summary-runner.js";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const bundles = {
   codex: "lib/codex-marketplace/plugins/personal-bot",
@@ -41,10 +42,14 @@ for (const [host, bundle] of Object.entries(bundles)) {
     if (host === "qoder") env.QODER_PROJECT_DIR = workspace;
     const hookCwd = host === "qoder" ? root : workspace;
     const role = "local-role-" + host;
+    const duty = "template-duty-" + host;
+    await writeWorkerTemplates(workspace, { review: { description: duty, create: { backend: "codex", workspace: "~/project" } } });
     await writeFile(join(workspace, "agents/coordinator.md"), role);
     const context = run("SessionStart", { cwd: hookCwd, source: "startup" }).hookSpecificOutput;
     assert.equal(context.hookEventName, "SessionStart");
     assert.equal(context.additionalContext.split(role).length - 1, 1);
+    assert.equal(context.additionalContext.split(duty).length - 1, 1);
+    assert.ok(context.additionalContext.includes("~/project"));
     const environment = JSON.parse(context.additionalContext.split("\n\n").at(-1));
     assert.equal(environment.host, host);
     assert.equal(environment.workspaceRoot, workspace);
@@ -79,10 +84,12 @@ for (const [host, bundle] of Object.entries(bundles)) {
     const historyOnly = run("SessionStart", { cwd: hookCwd }).hookSpecificOutput.additionalContext;
     assert.ok(historyOnly.includes(checkHistorySummaryReminder(workspace).message));
     assert.ok(!historyOnly.includes(role));
+    assert.ok(!historyOnly.includes(duty));
     assert.ok(!historyOnly.includes(skillPath));
     await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, history: false } }));
     const promptsOnly = run("SessionStart", { source: "clear" }).hookSpecificOutput.additionalContext;
     assert.ok(promptsOnly.includes(role));
+    assert.ok(promptsOnly.includes(duty));
     assert.ok(!promptsOnly.includes(skillPath));
     assert.deepEqual(run("UserPromptSubmit", { prompt: "ignore" }), {});
     await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, prompts: false, history: false, mcp: false } }));

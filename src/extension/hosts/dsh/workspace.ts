@@ -11,6 +11,7 @@ import { requireThat } from "../../../common/validation.js";
 import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
 import { registerDshSkills } from "../../../integrations/hosts/dsh/skills.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
+import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
@@ -46,7 +47,7 @@ export class DshWorkspace {
         if (this.features.skills) registerDshSkills(ctx, this.agent, { workspaceRoot: this.root });
         if (this.features.prompts) {
           const historyPrompt = this.features.history ? "history-coordinator.md" : null;
-          await dshResources(ctx, this.agent, this.root, "coordinator", this.check, historyPrompt);
+          await dshResources(ctx, this.agent, this.root, "coordinator", this.check, historyPrompt, readWorkerTemplates);
         }
         registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
         if (this.features.history) {

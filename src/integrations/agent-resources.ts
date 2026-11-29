@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { resourceRoot } from "../common/paths.js";
 import { requireThat } from "../common/validation.js";
 import type { HostId, WorkspaceContext, WorkspaceRole } from "../model/plugin-host.js";
+import type { ReadWorkerTemplates, WorkerTemplate } from "../model/worker-template.js";
 import type { WorkspaceSkillMeta } from "../model/workspace-mcp.js";
 
 export async function readOptionalFile(path: string): Promise<string> {
@@ -40,6 +41,22 @@ export function formatWorkspaceSkills(skills: readonly WorkspaceSkillMeta[]): st
   return "## 按需读取的技能\n\n" + lines.join("\n");
 }
 
+function formatWorkerTemplates(templates: readonly WorkerTemplate[]): string {
+  if (!templates.length) return "";
+  const lines = templates.map(({ id, name, description, create }) => {
+    const label = name === id ? id : `${name}（${id}）`;
+    const settings = [
+      ["助手", create.backend],
+      ["执行工作区", create.workspace],
+      ["模型", create.model],
+      ["思考深度", create.thinking],
+    ].filter(([, value]) => value !== undefined)
+      .map(([field, value]) => `${field} ${JSON.stringify(value)}`).join("，");
+    return `- ${label}　${description}（${settings}）`;
+  });
+  return "## 工作区助手模板\n\n选用模板时，用 worker_discover 查询最新设置（target=templates）。\n\n" + lines.join("\n");
+}
+
 export async function loadWorkspaceContext(options: {
   host: HostId;
   root: string;
@@ -48,6 +65,7 @@ export async function loadWorkspaceContext(options: {
   includePrompts?: boolean;
   includeRootAgents?: boolean;
   localRoleOnly?: boolean;
+  readWorkerTemplates?: ReadWorkerTemplates;
   workspaceSkills?: readonly WorkspaceSkillMeta[];
   notices?: readonly string[];
 }): Promise<WorkspaceContext> {
@@ -62,13 +80,15 @@ export async function loadWorkspaceContext(options: {
     workspaceSkills = [],
     notices = [],
   } = options;
-  const [workspace, roleText, rootAgents] = includePrompts
+  const [workspace, baseRole, rootAgents, catalog] = includePrompts
     ? await Promise.all([
       readFile(join(resourceRoot, "prompts/workspace.md"), "utf8"),
       localRoleOnly ? readLocalRole(role, root) : agentText(role, root, coordinatorPrompt),
       includeRootAgents ? readOptionalFile(join(root, "AGENTS.md")) : Promise.resolve(""),
+      role === "coordinator" ? options.readWorkerTemplates?.(root) : undefined,
     ])
-    : ["", "", ""];
+    : ["", "", "", undefined];
+  const roleText = [baseRole, formatWorkerTemplates(catalog?.templates ?? [])].filter(Boolean).join("\n\n");
   const skillsSection = formatWorkspaceSkills(workspaceSkills);
   const noticesSection = notices.length
     ? "## 维护提醒\n\n告知用户，按用户要求执行。\n\n" + notices.map(item => `- ${item}`).join("\n")

@@ -6,6 +6,7 @@ import { loadWorkspaceContext } from "../../../integrations/agent-resources.js";
 import type { Confirmations } from "../../../ui/pi/confirmation.js";
 import type { Lifecycle } from "./lifecycle.js";
 import { readWorkspaceConfig, workspaceDisabledMessage } from "../../../services/workspace/workspace-config.js";
+import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
 import { historyStartupNotices } from "../../../services/history/summary-runner.js";
 import { workspaceSkillPaths } from "../../../integrations/hosts/pi/skills.js";
 
@@ -42,6 +43,7 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
         host: "pi",
         root: instance.root,
         role: "coordinator",
+        readWorkerTemplates,
         coordinatorPrompt: instance.features.history ? "history-coordinator.md" : null,
       });
       instance.check();

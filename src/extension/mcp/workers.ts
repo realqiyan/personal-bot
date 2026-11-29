@@ -28,6 +28,7 @@ import type { AgentCycle, AgentOwner, AgentView } from "../../model/agent.js";
 import { AgentService } from "../../services/agents/agent-service.js";
 import { readWorkspaceHistory, searchWorkspaceHistory } from "../../services/history/history-query.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../services/workspace/workspace-config.js";
+import { discoverWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { WorkspaceMcpBridge } from "./bridge.js";
 
 export { buildHistoryMcpTools, buildPbotWorkerTools, buildWorkspaceMcpTools, pbotWorkerTools } from "./tool-contract.js";
@@ -40,7 +41,7 @@ const progressIntervalMs = 5_000;
 export type ProgressReporter = (message: string) => void;
 
 const workerCapabilityInstruction =
-  "用户或工作区分工指定其他助手或特定模型时，可在当前工作区委派任务。常规任务优先自行处理或使用宿主内置子代理。";
+  "可查询工作区的助手模板，也可按用户要求或工作区分工委派给指定助手或模型。常规任务优先自行处理或使用宿主内置子代理。";
 
 const workspaceMcpCapabilityInstruction =
   "可调用本工作区 .pbot/mcp.json 中登记的 MCP 工具。";
@@ -61,7 +62,7 @@ export const mcpInstructions = buildMcpInstructions({ workspaceMcp: true, histor
 
 export function defaultWorkerDirectory(workspaceRoot: string): string {
   if (process.env.PBOT_MCP_AGENT_DIR) return process.env.PBOT_MCP_AGENT_DIR;
-  return join(workspaceRoot, ".pbot", "subagents");
+  return join(workspaceRoot, ".pbot", "worker", "runtime");
 }
 
 function workerCommandTool(name: string): McpWorkerToolName | undefined {
@@ -389,12 +390,15 @@ export class McpWorkerRuntime {
     const { name, args: rawArgs } = parseMcpToolCall(toolName, input);
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
     const isWorkerScoped = name === "worker_close" || name === "worker_request" || name === "worker_response" || name === "worker_output";
+    const isTemplateQuery = name === "worker_discover" && rawArgs.target === "templates";
     const root = isWorkerScoped
       ? await this.resolveWorkerWorkspace(asString(rawArgs, "workerId", true)!, defaultWorkspace)
-      : await this.resolveWorkspace(asString(rawArgs, "workspace") ?? defaultWorkspace);
+      : await this.resolveWorkspace(asString(rawArgs, "workspace", isTemplateQuery && rawArgs.workspace !== undefined) ?? defaultWorkspace);
     const configuration = await readWorkspaceConfig(root);
     requireThat(!this.#closing, "Personal Bot MCP 服务已关闭。");
-    requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
+    requireThat(configuration.enabled, isTemplateQuery
+      ? `无法在工作区 ${root} 查询助手模板。`
+      : workspaceDisabledMessage(configuration));
 
     switch (name) {
       case "workspace_mcp_discover":
@@ -443,6 +447,12 @@ export class McpWorkerRuntime {
         const childrenOffset = asInt(rawArgs, "childrenOffset", 0, 10_000_000) ?? 0;
         return { node: readWorkspaceHistory(root, id, offset, limit, childrenOffset, hostFilter) };
       }
+    }
+
+    if (isTemplateQuery) {
+      const extra = Object.keys(rawArgs).find(key => key !== "target" && key !== "workspace");
+      requireThat(extra === undefined, `查询模板只接受 target 和 workspace，收到参数 ${extra}。`);
+      return discoverWorkerTemplates(root);
     }
 
     const { host, service, owner } = this.workerService(root, configuration.acp);
@@ -513,10 +523,9 @@ export class McpWorkerRuntime {
         return this.waitFor(service, owner, workerId, undefined, waitMs, offset, progress);
       }
       case "worker_discover": {
-        const rawTarget = asString(rawArgs, "target") ?? "overview";
-        requireThat(isOneOf(rawTarget, discoverTargets),
-          `参数 target 无效：${rawTarget}（可用：${discoverTargets.join(", ")}）。`);
-        const target = rawTarget;
+        const target = asString(rawArgs, "target") ?? "overview";
+        requireThat(isOneOf(target, discoverTargets),
+          `参数 target 无效：${target}（可用：${discoverTargets.join(", ")}）。`);
         const workerId = asString(rawArgs, "workerId");
         const backendRaw = asString(rawArgs, "backend");
         const model = asString(rawArgs, "model");

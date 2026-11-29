@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { access, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { mcpWorkerToolNames } from "../../dist/model/acp.js";
 import { McpWorkerRuntime, parseWorkerCommand } from "../../dist/extension/mcp/workers.js";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const builtBundle = resolve("lib/antigravity-plugin");
 
@@ -271,6 +272,7 @@ class McpClient {
     };
   }
   async close() {
+    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
     this.child.stdin.end();
     await new Promise(resolveExit => {
       const timer = setTimeout(() => { this.child.kill("SIGKILL"); resolveExit(); }, 5000);
@@ -285,7 +287,8 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   const pluginDir = join(root, "plugin");
   const workspace = join(root, "workspace");
   const disabledWorkspace = join(root, "disabled");
-  const controlDir = join(root, "subagents");
+  const controlDir = join(root, "control");
+  const source = join(root, "coordinator");
   const acpBin = join(root, "local-acp.mjs");
   await Promise.all([
     cp(builtBundle, pluginDir, { recursive: true }),
@@ -295,6 +298,18 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     writeFile(acpBin, acpServerScript, { mode: 0o755 }),
   ]);
   await writeFile(join(workspace, "agents/general-purpose.md"), "CUSTOM_EXPERT_RULE\n");
+  const sourceRole = "SOURCE_ROUTING_ONLY";
+  const targetRole = "TARGET_ROUTING_ONLY";
+  const templates = {
+    review: { description: sourceRole, create: { workspace: "../workspace", backend: "local-acp", model: "Opus 4.5", thinking: "HIGH" } },
+    portable: { description: "Portable", create: { backend: "local-deny", workspace: "~/project" } },
+    restricted: { description: "Read-only review", create: { backend: "local-deny", workspace: "../workspace" } },
+  };
+  const sourceFile = await writeWorkerTemplates(source, templates);
+  await writeFile(join(source, ".pbot/config.json"), JSON.stringify({
+    enabled: true, acp: { "local-deny": { command: process.execPath, args: [acpBin], permission: "allow" } },
+  }));
+  await writeWorkerTemplates(workspace, { other: { description: targetRole, create: { backend: "pi" } } });
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({
     enabled: true,
     acp: {
@@ -359,7 +374,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(tools.worker_output.annotations.readOnlyHint, true);
 
   assert.deepEqual(tools.worker_discover.inputSchema.required, []);
-  assert.deepEqual(tools.worker_discover.inputSchema.properties.target.enum, ["overview", "workers", "backends", "models"]);
+  assert.deepEqual(tools.worker_discover.inputSchema.properties.target.enum, ["overview", "workers", "backends", "models", "templates"]);
   assert.equal(tools.worker_discover.annotations.readOnlyHint, true);
 
   assert.deepEqual(tools.workspace_mcp_discover.inputSchema.required, []);
@@ -418,13 +433,13 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(invalidCreate.isError, true);
   assert.ok(invalidCreate.text.includes("acme-opus-4-5"));
 
-  // worker_create creates an idle worker with configured model/thinking and capabilities (no message sent yet).
-  const created = await mcp.call("worker_create", {
-    workspace,
-    backend: "local-acp",
-    model: "Opus 4.5",
-    thinking: "HIGH",
-  });
+  // Discover in a separate coordinator workspace. Only the target configures local-acp.
+  const discovered = await mcp.call("worker_discover", { target: "templates", workspace: source });
+  assert.equal(discovered.isError, false, discovered.text);
+  const { portable, review, restricted } = Object.fromEntries(discovered.data.templates.map(template => [template.id, template]));
+  assert.equal(portable.create.workspace, join(root, "home/project"));
+  assert.deepEqual(review, { id: "review", name: "review", description: sourceRole, create: { ...templates.review.create, workspace } });
+  const created = await mcp.call("worker_create", review.create);
   assert.equal(created.isError, false, created.text);
   assert.equal(created.data.state, "idle");
   assert.equal(created.data.alive, true);
@@ -432,8 +447,15 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.deepEqual(created.data.capabilities, { resume: false });
   assert.equal(Object.hasOwn(created.data, "report"), false);
   const workerId = created.data.workerId;
+  const control = JSON.parse(await readFile(join(controlDir, workerId, "worker.json"), "utf8"));
+  assert.equal(control.workspace, workspace);
+  assert.equal(JSON.stringify(control).includes(sourceRole), false);
   // Fresh idle worker keeps only minimal worker.json + state.json with zero pre-created subdirectories.
   assert.deepEqual((await readdir(join(controlDir, workerId))).sort(), ["state.json", "worker.json"]);
+  templates.review.create.model = "acme-sonnet-4-5";
+  await writeWorkerTemplates(source, templates);
+  const refreshed = await mcp.call("worker_discover", { workspace: source, target: "templates" });
+  assert.equal(refreshed.data.templates.find(template => template.id === "review").create.model, "acme-sonnet-4-5");
 
   // worker_request rejects unrelated params like model or workspace.
   const badRequestParam = await mcp.call("worker_request", { workerId, message: "Hi", model: "sonnet" });
@@ -453,6 +475,8 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.ok(first.data.report.includes("TURN=1 MODEL=acme-opus-4-5 THINKING=high ENV=OK"));
   assert.ok(first.data.report.includes("CUSTOM_EXPERT_RULE"));
   assert.ok(first.data.report.includes("Implement feature A"));
+  assert.equal(first.data.report.includes(sourceRole), false);
+  assert.equal(first.data.report.includes(targetRole), false);
 
   // Follow-up worker_request does not re-inject workspace context.
   const second = await mcp.call("worker_request", { workerId, message: "Follow up task" });
@@ -573,7 +597,8 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(autoAllow.data.settled, true);
   assert.ok(autoAllow.data.report.includes("PERM=selected:allow"));
 
-  const denyWorker = await mcp.call("worker_create", { workspace, backend: "local-deny" });
+  const denyWorker = await mcp.call("worker_create", restricted.create);
+  assert.equal(denyWorker.isError, false, denyWorker.text);
   const autoDeny = await mcp.call("worker_request", { workerId: denyWorker.data.workerId, message: "REQUEST_PERMISSION" });
   assert.equal(autoDeny.isError, false, autoDeny.text);
   assert.equal(autoDeny.data.settled, true);
@@ -649,21 +674,36 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   // Closing the MCP server removes all worker control directories owned by the session.
   await mcp.close();
   await assert.rejects(access(controlDir), { code: "ENOENT" });
+  assert.equal(await readFile(sourceFile, "utf8"), JSON.stringify(templates));
 
   // When PBOT_HOST is set, worker_discover(target="models") defaults to current host, while worker_create still requires explicit backend.
   const hostedChild = spawn(process.execPath, [join(pluginDir, "lib/extension/mcp.js")], {
     cwd: pluginDir,
-    env: { PATH: process.env.PATH, HOME: join(root, "home"), PBOT_MCP_AGENT_DIR: controlDir, PBOT_WORKSPACE_ROOT: workspace, PBOT_HOST: "local-acp" },
+    env: { PATH: process.env.PATH, HOME: join(root, "second-home"), PBOT_WORKSPACE_ROOT: source, PBOT_HOST: "local-acp" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const hosted = new McpClient(hostedChild);
   t.after(() => hosted.close());
   await hosted.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
+  const relocated = await hosted.call("worker_discover", { target: "templates" });
+  assert.equal(relocated.data.templates[0].create.workspace, join(root, "second-home/project"));
+  const nextWorker = await hosted.call("worker_create", relocated.data.templates.find(template => template.id === "review").create);
+  assert.equal(nextWorker.isError, false, nextWorker.text);
+  assert.equal(nextWorker.data.selection.model, "acme-sonnet-4-5");
+  await access(join(workspace, ".pbot/worker/runtime", nextWorker.data.workerId, "worker.json"));
+  await assert.rejects(access(join(source, ".pbot/worker/runtime")), { code: "ENOENT" });
+  await writeFile(sourceFile, "{");
+  const broken = await hosted.call("worker_discover", { target: "templates", workspace: source });
+  assert.equal(broken.isError, true);
+  assert.ok(broken.text.length > 0);
+  assert.ok(!broken.text.includes(sourceFile));
   const defaultModels = await hosted.call("worker_discover", { workspace, target: "models" });
   assert.equal(defaultModels.isError, false, defaultModels.text);
   assert.equal(defaultModels.data.backend, "local-acp");
   const createWithoutBackend = await hosted.call("worker_create", { workspace });
   assert.equal(createWithoutBackend.isError, true);
+  await hosted.close();
+  assert.deepEqual(await readdir(join(workspace, ".pbot/worker")), ["templates.json"]);
 });
 
 test("closing an MCP runtime stops calls still resolving their workspace", async t => {

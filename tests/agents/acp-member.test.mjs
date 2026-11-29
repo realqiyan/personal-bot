@@ -13,6 +13,7 @@ import * as dshMember from "../../dist/extension/hosts/dsh/acp-member.js";
 import { packageVersion } from "../../dist/common/version.js";
 import { resourceRoot } from "../../dist/common/paths.js";
 import { dshHost } from "../helpers/dsh-host.mjs";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 function messageText(message) { return message.content.filter(block => block.type === "text").map(block => block.text).join("\n"); }
 
@@ -20,6 +21,8 @@ async function fixture(t, backend, noSkills) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-acp-member-"))), id = randomUUID(), generation = randomUUID();
   const native = randomUUID(), role = randomUUID(), metadata = randomUUID(), method = randomUUID();
   await mkdir(join(root, ".pbot")); await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
+  const duty = randomUUID();
+  await writeWorkerTemplates(root, { review: { description: duty, create: { backend } } });
   await writeFile(join(root, "AGENTS.md"), native);
   await mkdir(join(root, "agents")); await writeFile(join(root, "agents/general-purpose.md"), role);
   await mkdir(join(root, ".agents/skills/local-check"), { recursive: true });
@@ -36,11 +39,11 @@ async function fixture(t, backend, noSkills) {
     for (const [key, value] of Object.entries(prior)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     await rm(root, { recursive: true, force: true });
   });
-  return { root, id, generation, files, request, native, role, metadata, method };
+  return { root, id, generation, files, request, native, role, metadata, method, duty };
 }
 
 for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes native resources (noSkills=${noSkills})`, async t => {
-  const { root, files, id, request, native, role, metadata, method } = await fixture(t, "pi", noSkills), agentDir = join(root, "pi"); await mkdir(agentDir);
+  const { root, files, id, request, native, role, metadata, method, duty } = await fixture(t, "pi", noSkills), agentDir = join(root, "pi"); await mkdir(agentDir);
   const settingsManager = SettingsManager.inMemory();
   const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, noExtensions: true, noSkills,
     extensionFactories: [piMember] });
@@ -55,6 +58,7 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
     const environment = JSON.parse(sections.pbot_environment);
     assert.deepEqual(environment, { host: "pi", workspaceRoot: root, resourceRoot });
     for (const marker of [native, role]) assert.equal(session.systemPrompt.split(marker).length - 1, 1);
+    assert.equal(session.systemPrompt.includes(duty), false);
     assert.equal(Object.hasOwn(sections, "pbot_team"), false);
     assert.equal(session.systemPrompt.includes(method), false);
     assert.equal(session.systemPrompt.includes(metadata), !noSkills);
@@ -88,7 +92,7 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
 });
 
 for (const noSkills of [false, true]) test(`dsh ACP member loads and refreshes native resources (noSkills=${noSkills})`, async t => {
-  const { root, files, id, request, native, role, method } = await fixture(t, "dsh", noSkills);
+  const { root, files, id, request, native, role, method, duty } = await fixture(t, "dsh", noSkills);
   const host = await dshHost(join(root, "sessions"), { presets: true });
   try {
     await host.ctx.plugin(dshMember);
@@ -106,6 +110,7 @@ for (const noSkills of [false, true]) test(`dsh ACP member loads and refreshes n
     assert.deepEqual(JSON.parse(environment.text), { host: "dsh", workspaceRoot: root, resourceRoot });
     const system = events.filter(event => event.type === "system/message").map(event => messageText(event.data.message)).join("\n");
     assert.equal(system.split(role).length - 1, 1);
+    assert.equal(JSON.stringify(events).includes(duty), false);
     const instructions = events.filter(event => event.type === "user/message" && event.data.source.kind === "agent-instructions");
     assert.equal(instructions.length, 1); assert.equal(messageText(instructions[0].data).split(native).length - 1, 1);
     const catalogs = events.filter(event => event.type === "user/message" && event.data.source.kind === "skill-catalog");

@@ -134,8 +134,11 @@ Ask the assistant to delegate to another harness (for example, "use Codex to imp
 /pbot worker overview
 /pbot worker backends
 /pbot worker models claude
+/pbot worker discover {"target":"templates"}
 /pbot worker create {"backend":"codex"}
 ```
+
+After you configure a worker template, you can delegate by name. For example, “Ask Payments Reviewer to review the refund changes.” The coordinator selects the template and sends the task to a worker in its designated workspace. [Worker template setup](docs/guides/cross-harness-workers.md#自定义-worker-模板)
 
 To use built-in ACP targets, install and authenticate the corresponding target CLI (`pi-acp`, `dsh`, `@agentclientprotocol/claude-agent-acp`, `agy`, `@agentclientprotocol/codex-acp`, or `qodercli`). To add any custom ACP v1 binary, declare it in `.pbot/config.json`:
 
@@ -230,7 +233,7 @@ Remove only the components you installed:
 
 Uninstalling never deletes your workspace materials (`AGENTS.md`, `areas/`, `projects/`, `knowledge/`, `providers/`, `scratch/`, `agents/`, `.agents/skills/`) or local state. If you want to remove Personal Bot state files as well:
 
-- Workspace state: `.pbot/` inside the workspace (contains `config.json`, `mcp.json`, `history/`, and `subagents/`)
+- The workspace stores configuration in `.pbot/config.json` and `.pbot/mcp.json`, saved worker templates in `.pbot/worker/templates.json`, worker runtime records in `.pbot/worker/runtime/`, and history in `.pbot/history/`.
 
 ## Documentation & Development
 

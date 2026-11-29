@@ -65,14 +65,9 @@ Host SDKs remain optional peer dependencies, never runtime dependencies. Do not 
 - **Avoid custom UI bloat**: Pi `/pbot` stays minimal (`init`, `status`, `history`, `worker`); dsh Web UI keeps only Workspace & History views. Routing preferences live in workspace materials, not hardcoded logic.
 - **Keep it simple**: delete dead code; do not add unused abstractions, upgrade frameworks, or file-hash checks.
 
-## Two Documentation Methodologies (Keep Strictly Separate)
+## Documentation
 
-1. **Developer & User Documentation (`AGENTS.md`, `README*.md`, `docs/`, `scripts/README.md`)**:
-   - Maintain current design goals, design methods, module boundaries, and operational instructions only.
-   - Consolidate and rewrite sections directly; delete obsolete constraints, historical patches, and test diaries (Git preserves history).
-2. **Model-Facing Runtime Materials (`resources/`)**:
-   - Read and follow [docs/architecture/model-instruction-guidelines.md](docs/architecture/model-instruction-guidelines.md) before changing anything in `resources/` or tool descriptions.
-   - State concrete actions, paths, and tool usage directly; load specialized methods on demand; never leak repository architecture, build details, or developer guidelines into model context.
+Update the relevant section of `AGENTS.md`, `README*.md`, `docs/`, or `scripts/README.md` when design decisions, module boundaries, build steps, or usage change. Merge duplicates and remove obsolete guidance.
 
 ## Style & Tests
 
