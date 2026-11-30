@@ -154,9 +154,9 @@ esac
     assert.equal(byHost.codex.scope, "project");
     assert.equal(byHost.antigravity.scope, "project");
 
-    // Verify Antigravity shared bundle & project .agents/plugins.json
+    // Verify Antigravity shared bundle & project .agents/plugins.json (absolute path, never literal ~)
     const agyPluginsJson = JSON.parse(await readFile(join(workspace, ".agents", "plugins.json"), "utf8"));
-    assert.deepEqual(agyPluginsJson.entries, [{ path: "~/.pbot/antigravity/plugins", include_only: ["personal-bot"] }]);
+    assert.deepEqual(agyPluginsJson.entries, [{ path: join(home, ".pbot", "antigravity", "plugins"), include_only: ["personal-bot"] }]);
     const sharedManifest = JSON.parse(await readFile(join(home, ".pbot", "antigravity", "plugins", "personal-bot", "plugin.json"), "utf8"));
     assert.equal(sharedManifest.name, "personal-bot");
 
@@ -227,6 +227,63 @@ exit 0
       const res = spawnSync(process.execPath, [cliEntry, removed], { env, encoding: "utf8" });
       assert.equal(res.status, 2);
     }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+    await rm(workspace, { recursive: true, force: true });
+    await rm(binDir, { recursive: true, force: true });
+  }
+});
+
+test("failed Antigravity project install preserves existing user plugin, Codex preserves single-quoted TOML and 0600 mode, and Qoder registers project marketplace on second project", async () => {
+  const { stat } = await import("node:fs/promises");
+  const { setCodexPluginEnabled, readCodexPluginEnabled } = await import("../../dist/integrations/installation/codex-plugin.js");
+  const home = await makeTempDir("pbot-safety-home-");
+  const workspace = await makeTempDir("pbot-safety-ws-");
+  const binDir = await makeTempDir("pbot-safety-bin-");
+  const logFile = join(home, "invocations.log");
+
+  try {
+    // 1. Invalid .agents/plugins.json must fail BEFORE uninstalling user-scope Antigravity plugin.
+    await mkdir(join(workspace, ".agents"), { recursive: true });
+    await writeFile(join(workspace, ".agents", "plugins.json"), "{invalid json", "utf8");
+    const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
+    await writeExecutable(binDir, "agy", `#!/bin/sh
+${logger}
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '[{"name":"personal-bot","version":"0.4.8","enabled":true}]\\n'
+fi
+exit 0
+`);
+    const env = { ...process.env, HOME: home, PATH: `${binDir}:${process.env.PATH ?? ""}` };
+    const failedAgy = spawnSync(process.execPath, [cliEntry, "install", "antigravity", "--workspace", workspace, "--json"], { env, encoding: "utf8" });
+    assert.equal(failedAgy.status, 1);
+    const agyLog = await readFile(logFile, "utf8").catch(() => "");
+    assert.doesNotMatch(agyLog, /agy plugin uninstall/);
+
+    // 2. Codex TOML single-quoted header must be updated in place (no duplicate table) and preserve 0600 permissions.
+    const tomlPath = join(home, ".codex", "config.toml");
+    await mkdir(join(home, ".codex"), { recursive: true });
+    await writeFile(tomlPath, "[plugins.'personal-bot@personal-bot']\nenabled = true\n", { encoding: "utf8", mode: 0o600 });
+    await chmod(tomlPath, 0o600);
+    await setCodexPluginEnabled(tomlPath, false);
+    const updatedToml = await readFile(tomlPath, "utf8");
+    assert.equal(updatedToml.match(/personal-bot@personal-bot/g)?.length, 1);
+    assert.equal(await readCodexPluginEnabled(tomlPath), false);
+    assert.equal((await stat(tomlPath)).mode & 0o777, 0o600);
+
+    // 3. Qoder second project still registers marketplace in project scope even when globally listed.
+    await writeExecutable(binDir, "qodercli", `#!/bin/sh
+${logger}
+case "$1 $2 $3" in
+  'plugin marketplace list') echo '[{"name":"personal-bot","source":{"repo":"realqiyan/personal-bot"}}]' ;;
+  'plugin list --json') echo '[]' ;;
+  'plugin install personal-bot@personal-bot') echo '{"ok":true,"pluginId":"personal-bot@personal-bot","version":"0.4.9"}' ;;
+esac
+`);
+    const qoderRun = spawnSync(process.execPath, [cliEntry, "install", "qoder", "--workspace", workspace, "--json"], { env, encoding: "utf8" });
+    assert.equal(qoderRun.status, 0, qoderRun.stderr + qoderRun.stdout);
+    const qoderLog = await readFile(logFile, "utf8");
+    assert.match(qoderLog, /qodercli plugin marketplace add realqiyan\/personal-bot --scope project/);
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(workspace, { recursive: true, force: true });

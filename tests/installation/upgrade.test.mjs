@@ -258,7 +258,53 @@ test("pbot update migrates a user-scoped Antigravity plugin to project shared di
   const sharedManifest = JSON.parse(await readFile(join(home, ".pbot/antigravity/plugins/personal-bot/plugin.json"), "utf8"));
   assert.equal(sharedManifest.version, currentVersion);
   const projectConfig = JSON.parse(await readFile(join(workspace, ".agents/plugins.json"), "utf8"));
-  assert.deepEqual(projectConfig.entries, [{ path: "~/.pbot/antigravity/plugins", include_only: ["personal-bot"] }]);
+  assert.deepEqual(projectConfig.entries, [{ path: join(home, ".pbot/antigravity/plugins"), include_only: ["personal-bot"] }]);
+});
+
+test("Codex doctor and upgrade distinguish cached-only workspaces and preserve user scope during plain upgrade", async () => {
+  const home = await makeTempDir("pbot-codex-scope-home-");
+  const wsA = await makeTempDir("pbot-codex-scope-a-");
+  const wsB = await makeTempDir("pbot-codex-scope-b-");
+  const binDir = await makeTempDir("pbot-codex-scope-bin-");
+  try {
+    await writeExecutable(binDir, "codex", `#!/bin/sh
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '{"installed":[{"pluginId":"personal-bot@personal-bot","version":"%s","installed":true,"enabled":false}]}\\n' ${JSON.stringify(currentVersion)}
+  exit 0
+fi
+exit 0
+`);
+    await mkdir(join(home, ".codex"), { recursive: true });
+    await writeFile(join(home, ".codex", "config.toml"), '[plugins."personal-bot@personal-bot"]\nenabled = false\n', "utf8");
+    await mkdir(join(wsA, ".codex"), { recursive: true });
+    await writeFile(join(wsA, ".codex", "config.toml"), '[plugins."personal-bot@personal-bot"]\nenabled = true\n', "utf8");
+    const env = { ...process.env, HOME: home, PATH: `${binDir}:${process.env.PATH ?? ""}` };
+
+    // Workspace B has no .codex/config.toml and global enabled=false -> doctor reports not-installed, upgrade skips without creating B/.codex/config.toml.
+    const docB = JSON.parse(spawnSync(process.execPath, [cliEntry, "doctor", "--workspace", wsB, "--json"], { env, encoding: "utf8" }).stdout);
+    assert.equal(docB.hosts.find(h => h.host === "codex").state, "not-installed");
+    const upB = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "codex", "--version", currentVersion, "--json"], { env, encoding: "utf8" }).stdout);
+    assert.equal(upB.results[0].state, "skipped");
+    await assert.rejects(readFile(join(wsB, ".codex", "config.toml"), "utf8"), { code: "ENOENT" });
+
+    // Workspace A with project enabled=true -> doctor reports project/ok.
+    const docA = JSON.parse(spawnSync(process.execPath, [cliEntry, "doctor", "--workspace", wsA, "--json"], { env, encoding: "utf8" }).stdout);
+    const codexA = docA.hosts.find(h => h.host === "codex");
+    assert.equal(codexA.state, "ok");
+    assert.equal(codexA.scope, "project");
+
+    // Plain upgrade in a user-scoped workspace preserves user scope without disabling global for other workspaces.
+    await writeFile(join(home, ".codex", "config.toml"), '[plugins."personal-bot@personal-bot"]\nenabled = true\n', "utf8");
+    const upUser = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "codex", "--version", currentVersion, "--json"], { env, encoding: "utf8" }).stdout);
+    assert.equal(upUser.results[0].state, "up-to-date");
+    assert.equal(upUser.results[0].scope, "user");
+    assert.match(await readFile(join(home, ".codex", "config.toml"), "utf8"), /enabled = true/);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+    await rm(wsA, { recursive: true, force: true });
+    await rm(wsB, { recursive: true, force: true });
+    await rm(binDir, { recursive: true, force: true });
+  }
 });
 
 test("upgraders skip hosts where personal-bot is not installed or uses non-npm custom source", async () => {

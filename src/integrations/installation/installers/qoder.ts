@@ -1,7 +1,13 @@
 import { valid } from "semver";
 import { object } from "../../../common/json.js";
 import type { HostInstaller } from "../../../model/installation.js";
-import { qoderMarketplace, qoderPluginId, qoderRepository, uninstallOtherQoderScopes } from "../qoder-plugin.js";
+import {
+  hasQoderScopedMarketplace,
+  qoderMarketplace,
+  qoderPluginId,
+  resolveQoderMarketplaceSource,
+  uninstallOtherQoderScopes,
+} from "../qoder-plugin.js";
 
 export const qoderInstaller: HostInstaller = {
   host: "qoder",
@@ -19,14 +25,19 @@ export const qoderInstaller: HostInstaller = {
     const raw = await context.run(cli, ["plugin", "marketplace", "list", "--json"], context.workspace);
     const markets: unknown = JSON.parse(raw);
     if (!Array.isArray(markets)) throw new Error("无法读取 Qoder 市场列表。");
-    if (!markets.some(item => object(item) && item.name === qoderMarketplace)) {
-      await context.run(cli, ["plugin", "marketplace", "add", qoderRepository, "--scope", scope], context.workspace);
+    const hasGlobalMarket = markets.some(item => object(item) && item.name === qoderMarketplace);
+    const needsScopedMarket = (scope === "project" || scope === "local")
+      ? !(await hasQoderScopedMarketplace(context.workspace, scope))
+      : !hasGlobalMarket;
+    if (needsScopedMarket) {
+      const source = resolveQoderMarketplaceSource(markets);
+      await context.run(cli, ["plugin", "marketplace", "add", source, "--scope", scope], context.workspace);
     }
-    await uninstallOtherQoderScopes(context, cli, scope);
     const result: unknown = JSON.parse(await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", scope, "--json"], context.workspace));
     if (!object(result) || result.ok !== true || result.pluginId !== qoderPluginId || typeof result.version !== "string" || !valid(result.version)) {
       throw new Error(`Qoder 未返回 ${qoderPluginId} 的安装版本。`);
     }
+    await uninstallOtherQoderScopes(context, cli, scope);
     return {
       host: this.host,
       state: "installed",

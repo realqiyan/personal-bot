@@ -14,12 +14,12 @@ export const claudeInstaller: HostInstaller = {
         detail: "未找到 Claude Code CLI（claude）。请先安装 Claude Code 后重试。",
       };
     }
-    await uninstallOtherClaudeScopes(context, claude, scope);
     await context.run(
       claude,
       ["plugin", "install", "personal-bot", "--marketplace", claudeMarketplace, "--scope", scope, "--yes"],
       context.workspace,
     );
+    await uninstallOtherClaudeScopes(context, claude, scope);
     return {
       host: this.host,
       state: "installed",

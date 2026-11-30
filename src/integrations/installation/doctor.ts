@@ -8,7 +8,13 @@ import {
   readAntigravityManifestVersion,
 } from "./antigravity-plugin.js";
 import { parseClaudePluginList, selectClaudePlugin } from "./claude-plugin.js";
-import { codexPluginId, codexProjectConfigPath, installedCodexPlugin, readCodexPluginEnabled } from "./codex-plugin.js";
+import {
+  codexPluginId,
+  codexProjectConfigPath,
+  codexUserConfigPath,
+  installedCodexPlugin,
+  readCodexPluginEnabled,
+} from "./codex-plugin.js";
 import { installedPiPackage } from "./pi-package.js";
 import { findQoderPlugin, localQoderDetail, qoderPluginId } from "./qoder-plugin.js";
 import { parseDshVersion } from "./upgraders/dsh.js";
@@ -70,7 +76,18 @@ async function inspectCodex(context: HostDoctorContext): Promise<HostDoctorResul
   const plugin = await installedCodexPlugin(context, codex);
   if (!plugin) return { host: "codex", mode: "thin-shell", state: "not-installed", scope: "project", detail: `未安装 ${codexPluginId}。` };
   const projectEnabled = (await readCodexPluginEnabled(codexProjectConfigPath(context.workspace))) === true;
-  const scope = projectEnabled && !plugin.enabled ? "project" : "user";
+  const userEnabledFile = await readCodexPluginEnabled(codexUserConfigPath(context.env));
+  const userEnabled = userEnabledFile !== undefined ? userEnabledFile : plugin.enabled;
+  if (!projectEnabled && !userEnabled) {
+    return {
+      host: "codex",
+      mode: "thin-shell",
+      state: "not-installed",
+      scope: "project",
+      detail: `当前工作区未启用 ${codexPluginId}（仅存在已停用的全局缓存）。`,
+    };
+  }
+  const scope = projectEnabled ? "project" : "user";
   return checkVersion("codex", "thin-shell", scope, plugin.version);
 }
 

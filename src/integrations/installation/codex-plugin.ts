@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { valid } from "semver";
@@ -28,8 +28,8 @@ function escapeRegExp(value: string): string {
 }
 
 function pluginSectionPattern(pluginId: string): RegExp {
-  const quoted = escapeRegExp(JSON.stringify(pluginId));
-  return new RegExp(`^\\s*\\[plugins\\.${quoted}\\]\\s*(?:#.*)?$`);
+  const escaped = escapeRegExp(pluginId);
+  return new RegExp(`^\\s*\\[\\s*plugins\\s*\\.\\s*(?:"${escaped}"|'${escaped}')\\s*\\]\\s*(?:#.*)?$`);
 }
 
 function findPluginSectionBounds(lines: readonly string[], pluginId: string): { start: number; end: number } | undefined {
@@ -55,11 +55,23 @@ async function readOptionalToml(filePath: string): Promise<string | undefined> {
   }
 }
 
-async function writeTomlAtomic(filePath: string, content: string): Promise<void> {
+async function readFileMode(filePath: string): Promise<number | undefined> {
+  try {
+    return (await stat(filePath)).mode & 0o777;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+async function writeTomlAtomic(filePath: string, content: string, defaultMode?: number): Promise<void> {
+  const existingMode = await readFileMode(filePath);
+  const targetMode = existingMode ?? defaultMode;
   await mkdir(dirname(filePath), { recursive: true });
   const temp = join(dirname(filePath), `.pbot-toml-${randomUUID()}`);
   try {
-    await writeFile(temp, content, "utf8");
+    await writeFile(temp, content, { encoding: "utf8", ...(targetMode !== undefined ? { mode: targetMode } : {}) });
+    if (targetMode !== undefined) await chmod(temp, targetMode);
     await rename(temp, filePath);
   } catch (error) {
     await rm(temp, { force: true }).catch(() => {});

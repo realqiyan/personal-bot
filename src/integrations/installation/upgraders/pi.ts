@@ -43,9 +43,6 @@ export const piUpgrader: HostUpgrader = {
         detail: `已安装 ${current}，需要 Pi CLI（pi）才能升级到 ${context.targetVersion}。`,
       };
     }
-    if (hasOther) {
-      await context.run(pi, ["remove", ...(other.scope === "local" ? ["--local"] : []), "npm:personal-bot"], context.workspace);
-    }
     await context.run(pi, ["install", ...(targetScope === "local" ? ["--local"] : []), `npm:personal-bot@${context.targetVersion}`], context.workspace);
     const installed = await readPiVersion(target.directory);
     if (installed !== context.targetVersion) {
@@ -57,6 +54,9 @@ export const piUpgrader: HostUpgrader = {
         ...(installed ? { version: installed } : {}),
         detail: `Pi 安装目录中的实际版本为 ${installed ?? "未安装"}，目标版本为 ${context.targetVersion}。`,
       };
+    }
+    if (hasOther) {
+      await context.run(pi, ["remove", ...(other.scope === "local" ? ["--local"] : []), "npm:personal-bot"], context.workspace);
     }
     return {
       host: this.host,

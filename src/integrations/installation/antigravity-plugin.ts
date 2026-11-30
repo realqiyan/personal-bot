@@ -94,7 +94,18 @@ async function writeTextAtomic(filePath: string, content: string): Promise<void>
 export async function hasProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   const data = await readPluginsJson(workspace);
   if (!data || !Array.isArray(data.entries)) return false;
+  const sharedDir = antigravitySharedPluginsDir(env);
+  return data.entries.some(entry => object(entry) && entry.path === sharedDir);
+}
+
+export async function hasAnyProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+  const data = await readPluginsJson(workspace);
+  if (!data || !Array.isArray(data.entries)) return false;
   return data.entries.some(entry => isSharedEntry(entry, env));
+}
+
+export async function validateProjectAntigravityConfig(workspace: string): Promise<void> {
+  await readPluginsJson(workspace);
 }
 
 export async function ensureProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<void> {
@@ -104,7 +115,7 @@ export async function ensureProjectAntigravityConfig(workspace: string, env: Nod
     ...data,
     entries: [
       ...existing,
-      { path: antigravitySharedRelativePath, include_only: [antigravityPluginName] },
+      { path: antigravitySharedPluginsDir(env), include_only: [antigravityPluginName] },
     ],
   };
   await writeTextAtomic(antigravityProjectConfigPath(workspace), JSON.stringify(next, null, 2) + "\n");

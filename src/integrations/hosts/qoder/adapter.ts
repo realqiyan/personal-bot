@@ -5,6 +5,7 @@ const boundWorkspaceRoot = () => process.env.QODER_PROJECT_DIR || process.env.PB
 
 export const qoderAdapter: PluginHostAdapter = {
   host: "qoder",
+  mcpClientRoots: true,
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
   indexBundledSkills: true,

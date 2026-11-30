@@ -19,7 +19,6 @@ import { checkInstalledVersion, marketplaceUpdate } from "../upgrade-version.js"
 export const codexUpgrader: HostUpgrader = {
   host: "codex",
   async upgrade(context) {
-    const targetScope = context.options.scope === "user" ? "user" : "project";
     const codex = context.env.PBOT_CODEX_COMMAND || await context.findExecutable("codex");
     if (!codex) return { host: this.host, state: "skipped", detail: "未找到 Codex CLI（codex），已跳过。" };
     const plugin = await installedCodexPlugin(context, codex);
@@ -30,6 +29,12 @@ export const codexUpgrader: HostUpgrader = {
     const projectEnabled = (await readCodexPluginEnabled(projectConfig)) === true;
     const userEnabledFile = await readCodexPluginEnabled(userConfig);
     const userEnabled = userEnabledFile !== undefined ? userEnabledFile : plugin.enabled;
+    if (!projectEnabled && !userEnabled && !context.options.scope) {
+      return { host: this.host, state: "skipped", detail: `当前工作区未启用 ${codexPluginId}（仅存在已停用的全局缓存），已跳过。` };
+    }
+    const targetScope = context.options.scope
+      ? (context.options.scope === "user" ? "user" : "project")
+      : (projectEnabled ? "project" : "user");
     const scopeAligned = targetScope === "project" ? (!userEnabled && projectEnabled) : (userEnabled && !projectEnabled);
     const previous = { host: this.host, previousVersion: plugin.version, version: plugin.version, scope: targetScope };
     const current = checkInstalledVersion(this.host, targetScope, plugin.version, context.targetVersion, Boolean(context.forcePlugins) || !scopeAligned);

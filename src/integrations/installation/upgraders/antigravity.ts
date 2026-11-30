@@ -1,15 +1,17 @@
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
 import {
   antigravitySharedPluginDir,
-  antigravitySharedRelativePath,
+  antigravitySharedPluginsDir,
   ensureProjectAntigravityConfig,
   findUserAntigravityPlugin,
+  hasAnyProjectAntigravityConfig,
   hasProjectAntigravityConfig,
   parseAntigravityPluginList,
   readAntigravityManifestVersion,
   removeProjectAntigravityConfig,
   stageAntigravitySharedBundle,
   uninstallUserAntigravityPlugin,
+  validateProjectAntigravityConfig,
 } from "../antigravity-plugin.js";
 import { installNpmPlugin } from "../npm-plugin.js";
 import { checkInstalledVersion } from "../upgrade-version.js";
@@ -39,10 +41,11 @@ export const antigravityUpgrader: HostUpgrader = {
       };
     }
     const projectConfigured = await hasProjectAntigravityConfig(context.workspace, context.env);
-    const sharedVersion = projectConfigured
+    const anyProjectConfigured = projectConfigured || await hasAnyProjectAntigravityConfig(context.workspace, context.env);
+    const sharedVersion = anyProjectConfigured
       ? await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env))
       : undefined;
-    if (!projectConfigured && !userEntry) {
+    if (!anyProjectConfigured && !userEntry) {
       return {
         host: this.host,
         state: "skipped",
@@ -51,13 +54,13 @@ export const antigravityUpgrader: HostUpgrader = {
     }
 
     const installedVersion = scope === "project" ? (sharedVersion ?? userEntry?.version) : (userEntry?.version ?? sharedVersion);
-    const scopeAligned = scope === "project" ? (projectConfigured && !userEntry) : (Boolean(userEntry) && !projectConfigured);
+    const scopeAligned = scope === "project" ? (projectConfigured && !userEntry) : (Boolean(userEntry) && !anyProjectConfigured);
     const current = checkInstalledVersion(this.host, scope, installedVersion, context.targetVersion, Boolean(context.forcePlugins) || !scopeAligned);
     if (current) return current;
 
     const previous = { host: this.host, scope, ...(installedVersion ? { previousVersion: installedVersion } : {}) };
     if (scope === "project") {
-      if (userEntry) await uninstallUserAntigravityPlugin(context, agy);
+      await validateProjectAntigravityConfig(context.workspace);
       await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json", async dir => {
         await stageAntigravitySharedBundle(dir, context.env);
         return "";
@@ -70,14 +73,14 @@ export const antigravityUpgrader: HostUpgrader = {
           detail: `Antigravity 共享目录中的实际版本为 ${version ?? "未知"}，目标版本为 ${context.targetVersion}。`,
         };
       }
+      if (userEntry) await uninstallUserAntigravityPlugin(context, agy);
       return {
         ...previous, state: "updated", version,
-        detail: `已更新 Antigravity 共享插件（${antigravitySharedRelativePath}）到 ${version}，并在 .agents/plugins.json 中启用。`,
+        detail: `已更新 Antigravity 共享插件（${antigravitySharedPluginsDir(context.env)}）到 ${version}，并在 .agents/plugins.json 中启用。`,
         nextStep: "重启 Antigravity 会话使新版本生效。",
       };
     }
 
-    if (projectConfigured) await removeProjectAntigravityConfig(context.workspace, context.env);
     await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json",
       dir => context.run(agy, ["plugin", "install", dir], context.workspace));
     const version = (await findUserAntigravityPlugin(context, agy))?.version;
@@ -87,6 +90,7 @@ export const antigravityUpgrader: HostUpgrader = {
         detail: `Antigravity 的实际安装版本为 ${version ?? "未知"}，目标版本为 ${context.targetVersion}。`,
       };
     }
+    if (anyProjectConfigured) await removeProjectAntigravityConfig(context.workspace, context.env);
     return {
       ...previous, state: "updated", version,
       detail: `已通过 agy plugin install 更新用户级插件到 ${version}。`,

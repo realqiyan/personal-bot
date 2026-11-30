@@ -32,13 +32,13 @@ export const qoderUpgrader: HostUpgrader = {
     if (current) return current;
 
     await context.run(cli, ["plugin", "marketplace", "update", qoderMarketplace], context.workspace);
-    if (hasOtherScopes) {
-      await uninstallOtherQoderScopes(context, cli, targetScope);
-    }
     if (inTarget) {
       await context.run(cli, ["plugin", "update", qoderPluginId, "--scope", targetScope], context.workspace);
     } else {
       await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", targetScope, "--json"], context.workspace);
+    }
+    if (hasOtherScopes) {
+      await uninstallOtherQoderScopes(context, cli, targetScope);
     }
     const updated = (await listQoderPlugins(context, cli)).find(entry => entry.id === qoderPluginId && entry.scope === targetScope);
     if (!updated) throw new Error(`无法确认 ${qoderPluginId} 在 ${targetScope} 作用域的安装版本。`);

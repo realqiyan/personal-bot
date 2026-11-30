@@ -79,6 +79,13 @@ test("the root release script synchronizes Git plugins and the npm lockfile in a
   const env = { HOME: root, PATH: [bin, process.env.PATH].join(delimiter), PLUGIN_ROOT: pluginRoot, QODER_PLUGIN_ROOT: pluginRoot,
     npm_config_cache: join(root, "empty-cache"), npm_config_offline: "true" };
   const start = JSON.stringify({ hook_event_name: "SessionStart", cwd });
+  // Disabled workspace hooks must pass through locally without invoking an old CLI or npx.
+  const claudeHook = (await read("plugin/hooks/hooks.json")).hooks.SessionStart[0].hooks[0];
+  assert.deepEqual(JSON.parse(execFileSync("sh", claudeHook.args.map(arg => arg.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)), {
+    cwd, env, input: start, stdio: "pipe", encoding: "utf8",
+  })), {});
+  await mkdir(join(cwd, ".pbot"), { recursive: true });
+  await writeFile(join(cwd, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   const rejectsOldCli = (args, input, extraEnv = {}, diagnostic = manifest.version) => assert.throws(() => execFileSync("sh", args, {
     cwd, env: { ...env, ...extraEnv }, input, stdio: "pipe", encoding: "utf8",
   }), error => error.status === 1 && error.stdout === "" && error.stderr.includes(diagnostic));
@@ -86,7 +93,6 @@ test("the root release script synchronizes Git plugins and the npm lockfile in a
     const { hooks } = await read(`plugin/hooks/${host}.json`);
     rejectsOldCli(["-c", hooks.SessionStart[0].hooks[0].command], start);
   }
-  const claudeHook = (await read("plugin/hooks/hooks.json")).hooks.SessionStart[0].hooks[0];
   rejectsOldCli(claudeHook.args.map(arg => arg.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)), start);
   for (const path of ["plugin/.mcp.json", "plugin/mcp/codex.json", "plugin/mcp/qoder.json"]) {
     const mcp = (await read(path)).mcpServers.pbot;

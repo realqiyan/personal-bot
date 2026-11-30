@@ -1,12 +1,13 @@
 import { join } from "node:path";
 import type { HostInstallContext, HostInstaller, HostInstallResult } from "../../../model/installation.js";
 import {
-  antigravitySharedRelativePath,
+  antigravitySharedPluginsDir,
   ensureProjectAntigravityConfig,
   readAntigravityManifestVersion,
   removeProjectAntigravityConfig,
   stageAntigravitySharedBundle,
   uninstallUserAntigravityPlugin,
+  validateProjectAntigravityConfig,
 } from "../antigravity-plugin.js";
 
 export const antigravityInstaller: HostInstaller = {
@@ -33,8 +34,8 @@ export const antigravityInstaller: HostInstaller = {
       };
     }
     if (scope === "user") {
-      await removeProjectAntigravityConfig(context.workspace, context.env);
       await context.run(agy, ["plugin", "install", pluginDir], context.workspace);
+      await removeProjectAntigravityConfig(context.workspace, context.env);
       return {
         host: this.host,
         state: "installed",
@@ -44,15 +45,17 @@ export const antigravityInstaller: HostInstaller = {
         nextStep: "在 Antigravity 目标工作区执行 pbot init 启用 Personal Bot。",
       };
     }
-    await uninstallUserAntigravityPlugin(context, agy);
+    // Validate and prepare the project installation before removing any existing user-scope plugin.
+    await validateProjectAntigravityConfig(context.workspace);
     await stageAntigravitySharedBundle(pluginDir, context.env);
     await ensureProjectAntigravityConfig(context.workspace, context.env);
+    await uninstallUserAntigravityPlugin(context, agy);
     return {
       host: this.host,
       state: "installed",
       version: bundledVersion,
       scope: "project",
-      detail: `已将 Antigravity 插件（${bundledVersion}）安装到共享目录 ${antigravitySharedRelativePath}，并在 .agents/plugins.json 中启用。`,
+      detail: `已将 Antigravity 插件（${bundledVersion}）安装到共享目录 ${antigravitySharedPluginsDir(context.env)}，并在 .agents/plugins.json 中启用。`,
       nextStep: "在目标工作区执行 pbot init 启用 Personal Bot。",
     };
   },

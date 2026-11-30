@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { valid } from "semver";
 import { object } from "../../common/json.js";
 import type { HostInstallContext } from "../../model/installation.js";
@@ -47,8 +49,36 @@ export async function findQoderPlugin(context: QoderContext, cli: string): Promi
 
 export async function uninstallOtherQoderScopes(context: QoderContext, cli: string, targetScope: string): Promise<void> {
   const matches = await listQoderPlugins(context, cli);
+  let removedAny = false;
   for (const entry of matches) {
     if (entry.id === qoderPluginId && entry.scope === targetScope) continue;
     await context.run(cli, ["plugin", "uninstall", entry.id, "--scope", entry.scope, "--keep-data"], context.workspace);
+    removedAny = true;
   }
+  if (removedAny) {
+    // Uninstalling another scope can clear the enabled flag on the target scope in Qoder CLI.
+    await context.run(cli, ["plugin", "enable", qoderPluginId, "--scope", targetScope], context.workspace).catch(() => {});
+  }
+}
+
+export async function hasQoderScopedMarketplace(workspace: string, scope: string): Promise<boolean> {
+  if (scope !== "project" && scope !== "local") return false;
+  const file = join(workspace, ".qoder", scope === "local" ? "settings.local.json" : "settings.json");
+  try {
+    const data: unknown = JSON.parse(await readFile(file, "utf8"));
+    return object(data) && object(data.extraKnownMarketplaces) && object(data.extraKnownMarketplaces[qoderMarketplace]);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    return false;
+  }
+}
+
+export function resolveQoderMarketplaceSource(markets: readonly unknown[]): string {
+  const existing = markets.find(item => object(item) && item.name === qoderMarketplace);
+  if (object(existing) && object(existing.source)) {
+    if (typeof existing.source.repo === "string" && existing.source.repo) return existing.source.repo;
+    if (typeof existing.source.url === "string" && existing.source.url) return existing.source.url;
+    if (typeof existing.source.path === "string" && existing.source.path) return existing.source.path;
+  }
+  return qoderRepository;
 }

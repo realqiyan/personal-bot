@@ -53,9 +53,6 @@ export const claudeUpgrader: HostUpgrader = {
     if (marketplace) {
       await context.run(claude, ["plugin", "marketplace", "update", marketplace], context.workspace);
     }
-    if (hasOtherScopes) {
-      await uninstallOtherClaudeScopes(context, claude, targetScope);
-    }
     if (inTarget) {
       await context.run(claude, ["plugin", "update", inTarget.id, "--yes", "--scope", targetScope], context.workspace);
     } else if (marketplace) {
@@ -66,6 +63,9 @@ export const claudeUpgrader: HostUpgrader = {
         ["plugin", "install", "personal-bot", "--marketplace", claudeMarketplace, "--scope", targetScope, "--yes"],
         context.workspace,
       );
+    }
+    if (hasOtherScopes) {
+      await uninstallOtherClaudeScopes(context, claude, targetScope);
     }
     const refreshed = await listClaudePlugins(context, claude);
     const updated = refreshed.find(item => (item.scope ?? "user") === targetScope);

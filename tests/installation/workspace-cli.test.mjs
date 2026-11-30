@@ -251,7 +251,7 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
     });
     assert.deepEqual(JSON.parse((await exec("agy", ["plugin", "list", "--json"], { cwd, env })).stdout), []);
     assert.equal(JSON.parse(await readFile(join(env.HOME, ".pbot/antigravity/plugins/personal-bot/plugin.json"), "utf8")).version, version);
-    assert.ok(JSON.parse(await readFile(join(workspace, ".agents/plugins.json"), "utf8")).entries.some(e => e.path === "~/.pbot/antigravity/plugins"));
+    assert.ok(JSON.parse(await readFile(join(workspace, ".agents/plugins.json"), "utf8")).entries.some(e => e.path === join(env.HOME, ".pbot/antigravity/plugins")));
   }
   const fresh = join(cwd, "untouched");
   await assert.rejects(run(["init", "--workspace", fresh], { env: { ...offline, PBOT_PLUGIN_VERSION: `${major}.${minor + 11}.0` } }));

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { HistoryFiles } from "../../dist/storage/history-files.js";
 import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
@@ -108,6 +108,15 @@ for (const host of ["codex", "qoder"]) {
     assert.match(raw.exchanges[0].text, /input[\s\S]+answer/);
     assert.match(raw.exchanges[1].text, /follow up[\s\S]+second answer/);
 
+    // Offline disabled workspace hook returns {} cleanly without invoking pbot or npx.
+    const disabledWs = join(root, "disabled-offline");
+    await mkdir(disabledWs);
+    const offlineEnv = { HOME: root, PATH: dirname(process.execPath) + ":/usr/bin:/bin", [rootVariable]: installed, npm_config_offline: "true", npm_config_cache: join(root, "empty-npm-cache") };
+    const offlineOut = execFileSync("sh", ["-c", hooks.SessionStart[0].hooks[0].command], {
+      cwd: disabledWs, env: offlineEnv, input: JSON.stringify({ cwd: disabledWs, hook_event_name: "SessionStart", source: "startup" }), encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(offlineOut), {});
+
     const { pbot } = JSON.parse(await readFile(join(installed, "mcp", `${host}.json`), "utf8")).mcpServers;
     assert.equal(pbot.env.PBOT_HOST, host);
     env.CLAUDE_PROJECT_DIR = root;
@@ -118,6 +127,17 @@ for (const host of ["codex", "qoder"]) {
     const tools = mcp("tools/list", {}).tools.map(tool => tool.name);
     assert.deepEqual(tools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_output", "worker_request", "worker_response"].sort());
     assert.equal(mcp("tools/call", { name: "history_search", arguments: {} }).isError, true);
+    if (host === "qoder") {
+      // Without QODER_PROJECT_DIR/PBOT_WORKSPACE_ROOT, Qoder MCP must not fall back to cwd (enabled workspace); it requires roots/list.
+      const unboundEnv = { ...env, ...pbot.env };
+      delete unboundEnv.QODER_PROJECT_DIR;
+      delete unboundEnv.PBOT_WORKSPACE_ROOT;
+      const unboundTools = JSON.parse(execFileSync(pbot.command, pbot.args, {
+        input: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} }) + "\n",
+        cwd: workspace, env: unboundEnv, encoding: "utf8",
+      })).result.tools;
+      assert.deepEqual(unboundTools, []);
+    }
     await writeFile(config, '{"enabled":false}');
     assert.deepEqual(mcp("tools/list", {}).tools, []);
     assert.equal(mcp("initialize", {}).instructions, "");
@@ -200,6 +220,7 @@ test("Qoder's repository marketplace and desktop ZIP carry the same native plugi
       jsonrpc: "2.0", id: 1, method: "initialize", params: {},
     });
     assert.equal(response.result.serverInfo.name, "personal-bot");
+    assert.equal(response.result.instructions, "");
   }
 });
 
