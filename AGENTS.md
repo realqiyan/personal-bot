@@ -38,7 +38,9 @@ Run before submission (see [scripts/README.md](scripts/README.md) for granular b
 
 - `npm run check`: version sync check, TypeScript typecheck, and `dependency-cruiser` boundaries.
 - `npm test`: builds `dist/` and `lib/`, then runs all Node tests serially.
-- Test Personal Bot with the build and plugin files from the current checkout. Invoke `node ./bin/pbot.mjs` directly, or put a temporary `pbot` link to that entrypoint first on `PATH` for host and launcher tests. Verify the resolved executable and version before running tests. Do not use a pre-existing local or global Personal Bot installation. Tests that exercise installation or upgrades should use isolated fixtures.
+- In the checkout, rebuild changed sources with `npm run build` and set `repo=$(git rev-parse --show-toplevel)` before entering a fixture. Run CLI tests with `node "$repo/bin/pbot.mjs"`.
+  - For direct MCP probes, launch `node "$repo/lib/extension/mcp.js"` and send calls over its stdio. Set `PBOT_WORKSPACE_ROOT` for a fixed workspace. Keep the coding session's existing Personal Bot tools out of these probes. [Stdio client](tests/helpers/mcp-client.mjs)
+  - Load the checkout plugin in an isolated host profile. Match the running server's path and version to the checkout or fixture package. For normal launches, link `pbot` to the checkout CLI in a temporary directory first on the launcher's `PATH`. For `npx` fallback, use a fixture with no compatible `pbot` on that `PATH`. Isolate installation and upgrade tests.
 - Native plugin validations (when `plugin/` or `lib/antigravity-plugin/` changes):
   - `agy plugin validate --strict ./lib/antigravity-plugin --json`
   - `qodercli plugin validate --strict ./plugin --json`
