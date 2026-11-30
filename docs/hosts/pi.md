@@ -28,7 +28,7 @@ pi
 | `/reload` | Pi 原生命令，重载扩展、资源与 `.pbot/config.json` |
 
 已启用工作区向模型暴露：
-- **MCP 工具 `worker_*`**（`worker_create` / `worker_close` / `worker_request` / `worker_response` / `worker_output` / `worker_discover`，通过 `pbot` MCP 服务自动注册，直连共享 `lib/extension/mcp.js`）：用于调度其他 ACP Harness，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
+- **MCP 工具 `worker_*`**（`worker_create` / `worker_close` / `worker_request` / `worker_response` / `worker_output` / `worker_discover`，在 `features.workers` 开启时通过 `pbot` MCP 服务自动注册，直连共享 `lib/extension/mcp.js`）：用于调度其他 ACP Harness，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
 - **原生工具 `pbot_history`**：搜索与读取本工作区历史归档，详见[历史对话](../guides/history.md)。
 
 未启用或配置损坏时，Personal Bot 保持休眠，不注入提示词、不注册技能与工具，也不挂载 MCP 服务；状态栏提示 `/pbot init` 或配置错误。

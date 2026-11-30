@@ -142,6 +142,7 @@ process.stdin.on("data", c => {
     if (msg.method === "initialize") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "mini", version: "1.0.0" } } }) + "\\n");
     else if (msg.method === "tools/list") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "ping_tool", description: "Ping", inputSchema: { type: "object" } }] } }) + "\\n");
     else if (msg.method === "tools/call") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "pong" }] } }) + "\\n");
+    else process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Method not found" } }) + "\\n");
   }
 });
 `, { mode: 0o755 }),
@@ -190,6 +191,20 @@ process.stdin.on("data", c => {
     const found = await host.ctx.commands.execute(workerOnlyHandle.agent, '/pbot worker discover {"target":"templates"}', [], signal);
     assert.equal(JSON.parse(found.result.text).templates[0].description, duty);
 
+    await writeFile(workspaceConfigPath(fullWs), JSON.stringify({ enabled: true, features: { workers: false } }));
+    await writeWorkerTemplates(fullWs, { reviewer: { description: duty, create: { backend: "dsh" } } });
+    const noWorkers = await create(fullWs);
+    const otherTools = host.ctx.tools.definitions(noWorkers.agent).map(tool => tool.name);
+    assert.ok(otherTools.includes("mcp__mini__ping_tool"));
+    assert.ok(otherTools.includes("pbot_history"));
+    assert.equal(otherTools.some(name => name.startsWith("mcp__pbot__worker_")), false);
+    const prompt = await host.ctx.systemPrompt.assemble(assembleContextFor(noWorkers.agent, signal));
+    assert.ok(prompt.sections.some(section => section.name === "pbot:role"));
+    assert.ok(prompt.sections.every(section => !section.text.includes(duty)));
+    await assert.rejects(host.ctx.commands.execute(noWorkers.agent, "/pbot worker status", [], signal),
+      error => error.message.includes(fullWs));
+    await noWorkers.dispose();
+
     await extension.dispose();
     await fullHandle.dispose();
     await workerOnlyHandle.dispose();
@@ -198,4 +213,43 @@ process.stdin.on("data", c => {
     for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("dsh serves workspace history without native session query or skills services", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-dsh-minimal-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const env = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME, DSH_HOME: process.env.DSH_HOME };
+  Object.assign(process.env, { HOME: join(root, "user"), XDG_DATA_HOME: join(root, "user/data"), DSH_HOME: join(root, "home") });
+  t.after(() => {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const host = await dshHost(join(root, "sessions"), { skills: false, sessionQuery: false });
+  try {
+    await mkdir(join(root, ".pbot"));
+    await writeFile(workspaceConfigPath(root), JSON.stringify({ enabled: true, features: { workers: false, mcp: false } }));
+    await host.ctx.plugin(pbot);
+    const handle = await host.ctx.agents.create({
+      sessionId: randomUUID(), meta: { cwd: root }, agentOptions: { provider: "unconfigured", model: "none" },
+    });
+    try {
+      const reply = await host.ctx.commands.execute(handle.agent, "/pbot history status", [], new AbortController().signal);
+      assert.equal(reply.result.kind, "success");
+      assert.equal(JSON.parse(reply.result.text).rawCount, 0);
+      const historyRegistered = () => host.ctx.tools.definitions(handle.agent).some(tool => tool.name === "pbot_history");
+      assert.ok(historyRegistered());
+      const context = await host.ctx.systemPrompt.assemble(assembleContextFor(handle.agent, new AbortController().signal));
+      assert.ok(context.sections.some(section => section.name === "pbot:workspace"));
+      const { default: Skills } = await import("@deepseek-ai/dsh-skill");
+      const skills = await host.ctx.plugin(Skills);
+      try {
+        await t.waitFor(async () => {
+          const list = await skills.ctx.skills.list({ scope: handle.agent, cwd: root });
+          assert.ok(list.some(item => item.provider === "pbot"));
+        }, { interval: 10, timeout: 3000 });
+      } finally { await skills.dispose(); }
+      assert.ok(historyRegistered());
+    } finally { await handle.dispose(); }
+  } finally { await host.close(); }
 });

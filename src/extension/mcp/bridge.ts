@@ -28,9 +28,20 @@ interface JsonRpcResponse {
 interface DownstreamClient {
   readonly fingerprint: string;
   readonly alive: boolean;
-  request(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  request(method: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
   notifyInitialized(): void | Promise<void>;
   close(): Promise<void>;
+}
+
+/** Each caller can leave a shared handshake independently. */
+function waitForHandshake(handshake: Promise<string | undefined>, signal?: AbortSignal): Promise<string | undefined> {
+  if (!signal) return handshake;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    handshake.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 async function initialize(client: DownstreamClient): Promise<string | undefined> {
@@ -52,7 +63,7 @@ class StdioMcpClient implements DownstreamClient {
   readonly fingerprint: string;
   readonly #server: ResolvedWorkspaceMcpStdioServer;
   readonly #child: ChildProcessWithoutNullStreams;
-  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   readonly #exited: Promise<void>;
   #nextId = 1;
   #buffer = "";
@@ -90,11 +101,8 @@ class StdioMcpClient implements DownstreamClient {
 
   #failAll(error: Error) {
     this.#alive = false;
-    for (const [id, entry] of this.#pending) {
-      clearTimeout(entry.timer);
-      entry.reject(error);
-      this.#pending.delete(id);
-    }
+    for (const entry of this.#pending.values()) entry.reject(error);
+    this.#pending.clear();
   }
 
   #onData(chunk: string) {
@@ -111,7 +119,6 @@ class StdioMcpClient implements DownstreamClient {
       const entry = this.#pending.get(parsed.id);
       if (!entry) continue;
       this.#pending.delete(parsed.id);
-      clearTimeout(entry.timer);
       const response = parsed as JsonRpcResponse;
       if (response.error) entry.reject(rpcError(this.#server.name, "request", response.error));
       else entry.resolve(response.result);
@@ -124,24 +131,30 @@ class StdioMcpClient implements DownstreamClient {
     }
   }
 
-  request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    if (!this.alive) return Promise.reject(new Error(`MCP 服务 "${this.#server.name}" 连接已断开。`));
+  async request(method: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted();
+    requireThat(this.alive, `MCP 服务 "${this.#server.name}" 连接已断开。`);
     const id = this.#nextId++;
-    const timeoutMs = this.#server.timeout * 1000;
-    return new Promise((resolveResponse, rejectResponse) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        rejectResponse(new Error(`MCP 服务 "${this.#server.name}" 调用 ${method} 超时（${this.#server.timeout}s）。`));
-      }, timeoutMs);
-      this.#pending.set(id, { resolve: resolveResponse, reject: rejectResponse, timer });
-      try {
+    const abort = () => {
+      this.#pending.get(id)?.reject(signal?.reason);
+      if (this.alive) this.#child.stdin.write(JSON.stringify({
+        jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id },
+      }) + "\n");
+    };
+    const timer = setTimeout(() => {
+      this.#pending.get(id)?.reject(new Error(`MCP 服务 "${this.#server.name}" 调用 ${method} 超时（${this.#server.timeout}s）。`));
+    }, this.#server.timeout * 1000);
+    try {
+      signal?.addEventListener("abort", abort, { once: true });
+      return await new Promise((resolve, reject) => {
+        this.#pending.set(id, { resolve, reject });
         this.#child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-      } catch (error) {
-        clearTimeout(timer);
-        this.#pending.delete(id);
-        rejectResponse(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
+      });
+    } finally {
+      this.#pending.delete(id);
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    }
   }
 
   close(): Promise<void> {
@@ -186,7 +199,7 @@ class HttpMcpClient implements DownstreamClient {
   readonly #server: ResolvedWorkspaceMcpHttpServer;
   #nextId = 1;
   #sessionId: string | undefined;
-  #closed = false;
+  readonly #lifetime = new AbortController();
 
   constructor(server: ResolvedWorkspaceMcpHttpServer, fingerprint: string) {
     this.#server = server;
@@ -194,7 +207,7 @@ class HttpMcpClient implements DownstreamClient {
   }
 
   get alive(): boolean {
-    return !this.#closed;
+    return !this.#lifetime.signal.aborted;
   }
 
   #headers(): Record<string, string> {
@@ -213,19 +226,19 @@ class HttpMcpClient implements DownstreamClient {
         method: "POST",
         headers: this.#headers(),
         body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
-        signal: AbortSignal.timeout(Math.min(this.#server.timeout * 1000, 10_000)),
+        signal: AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(Math.min(this.#server.timeout * 1000, 10_000))]),
       });
     } catch { /* Non-fatal per Streamable HTTP compatibility. */ }
   }
 
-  async request(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-    requireThat(!this.#closed, `MCP 服务 "${this.#server.name}" 连接已关闭。`);
+  async request(method: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
+    requireThat(this.alive, `MCP 服务 "${this.#server.name}" 连接已关闭。`);
     const id = this.#nextId++;
     const response = await fetch(this.#server.url, {
       method: "POST",
       headers: this.#headers(),
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-      signal: AbortSignal.timeout(this.#server.timeout * 1000),
+      signal: AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(this.#server.timeout * 1000), ...(signal ? [signal] : [])]),
     });
     const session = response.headers.get("mcp-session-id");
     if (session) this.#sessionId = session;
@@ -251,8 +264,8 @@ class HttpMcpClient implements DownstreamClient {
   }
 
   async close(): Promise<void> {
-    if (this.#closed) return;
-    this.#closed = true;
+    if (!this.alive) return;
+    this.#lifetime.abort();
     if (this.#sessionId) {
       try {
         await fetch(this.#server.url, {
@@ -286,7 +299,7 @@ export class WorkspaceMcpBridge {
   #closing: Promise<void> | undefined;
 
   #close(connection: Connection): Promise<void> {
-    return connection.closing ??= connection.ready.catch(() => {}).then(() => connection.client.close())
+    return connection.closing ??= connection.client.close()
       .finally(() => this.#connections.delete(connection));
   }
 
@@ -296,9 +309,11 @@ export class WorkspaceMcpBridge {
   }
 
   async #withClient<T>(
-    root: string, server: ResolvedWorkspaceMcpServer, operation: (client: DownstreamClient, instructions?: string) => Promise<T>,
+    root: string, server: ResolvedWorkspaceMcpServer, signal: AbortSignal | undefined,
+    operation: (client: DownstreamClient, instructions?: string) => Promise<T>,
   ): Promise<T> {
     requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
+    signal?.throwIfAborted();
     const key = `${root}\0${server.name}`;
     const fingerprint = JSON.stringify(server);
     let connection = [...this.#connections].find(entry => entry.key === key && !entry.retired);
@@ -317,8 +332,12 @@ export class WorkspaceMcpBridge {
     connection.users++;
     try {
       let instructions: string | undefined;
-      try { instructions = await connection.ready; }
-      catch (error) { connection.retired = true; throw error; }
+      try { instructions = await waitForHandshake(connection.ready, signal); }
+      catch (error) {
+        if (!signal?.aborted || connection.users === 1) connection.retired = true;
+        throw error;
+      }
+      signal?.throwIfAborted();
       requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
       return await operation(connection.client, instructions);
     } finally {
@@ -334,7 +353,7 @@ export class WorkspaceMcpBridge {
       .map(entry => this.#retire(entry)));
   }
 
-  async discover(root: string, serverName?: string) {
+  async discover(root: string, serverName?: string, signal?: AbortSignal) {
     requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
     const configuration = await readWorkspaceMcpConfig(root);
     if (configuration.error) throw new Error(configuration.error);
@@ -345,6 +364,7 @@ export class WorkspaceMcpBridge {
     );
     await this.#pruneRemoved(root, enabledNames);
 
+    signal?.throwIfAborted();
     if (!serverName) {
       const servers = Object.entries(configuration.servers).map(([name, entry]) => ({
         name,
@@ -362,11 +382,11 @@ export class WorkspaceMcpBridge {
     }
 
     const resolved = configuredServer(root, configuration, serverName);
-    return this.#withClient(root, resolved, async (client, instructions) => {
+    return this.#withClient(root, resolved, signal, async (client, instructions) => {
       const tools: unknown[] = [];
       let cursor: string | undefined;
       for (;;) {
-        const page = await client.request("tools/list", cursor ? { cursor } : {});
+        const page = await client.request("tools/list", cursor ? { cursor } : {}, signal);
         if (object(page) && Array.isArray(page.tools)) tools.push(...page.tools);
         const next = object(page) && typeof page.nextCursor === "string" && page.nextCursor ? page.nextCursor : undefined;
         if (!next) break;
@@ -383,13 +403,13 @@ export class WorkspaceMcpBridge {
     });
   }
 
-  async call(root: string, serverName: string, toolName: string, args: Record<string, unknown> = {}) {
+  async call(root: string, serverName: string, toolName: string, args: Record<string, unknown> = {}, signal?: AbortSignal) {
     requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
     const configuration = await readWorkspaceMcpConfig(root);
     if (configuration.error) throw new Error(configuration.error);
     const resolved = configuredServer(root, configuration, serverName);
-    const result = await this.#withClient(root, resolved, client =>
-      client.request("tools/call", { name: toolName, arguments: args }));
+    const result = await this.#withClient(root, resolved, signal, client =>
+      client.request("tools/call", { name: toolName, arguments: args }, signal));
     if (object(result)) {
       return {
         server: resolved.name,

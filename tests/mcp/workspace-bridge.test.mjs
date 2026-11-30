@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { McpClient } from "../helpers/mcp-client.mjs";
 import { WorkspaceMcpBridge } from "../../dist/extension/mcp/bridge.js";
-import { mcpWorkerOnlyInstructions } from "../../dist/extension/mcp/workers.js";
+import { mcpInstructions, mcpWorkerOnlyInstructions } from "../../dist/extension/mcp/workers.js";
 
 const exec = promisify(execFile);
 const builtBundle = resolve("lib/antigravity-plugin");
@@ -137,61 +138,7 @@ process.stdin.on("data", chunk => {
 });
 `;
 
-class McpClient {
-  #nextId = 1;
-  #pending = new Map();
-  #buffer = "";
-  constructor(child) {
-    this.child = child;
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", chunk => {
-      this.#buffer += chunk;
-      for (;;) {
-        const nl = this.#buffer.indexOf("\n");
-        if (nl < 0) break;
-        const line = this.#buffer.slice(0, nl).trim();
-        this.#buffer = this.#buffer.slice(nl + 1);
-        if (!line) continue;
-        const msg = JSON.parse(line);
-        if (msg.id === undefined) continue;
-        const resolver = this.#pending.get(msg.id);
-        if (resolver) {
-          this.#pending.delete(msg.id);
-          resolver(msg);
-        }
-      }
-    });
-  }
-  request(method, params = {}) {
-    const id = this.#nextId++;
-    return new Promise((resolveResponse, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        reject(new Error("MCP request timeout: " + method));
-      }, 25_000);
-      this.#pending.set(id, response => { clearTimeout(timer); resolveResponse(response); });
-      this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-    });
-  }
-  async call(name, args = {}) {
-    const response = await this.request("tools/call", { name, arguments: args });
-    assert.equal(response.error, undefined, JSON.stringify(response));
-    return {
-      isError: Boolean(response.result.isError),
-      text: response.result.content[0].text,
-      data: response.result.isError ? undefined : JSON.parse(response.result.content[0].text),
-    };
-  }
-  async close() {
-    this.child.stdin.end();
-    await new Promise(resolveExit => {
-      const timer = setTimeout(() => { this.child.kill("SIGKILL"); resolveExit(); }, 5000);
-      this.child.once("close", () => { clearTimeout(timer); resolveExit(); });
-    });
-  }
-}
-
-async function startHttpMcpServer(t, beforeInitialize) {
+async function startHttpMcpServer(t, beforeInitialize, beforeCall) {
   const instructions = "LOCAL_HTTP_USAGE";
   let deleted = false;
   const server = createServer((req, res) => {
@@ -238,6 +185,7 @@ async function startHttpMcpServer(t, beforeInitialize) {
         return;
       }
       if (msg.method === "tools/call") {
+        await beforeCall?.(msg.params.name, res);
         const payload = {
           jsonrpc: "2.0",
           id: msg.id,
@@ -446,7 +394,8 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   // 7. Worker-only mode (features: { prompts: false, skills: false, mcp: false }).
   const deniedBridge = await mcp.call("workspace_mcp_discover", { workspace: workerOnlyWorkspace });
   assert.equal(deniedBridge.isError, true);
-  assert.ok(deniedBridge.text.includes("features.mcp"));
+  assert.ok(deniedBridge.text.includes(workerOnlyWorkspace));
+  assert.ok(!deniedBridge.text.includes(".pbot"));
 
   const pureWorker = await mcp.call("worker_create", { workspace: workerOnlyWorkspace, backend: "echo-http" });
   assert.equal(pureWorker.isError, false, pureWorker.text);
@@ -492,7 +441,14 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.deepEqual(nativeTools, ["worker_create", "worker_close", "worker_request", "worker_response", "worker_output", "worker_discover"]);
   const rejectedNativeCall = await nativeMcp.call("workspace_mcp_discover", { workspace });
   assert.equal(rejectedNativeCall.isError, true);
-  assert.ok(rejectedNativeCall.text.includes("原生挂载"));
+  const rejectedHistory = await nativeMcp.call("history_search", { workspace });
+  assert.equal(rejectedHistory.isError, true);
+  assert.ok(rejectedHistory.text.includes("pbot_history"));
+  for (const name of ["workspace_mcp_discover", "history_search"]) {
+    const disabled = await nativeMcp.call(name, { workspace: workerOnlyWorkspace });
+    assert.equal(disabled.isError, true);
+    assert.equal(disabled.text, (await mcp.call(name, { workspace: workerOnlyWorkspace })).text);
+  }
 
   // 8. CLI `pbot mcp add|list|remove` manages `.pbot/mcp.json`.
   const cliWorkspace = join(root, "cli-ws");
@@ -522,6 +478,39 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.equal(removedCli.removed, true);
   const storedFile = JSON.parse(await readFile(join(cliWorkspace, ".pbot/mcp.json"), "utf8"));
   assert.deepEqual(Object.keys(storedFile.mcpServers), ["demo-http"]);
+});
+
+test("cancelling one bridged call reaches the downstream server and preserves the shared connection", { timeout: 8000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-bridge-cancel-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const started = Promise.withResolvers(), disconnected = Promise.withResolvers();
+  const http = await startHttpMcpServer(t, undefined, async (name, res) => {
+    if (name !== "wait") return;
+    res.once("close", disconnected.resolve);
+    started.resolve();
+    await disconnected.promise;
+  });
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
+  await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: {
+    stdio: { command: process.execPath, args: [resolve("lib/extension/mcp.js")], env: { PBOT_WORKSPACE_ROOT: root } },
+    http: { url: http.url },
+  } }));
+  const bridge = new WorkspaceMcpBridge();
+  try {
+    const controller = new AbortController();
+    const call = (tool, signal) => bridge.call(root, "stdio", "workspace_mcp_call", { server: "http", tool }, signal);
+    const waiting = call("wait", controller.signal);
+    await started.promise;
+    assert.equal((await call("http_json")).isError, false);
+    controller.abort();
+    await assert.rejects(waiting, error => error === controller.signal.reason);
+    await disconnected.promise;
+    assert.equal(http.isDeleted(), false);
+    assert.equal((await call("http_json")).isError, false);
+  } finally {
+    await bridge.close();
+  }
 });
 
 test("changing a server during its handshake routes concurrent calls to the requested configuration", async t => {
@@ -555,4 +544,70 @@ test("changing a server during its handshake routes concurrent calls to the requ
   }
   assert.equal(old.isDeleted(), true);
   assert.equal(current.isDeleted(), true);
+});
+
+test("bound MCP discovery and direct calls honor each feature in both workspaces", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-mcp-features-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const other = join(root, "target");
+  const plain = join(root, "plain");
+  await mkdir(join(root, ".pbot"));
+  await mkdir(join(other, ".pbot"), { recursive: true });
+  await mkdir(plain);
+  const configure = (workspace, features) => writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features }));
+  await configure(other, {});
+  const client = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+    cwd: root, env: { PATH: process.env.PATH, PBOT_WORKSPACE_ROOT: root }, stdio: ["pipe", "pipe", "pipe"],
+  }));
+  t.after(() => client.close());
+  const standalone = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+    cwd: root, env: { PATH: process.env.PATH }, stdio: ["pipe", "pipe", "pipe"],
+  }));
+  t.after(() => standalone.close());
+  for (const config of [undefined, '{"enabled":false}', "{invalid"]) {
+    if (config !== undefined) await writeFile(join(root, ".pbot/config.json"), config);
+    assert.deepEqual((await client.request("tools/list")).result.tools, []);
+    assert.equal((await client.request("initialize")).result.instructions, "");
+    assert.equal((await client.call("worker_discover", { target: "templates", workspace: other })).isError, true);
+    const available = (await standalone.request("tools/list")).result.tools;
+    assert.ok(available.some(tool => tool.name === "worker_discover"));
+    assert.equal((await standalone.call("worker_discover", { target: "templates", workspace: other })).isError, false);
+  }
+  for (const workers of [true, false]) {
+    for (const mcp of [true, false]) {
+      for (const history of [true, false]) {
+        await configure(root, { workers, mcp, history });
+        const names = (await client.request("tools/list")).result.tools.map(tool => tool.name);
+        assert.equal(names.filter(name => name.startsWith("worker_")).length, workers ? 6 : 0);
+        assert.equal(names.filter(name => name.startsWith("workspace_mcp_")).length, mcp ? 2 : 0);
+        assert.equal(names.filter(name => name.startsWith("history_")).length, history ? 2 : 0);
+        const instructions = (await client.request("initialize")).result.instructions;
+        assert.equal(Boolean(instructions), workers || mcp || history);
+        for (const workspace of [root, other]) {
+          assert.equal((await client.call("worker_discover", { target: "templates", workspace })).isError, !workers);
+          assert.equal((await client.call("workspace_mcp_discover", { workspace })).isError, !mcp);
+          assert.equal((await client.call("history_search", { workspace })).isError, !history);
+        }
+      }
+    }
+  }
+  for (const workspace of [plain, other]) {
+    const denied = await client.call("worker_create", { backend: "unconfigured", workspace });
+    assert.equal(denied.isError, true);
+    assert.ok(denied.text.includes(root));
+    assert.ok(!denied.text.includes(workspace));
+  }
+  await configure(root, { workers: false, mcp: false, history: false });
+  assert.equal((await standalone.request("initialize")).result.instructions, mcpInstructions);
+  const advertised = (await standalone.request("tools/list")).result.tools.map(tool => tool.name);
+  for (const name of ["worker_discover", "workspace_mcp_discover", "history_search"]) {
+    assert.ok(advertised.includes(name));
+    assert.equal((await standalone.call(name, {})).isError, true);
+    assert.equal((await standalone.call(name, { workspace: other })).isError, false);
+  }
+  await configure(root, {});
+  await configure(other, { workers: false });
+  assert.equal((await client.call("worker_discover", { workspace: other, target: "templates" })).isError, true);
+  assert.deepEqual(await readdir(join(other, ".pbot")), ["config.json"]);
+  assert.deepEqual(await readdir(plain), []);
 });

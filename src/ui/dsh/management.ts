@@ -46,7 +46,7 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
   }
   function form(parent: HTMLElement) { const node = element("form"); parent.append(node); return node; }
   function activate(id: string) {
-    if (snapshot?.enabled === false && id !== "status") return;
+    if (tabs.get(id)?.dataset.unavailable === "true") return;
     tab = id;
     for (const [key, section] of sections) section.hidden = key !== id;
     for (const [key, item] of tabs) { item.setAttribute("aria-selected", String(key === id)); item.tabIndex = key === id ? 0 : -1; }
@@ -60,12 +60,17 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
     tabs.set(id, control); return node;
   }
   nav.addEventListener("keydown", event => {
-    const controls = [...tabs.values()], current = controls.indexOf(document.activeElement as HTMLButtonElement);
+    const controls = [...tabs].filter(([, control]) => control.dataset.unavailable !== "true");
+    const current = controls.findIndex(([, control]) => control === document.activeElement);
     if (current < 0) return;
     const index = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1
       : ["ArrowRight", "ArrowDown"].includes(event.key) ? (current + 1) % controls.length
       : ["ArrowLeft", "ArrowUp"].includes(event.key) ? (current + controls.length - 1) % controls.length : -1;
-    if (index < 0) return; event.preventDefault(); const id = [...tabs.keys()][index]!; activate(id); controls[index]!.focus();
+    if (index < 0) return;
+    event.preventDefault();
+    const [id, control] = controls[index]!;
+    activate(id);
+    control.focus();
   });
   async function query(method: "snapshot" | "history", input?: unknown) {
     lifetime.signal.throwIfAborted();
@@ -89,6 +94,8 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
   const diagnostic = details(status, "环境详情"), statusBody = block(""); statusBody.classList.add("pbot-raw"); diagnostic.append(statusBody);
 
   const history = section("history", "历史"); pageTitle(history, "历史");
+  const historyTab = tabs.get("history")!;
+  enabled(historyTab, false);
   const searchForm = form(history); searchForm.className = "pbot-search";
   const historyQuery = field(searchForm, "关键词"), host = select(searchForm, "来源", [["", "全部"], ["pi", "Pi"], ["dsh", "dsh"], ["claude", "Claude Code"], ["antigravity", "Antigravity"], ["codex", "Codex"], ["qoder", "Qoder CLI"]]);
   historyQuery.placeholder = "留空查看最近会话"; submit(searchForm, "查询", () => searchHistory());
@@ -150,6 +157,9 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
   function renderSnapshot() {
     if (!snapshot) return;
     location.textContent = text(snapshot.workspaceRoot).split(/[\\/]/).filter(Boolean).at(-1) ?? ""; location.title = text(snapshot.workspaceRoot);
+    const historyState = snapshot.enabled && object(snapshot.history) ? snapshot.history : null;
+    enabled(historyTab, Boolean(historyState));
+    if (!historyState && tab === "history") activate("status");
     if (snapshot.enabled === false) {
       const configuration = record(snapshot.configuration);
       counts.textContent = configuration.error ? "Personal Bot 配置错误" : "Personal Bot 未启用";
@@ -159,15 +169,11 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
       );
       materials.hidden = false; initializeButton.textContent = "初始化并启用";
       enabled(initializeButton, !configuration.error);
-      for (const [id, control] of tabs) enabled(control, id === "status");
-      activate("status");
       statusBody.textContent = JSON.stringify(snapshot, null, 2);
       if (configuration.error) inform(text(configuration.error), "error");
       return;
     }
-    for (const control of tabs.values()) enabled(control, true);
     materials.hidden = false; initializeButton.textContent = "准备目录"; enabled(initializeButton, true);
-    const historyState = object(snapshot.history) ? snapshot.history : null;
     const historyDims = historyState && Array.isArray(historyState.dimensions) ? rows(historyState.dimensions) : [];
     const historySummaryText = !historyState
       ? "已停用"
@@ -180,7 +186,7 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
     const historyReminder = historyState && object(historyState.reminder) && typeof historyState.reminder.message === "string"
       ? historyState.reminder.message
       : "";
-    counts.textContent = "Personal Bot 已启动 · 跨 Harness 调度通过 MCP worker_* 提供";
+    counts.textContent = "Personal Bot 已启动";
     const model = object(snapshot.model) ? snapshot.model : {};
     workspaceInfo.replaceChildren(
       facts([

@@ -1,12 +1,14 @@
 import test from "node:test";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { pathToFileURL } from "node:url";
+import { McpClient } from "../helpers/mcp-client.mjs";
 import { pluginHook, pluginCommand } from "../../dist/extension/hosts/plugin-runtime.js";
 import { pluginHosts, registerPluginHost } from "../../dist/integrations/hosts/plugin-registry.js";
 import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
@@ -44,6 +46,39 @@ async function fixture(t) {
     run(["hook"], { cwd: pluginDir, input: { hookEventName, workspacePaths: [workspace], cwd: nested, ...values }, extraEnv });
   return { root, pluginDir, workspace, nested, env, run, hook };
 }
+
+test("packaged Antigravity MCP binds to the current client root from outside the project", async t => {
+  const { pluginDir, workspace, nested, env, run } = await fixture(t);
+  await run(["init"]);
+  const { mcpServers: { pbot } } = JSON.parse(await readFile(join(pluginDir, "mcp_config.json"), "utf8"));
+  const args = pbot.args.map(arg => arg.replaceAll("${PLUGIN_ROOT}", pluginDir));
+  const child = spawn(pbot.command, args, { cwd: pluginDir, env: { ...env, ...pbot.env }, stdio: ["pipe", "pipe", "pipe"] });
+  let roots = [];
+  const client = new McpClient(child, { listRoots: () => roots });
+  t.after(() => client.close());
+  const list = async () => (await client.request("tools/list")).result.tools.map(tool => tool.name);
+  const discover = target => client.call("worker_discover", { target: "templates", ...(target ? { workspace: target } : {}) });
+  assert.deepEqual(await list(), []);
+  assert.equal((await discover(workspace)).isError, true);
+  const init = await client.request("initialize", { capabilities: { roots: { listChanged: true } } });
+  assert.equal(init.result.capabilities.tools.listChanged, true);
+  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  const project = { uri: pathToFileURL(workspace).href };
+  const other = { uri: pathToFileURL(nested).href };
+  for (const unavailable of [[], [other], [other, project], [{ uri: "https://example.invalid/" }]]) {
+    roots = unavailable;
+    assert.deepEqual(await list(), []);
+    assert.equal((await discover(workspace)).isError, true);
+  }
+  roots = [project];
+  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/roots/list_changed"}\n');
+  assert.ok((await list()).includes("worker_discover"));
+  assert.ok(client.notifications.some(message => message.method === "notifications/tools/list_changed"));
+  assert.equal((await discover()).isError, false);
+  await writeFile(join(workspace, ".pbot/config.json"), '{"enabled":false}');
+  assert.deepEqual(await list(), []);
+  assert.equal((await discover()).isError, true);
+});
 
 test("installed Antigravity bundle loads its Pi and dsh members through each native host", async t => {
   const { root, pluginDir, workspace, env, run } = await fixture(t);

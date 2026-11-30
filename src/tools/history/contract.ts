@@ -50,22 +50,22 @@ export const historyResultSchema = Type.Object({
 });
 
 export const historyDescription =
-  "查找工作区各宿主归档的问答和摘要。沿子节点可从月度汇总查到会话摘要和原始问答。";
+  "检索本工作区各宿主的问答和已有摘要，沿子节点可从月度摘要追溯到原文。";
 
 export const historyParameters = Type.Object({
   action: Type.Union([Type.Literal("search"), Type.Literal("read")], {
-    description: "search 搜索或列出记录，read 按 id 读取正文和上下级。",
+    description: "search 搜索或列出记录，read 按 id 读正文和关联节点。",
   }),
-  host: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "来源宿主，如 pi 或 claude。可筛选搜索结果或区分重名节点。" })),
-  dimension: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "search 的范围。raw 为原始问答，session、monthly 等为摘要维度。关键词搜索默认查全部。" })),
-  query: nullable(Type.String({ description: "search 匹配连续文本，忽略大小写。省略时列会话，指定摘要维度则列该维度的摘要。" })),
+  host: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "按来源宿主筛选，如 claude。" })),
+  dimension: nullable(Type.String({ pattern: historyIdentifierPattern.source, description: "search 的范围。raw 为问答原文，session、monthly 等为摘要。关键词默认查全部。" })),
+  query: nullable(Type.String({ description: "search 匹配连续文本，忽略大小写。省略时列会话，指定摘要维度则列摘要。" })),
   sessionId: nullable(Type.String({ description: "search 按原始会话 ID 筛选。" })),
   from: nullable(Type.String({ description: "search 时间区间起点（含），用 ISO 日期或时间。" })),
   to: nullable(Type.String({ description: "search 时间区间终点（含），仅填日期表示该日 UTC 零点。" })),
-  id: nullable(Type.String({ description: "read 必填。使用搜索结果、父节点或子节点的 id。" })),
-  offset: nullable(Type.Integer({ minimum: 0, description: "翻页传上页的 nextOffset。search 按条目，read 按正文字符，默认从 0 开始。" })),
+  id: nullable(Type.String({ description: "read 必填，取搜索结果、父节点或子节点的 id。" })),
+  offset: nullable(Type.Integer({ minimum: 0, description: "翻页用 nextOffset，默认 0。search 按条目，read 按正文字符。" })),
   limit: nullable(Type.Integer({ minimum: 1, maximum: historyPageLimits.read.max, description: `search 每页默认 ${historyPageLimits.search.default} 条，最多 ${historyPageLimits.search.max} 条。read 每页默认 ${historyPageLimits.read.default} 个字符。` })),
-  childrenOffset: nullable(Type.Integer({ minimum: 0, description: "read 的子节点起点，默认 0。翻页传上页的 nextChildrenOffset。" })),
+  childrenOffset: nullable(Type.Integer({ minimum: 0, description: "read 续读子节点用 nextChildrenOffset，默认 0。" })),
 }, { additionalProperties: false });
 
 export type HistoryInput =

@@ -1,3 +1,4 @@
+import { CliFlags } from "../../common/cli-flags.js";
 import { requireThat } from "../../common/validation.js";
 import type {
   HostInstallContext,
@@ -24,25 +25,13 @@ export function formatInstallUsage(hosts: readonly string[]): string {
 export function parseInstallArgs(args: readonly string[], hosts: readonly string[]): InstallArgs {
   const usage = formatInstallUsage(hosts);
   let target: string | undefined;
-  let workspace: string | undefined;
-  let dshProfile: string | undefined;
-  let json = false;
-  for (let index = 0; index < args.length; index++) {
-    const token = args[index]!;
-    if (token === "--help" || token === "-h") return { help: true, json: false };
-    if (token === "--json") { json = true; continue; }
-    if (token === "--workspace" || token.startsWith("--workspace=")) {
-      requireThat(workspace === undefined, "--workspace 只能指定一次。");
-      workspace = token === "--workspace" ? args[++index] : token.slice("--workspace=".length);
-      requireThat(workspace && !workspace.startsWith("-"), "--workspace 需要目录。");
+  const flags = new CliFlags(args);
+  for (const token of flags.tokens) {
+    if (flags.common(token)) {
+      if (flags.help) return { help: true, json: false };
       continue;
     }
-    if (token === "--dsh-profile" || token.startsWith("--dsh-profile=")) {
-      requireThat(dshProfile === undefined, "--dsh-profile 只能指定一次。");
-      dshProfile = token === "--dsh-profile" ? args[++index] : token.slice("--dsh-profile=".length);
-      requireThat(dshProfile && !dshProfile.startsWith("-"), "--dsh-profile 需要 profile 名称。");
-      continue;
-    }
+    if (flags.profile(token)) continue;
     if (token.startsWith("-")) {
       throw new Error(`不支持的参数：${token}\n${usage}`);
     }
@@ -54,9 +43,9 @@ export function parseInstallArgs(args: readonly string[], hosts: readonly string
   return {
     help: false,
     target,
-    ...(workspace !== undefined ? { workspace } : {}),
-    ...(dshProfile !== undefined ? { dshProfile } : {}),
-    json,
+    ...(flags.workspace !== undefined ? { workspace: flags.workspace } : {}),
+    ...(flags.dshProfile !== undefined ? { dshProfile: flags.dshProfile } : {}),
+    json: flags.json,
   };
 }
 

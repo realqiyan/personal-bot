@@ -2,58 +2,9 @@ import { homedir } from "node:os";
 import { requireThat } from "../../common/validation.js";
 import { resolveWorkspace } from "../../integrations/installation/workspace.js";
 
-export class CliError extends Error {
-  constructor(message: string, readonly exitCode: number = 1) {
-    super(message);
-    this.name = "CliError";
-  }
-}
+import { CliError } from "../../common/cli-flags.js";
 
-export interface ExtractedCommonFlags {
-  workspace?: string;
-  json: boolean;
-  help: boolean;
-  rest: string[];
-}
-
-/** Extract global CLI flags (--workspace, --json, --help/-h) before `--`. */
-export function extractCommonFlags(args: readonly string[]): ExtractedCommonFlags {
-  const rest: string[] = [];
-  let workspace: string | undefined;
-  let json = false;
-  let help = false;
-  for (let index = 0; index < args.length; index++) {
-    const token = args[index]!;
-    if (token === "--") {
-      rest.push(...args.slice(index));
-      break;
-    }
-    if (token === "--workspace" || token.startsWith("--workspace=")) {
-      if (workspace !== undefined) throw new CliError("--workspace 只能指定一次。", 2);
-      const value = token === "--workspace" ? args[++index] : token.slice("--workspace=".length);
-      if (!value || value.startsWith("-") || /[\x00-\x1f\x7f]/.test(value)) {
-        throw new CliError("--workspace 需要目录。", 2);
-      }
-      workspace = value;
-      continue;
-    }
-    if (token === "--json") {
-      json = true;
-      continue;
-    }
-    if (token === "--help" || token === "-h") {
-      help = true;
-      continue;
-    }
-    rest.push(token);
-  }
-  return {
-    ...(workspace !== undefined ? { workspace } : {}),
-    json,
-    help,
-    rest,
-  };
-}
+export { CliError, extractCommonFlags, type ExtractedCommonFlags } from "../../common/cli-flags.js";
 
 export function parseKeyValue(raw: string, flag: string): [string, string] {
   const sep = raw.indexOf("=");

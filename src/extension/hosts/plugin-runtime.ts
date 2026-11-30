@@ -5,14 +5,10 @@ import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
 import type { PluginHostAdapter } from "../../model/plugin-host.js";
 import { recordHistoryCapture } from "../../services/history/history-capture.js";
 import { historyStartupNotices } from "../../services/history/summary-runner.js";
-import { readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { initializeWorkspace } from "../../services/workspace/workspace-preparation.js";
 import { discoverSkills, discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
-
-function disabledMessage(adapter: PluginHostAdapter, configuration: Awaited<ReturnType<typeof readWorkspaceConfig>>) {
-  return configuration.error ?? `Personal Bot 未在此工作区启用。运行 ${adapter.initCommandHint}；配置文件：${configuration.path}`;
-}
 
 export async function pluginCommand(adapter: PluginHostAdapter, args: readonly string[], cwd: string) {
   const root = await adapter.resolveRoot(cwd);
@@ -55,8 +51,11 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
   }
   const features = workspaceFeatures(configuration);
   if (event.kind === "check-skill") {
-    if (!configuration.enabled) return adapter.formatDeny(event, disabledMessage(adapter, configuration));
-    if (!features.skills) return adapter.formatDeny(event, `Personal Bot 工作区技能已在 ${configuration.path} 中停用（features.skills: false）。`);
+    if (!configuration.enabled) {
+      const reason = workspaceUnavailableMessage(root, configuration);
+      return adapter.formatDeny(event, configuration.error ? reason : `${reason}用户可用 ${adapter.initCommandHint} 启用。`);
+    }
+    if (!features.skills) return adapter.formatDeny(event, `工作区 ${root} 已停用 Personal Bot 技能。`);
     return adapter.formatPass(payload);
   }
   if (!configuration.enabled) return adapter.formatPass(payload);
@@ -81,7 +80,7 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
     host: adapter.host,
     root,
     role: event.role,
-    readWorkerTemplates,
+    ...(features.workers ? { readWorkerTemplates } : {}),
     coordinatorPrompt: adapter.coordinatorPrompt ?? (features.history ? "plugin-coordinator.md" : null),
     includePrompts,
     includeRootAgents: includePrompts && !adapter.nativeRootAgents,

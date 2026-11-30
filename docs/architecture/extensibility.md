@@ -26,7 +26,7 @@ src/extension/hosts/plugin-runtime.ts (唯一核心逻辑：init/status/hook 引
 - `indexBundledSkills?: boolean`：宿主只注册管理技能时，通过 hook 按工作区的 `features.skills` 提供包内方法索引。Codex 与 Qoder CLI 使用此方式，其原生技能发现负责工作区自有技能。
 - `coordinatorPrompt?: string` 可指定主会话协调者的补充提示。省略时，仅在历史功能开启时加载 `plugin-coordinator.md` 中的摘要命令。
 - `resolveRoot(cwd, rawPayload)`：从宿主环境变量或 hook 载荷解析绑定工作区根目录。
-- 宿主通过环境变量绑定工作区时，`boundWorkspaceRoot?()` 向命令、hook 与 stdio MCP 提供同一根目录。Qoder CLI 优先使用 `QODER_PROJECT_DIR`。
+- 宿主通过环境变量绑定工作区时，`boundWorkspaceRoot?()` 向命令、hook 与 stdio MCP 提供同一根目录。Qoder CLI 优先使用 `QODER_PROJECT_DIR`。Codex 的 stdio MCP 使用会话工作目录。设置 `mcpClientRoots: true` 的宿主（如 Antigravity）通过 MCP 的 `roots/list` 提供当前工作区。
 - `parseEvent(payload)` 将宿主原生 hook 映射为 `ignore`、`inject-context`、`record-history` 或 `check-skill`。宿主负责原生子代理的生命周期。
 - `formatPass` / `formatContext` / `formatDeny`：输出宿主协议要求的 JSON 响应。
 
@@ -54,7 +54,7 @@ Claude Code、Codex 与 Qoder CLI 共用启动、提交和结束事件的解析�
 ## 2. 可扩展 ACP Harness（`AcpHarnessRegistry`）
 
 ```text
-MCP Server (src/extension/mcp/workers.ts) -> AgentService -> AcpWorkerHost -> src/extension/acp/worker.ts
+MCP Runtime -> WorkerSessions (src/extension/mcp/worker-sessions.ts) -> AgentService -> AcpWorkerHost -> src/extension/acp/worker.ts
                                                                                   ↓
                                                            AcpHarnessRegistry (src/integrations/acp/registry.ts)
                                                              ├── genericAcpHarness (任意自定义 ACP v1 默认回退)
@@ -76,11 +76,11 @@ MCP Server (src/extension/mcp/workers.ts) -> AgentService -> AcpWorkerHost -> sr
 ### 两种零侵入扩展方式
 
 1. **用户级零代码接入**：在工作区 `.pbot/config.json` 的 `acp` 字段声明任意 `{ "command", "args", "env?" }`。`resolveAcpHarness(id)` 自动回退到 `createGenericAcpHarness(id)`：支持标准 ACP v1 协议、自动按对端 `sessionCapabilities.systemPrompt` 决定 append 还是首轮前置工作区上下文，并按流式 `agent_message_chunk` 收集最终报告。
-2. **开发者级特化适配**：新增 `src/integrations/acp/harnesses/<name>.ts` 实现 `AcpHarnessAdapter` 并调用 `registerAcpHarness` 注册。`src/extension/acp/worker.ts`、`connection.ts`、`launch.ts`、`model-selection.ts` 与 `src/extension/mcp/workers.ts` 均零修改。
+2. **开发者级特化适配**：新增 `src/integrations/acp/harnesses/<name>.ts` 实现 `AcpHarnessAdapter` 并调用 `registerAcpHarness` 注册。`src/extension/acp/worker.ts`、`connection.ts`、`launch.ts`、`model-selection.ts` 与 `src/extension/mcp/runtime.ts` 均零修改。
 
 ## 3. 薄 stdio MCP 桥接（`worker_*`、`workspace_mcp_*`、`history_*`）
 
-- `src/extension/mcp/workers.ts` 与 `src/mcp.ts` 使用 Node 内置模块实现 JSON-RPC stdio MCP 服务（不依赖 `@modelcontextprotocol/sdk`），封装 `AgentService` + `AcpWorkerHost`、`WorkspaceMcpBridge`（`src/extension/mcp/bridge.ts`）与只读跨宿主历史查询。
+- `src/mcp.ts` 从 `extension/mcp/stdio.ts` 启动 JSON-RPC 服务。传输层处理请求、取消和输入结束。`runtime.ts` 解析工作区、检查开关并分派工具。 `worker-sessions.ts` 持有协调者的控制目录、会话归属、服务实例和输出等待。`history.ts` 执行只读查询，`bridge.ts` 管理下游 MCP 会话。协议实现使用 Node 内置模块。
 - 每次调用动态读取工作区 `.pbot/config.json` 并刷新 `acp` 映射，新增自定义 Harness 即改即生效。
 - worker 等待复用 `AgentService.outputStatus` 的请求、周期与挂起交互。MCP 在服务进程内检查这些状态，只将终态或待答请求返回给默认等待的协调者。显式 `waitMs` 可限定等待时间。客户端取消调用时结束该次等待，已派发的任务仍由 worker 执行。
 - 支持 `PBOT_MCP_SESSION_ID` 与 `PBOT_MCP_AGENT_DIR`，使 Pi/dsh 的 `/pbot worker` 命令与自动挂载的 MCP 进程共享同一会话归属。

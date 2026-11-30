@@ -7,7 +7,27 @@ import { loadWorkspaceContext } from "../../agent-resources.js";
 import { requireThat } from "../../../common/validation.js";
 import { isMcpWorkerTool } from "../../../model/acp.js";
 import type { AgentOptions } from "../../../model/agent.js";
+import type { ResolvedWorkspaceFeatures } from "../../../model/workspace-config.js";
 import type { ReadWorkerTemplates } from "../../../model/worker-template.js";
+
+/** Cordis checks this list before applying the agent-scoped plugin. */
+export function dshAgentServices(features?: Pick<ResolvedWorkspaceFeatures, "prompts">): string[] {
+  const services = ["agents", "sessions", "llm", "tools", "fs", "workingDirectory", "approval"];
+  if (features?.prompts) services.push("systemPrompt");
+  return services;
+}
+
+/** The optional skill service can appear or disappear independently of the agent. */
+export async function mountDshSkills(ctx: Context, agent: Agent, root: string) {
+  await ctx.plugin({
+    name: "pbot-skills",
+    inject: ["skills", "fs"],
+    async apply(scope) {
+      const { registerDshSkills } = await import("./skills.js");
+      registerDshSkills(scope, agent, { workspaceRoot: root });
+    },
+  });
+}
 
 export async function dshResources(
   ctx: Context,

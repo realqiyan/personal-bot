@@ -3,7 +3,7 @@ import type {} from "@deepseek-ai/dsh-commands";
 import { dshWorkspaceStatus } from "./management.js";
 import type { DshWorkspaces } from "./workspace.js";
 import { runHistoryCommand } from "../../history/command.js";
-import { parseWorkerCommand } from "../../mcp/workers.js";
+import { runWorkerCommand } from "../../mcp/workers.js";
 
 const usage = '用法：/pbot status | init | history [summary [维度] [--force] [--backend <acp>] [--model <model>] | migrate [--dry-run] | status | list | {"action":…}] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]';
 
@@ -31,11 +31,9 @@ export function registerDshCommand(ctx: Context, workspaces: DshWorkspaces) {
       const rest = split < 0 ? "" : command.slice(split).trim();
       let result: unknown;
       switch (verb) {
-        case "worker": {
-          const { tool, args } = parseWorkerCommand(rest);
-          result = await workspace.workers.callTool(tool, args, signal, workspace.root);
+        case "worker":
+          result = await runWorkerCommand(workspace, rest, signal);
           break;
-        }
         case "history": {
           const active = AbortSignal.any([signal, workspace.lifetime.signal]);
           result = await runHistoryCommand(workspace, rest, active);

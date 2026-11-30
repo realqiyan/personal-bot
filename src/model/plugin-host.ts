@@ -57,6 +57,7 @@ export interface PluginHostAdapter {
   readonly coordinatorPrompt?: string;
   readonly initCommandHint: string;
   readonly usage: string;
+  readonly mcpClientRoots?: boolean;
   boundWorkspaceRoot?(): string | undefined;
   resolveRoot(cwd: string, rawPayload?: unknown): Promise<string>;
   parseEvent(payload: unknown): HostEvent;

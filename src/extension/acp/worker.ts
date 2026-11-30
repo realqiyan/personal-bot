@@ -12,7 +12,7 @@ import { acpContent } from "../../integrations/acp/input.js";
 import { toAcpMcpServers } from "../../integrations/acp/mcp.js";
 import { resolveAcpHarness } from "../../integrations/acp/registry.js";
 import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
-import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, requireWorkspaceWorkers, workspaceFeatures } from "../../services/workspace/workspace-config.js";
 import { readWorkspaceMcpConfig, resolveWorkspaceMcpServers } from "../../services/workspace/workspace-mcp.js";
 import { discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
 import { object } from "../../common/json.js";
@@ -106,7 +106,7 @@ async function runWorker(args: string[]) {
     const exactAnswer = Boolean(harness.exactAnswer);
     const packageRoot = resolve(resourceRoot, "..");
     const configuration = await readWorkspaceConfig(d.workspace);
-    requireThat(configuration.enabled || (!configuration.present && record.ownerWorkspace !== undefined), workspaceDisabledMessage(configuration));
+    if (configuration.present || record.ownerWorkspace === undefined) requireWorkspaceWorkers(configuration, d.workspace);
     const features = workspaceFeatures(configuration);
     const baseEnv: NodeJS.ProcessEnv = {
       ...process.env,

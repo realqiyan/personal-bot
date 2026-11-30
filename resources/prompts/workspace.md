@@ -12,8 +12,6 @@
 | `providers/` | 在 `AGENTS.md` 选工具，在 `<id>/GUIDE.md` 查用法和数据口径 |
 | `scratch/` | 临时脚本、数据和运行环境 |
 | `agents/` | `coordinator.md` 和 `general-purpose.md` 补充各自职责 |
-| `.agents/skills/<名称>/SKILL.md` | 工作区自有技能 |
-| `.pbot/mcp.json` | 工作区共享 MCP 服务 |
 
 优先使用已接入的 CLI 和 MCP。凭据通过环境变量或原生登录提供。计算、构建和测试使用项目声明的环境。操作超时、取消或断连后，先查结果再决定是否重试。
 

@@ -43,20 +43,11 @@ export function formatWorkspaceSkills(skills: readonly WorkspaceSkillMeta[]): st
 
 function formatWorkerTemplates(templates: readonly WorkerTemplate[]): string {
   if (!templates.length) return "";
-  const lines = templates.map(({ id, name, description, create }) => {
+  const lines = templates.map(({ id, name, description }) => {
     const label = name === id ? id : `${name}（${id}）`;
-    const settings = [
-      ["助手", create.backend],
-      ["执行工作区", create.workspace],
-      ["模型", create.model],
-      ["思考深度", create.thinking],
-    ].filter(([, value]) => value !== undefined)
-      .map(([field, value]) => `${field} ${JSON.stringify(value)}`).join("，");
-    return `- ${label}　${description}（${settings}）`;
+    return `- ${label}　${description}`;
   });
-  return "## Worker 成员\n\n用户点名以下名称、ID 或工作区分工指定其中一项时，" +
-    "用 worker_discover 在主工作区查询 target=templates，将匹配项的 create 原样传给 worker_create，" +
-    "再用返回的 workerId 调用 worker_request 发送任务。指定的 worker 不可用时，向用户报告原因。\n\n" + lines.join("\n");
+  return "## 工作区成员\n\n" + lines.join("\n");
 }
 
 export async function loadWorkspaceContext(options: {

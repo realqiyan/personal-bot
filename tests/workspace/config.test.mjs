@@ -102,14 +102,21 @@ test("workspace acp configuration supports permission policies and built-in over
 test("workspace features toggles default to true, allow worker-only mode, and validate types", async t => {
   const root = await directory(t), path = workspaceConfigPath(root);
   await mkdir(join(root, ".pbot"));
-  assert.deepEqual(workspaceFeatures(), { prompts: true, skills: true, mcp: true, history: true });
+  assert.deepEqual(workspaceFeatures(), { prompts: true, skills: true, mcp: true, history: true, workers: true });
   await writeFile(path, JSON.stringify({ enabled: true, features: { prompts: false, skills: false, mcp: false, history: false } }));
   const parsed = await readWorkspaceConfig(root);
   assert.equal(parsed.enabled, true);
-  assert.deepEqual(workspaceFeatures(parsed), { prompts: false, skills: false, mcp: false, history: false });
+  assert.deepEqual(workspaceFeatures(parsed), { prompts: false, skills: false, mcp: false, history: false, workers: true });
   await writeFile(path, JSON.stringify({ enabled: true, features: { prompts: false } }));
-  assert.deepEqual(workspaceFeatures(await readWorkspaceConfig(root)), { prompts: false, skills: true, mcp: true, history: true });
+  assert.deepEqual(workspaceFeatures(await readWorkspaceConfig(root)), { prompts: false, skills: true, mcp: true, history: true, workers: true });
+  await writeFile(path, JSON.stringify({ enabled: true, history: { layout: "flat" } }));
+  assert.equal(workspaceFeatures(await readWorkspaceConfig(root)).history, true);
+  await writeFile(path, JSON.stringify({ enabled: false, features: { workers: false } }));
+  assert.ok(Object.values(workspaceFeatures(await readWorkspaceConfig(root))).every(value => value === false));
+  await initializeWorkspaceConfig(root);
+  assert.deepEqual(workspaceFeatures(await readWorkspaceConfig(root)), { prompts: true, skills: true, mcp: true, history: true, workers: false });
   for (const bad of [
+    { enabled: true, features: { workers: 0 } },
     { enabled: true, features: "nope" },
     { enabled: true, features: { prompts: "yes" } },
     { enabled: true, features: { unknown: true } },

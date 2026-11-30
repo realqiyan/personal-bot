@@ -23,18 +23,18 @@ import Subagents from "@deepseek-ai/dsh-subagent";
 import * as Fork from "@deepseek-ai/dsh-subagent-fork-in-process";
 
 /** Real Cordis, loop and disk backend; no LLM adapter or credentials are installed. */
-export async function dshHost(directory, { presets = false } = {}) {
+export async function dshHost(directory, { presets = false, skills = true, sessionQuery = true } = {}) {
   const ctx = new Context();
   try {
     for (const plugin of [Typert, SessionProjection, SystemPrompt, Tools, Llm, Sessions, Agents, Commands]) await ctx.plugin(plugin);
     await ctx.plugin(Executor);
     await ctx.plugin(Fs, { cwd: directory });
-    await ctx.plugin(Skills);
+    if (skills) await ctx.plugin(Skills);
     await ctx.plugin(WorkingDirectory, { defaultDirectory: directory });
     await ctx.plugin(Approval, { policy: "never" });
     await ctx.plugin(Attachments, { dshHome: directory });
     await ctx.plugin(Persistence, { root: directory });
-    await ctx.plugin(Query, { path: ":memory:", openAt: "never" });
+    if (sessionQuery) await ctx.plugin(Query, { path: ":memory:", openAt: "never" });
     if (presets) {
       await ctx.plugin(Loader, { baseUrl: new URL("../../package.json", import.meta.url).href });
       await ctx.plugin(Presets, { default: "pbot-test-standard" });
@@ -43,7 +43,7 @@ export async function dshHost(directory, { presets = false } = {}) {
     }
     const owner = await ctx.plugin({
       name: "pbot-test-owner",
-      inject: ["agents", "sessions", "sessionPersistence", "sessionQuery", "commands", "tools", "systemPrompt", "llm", "sessionProjections", "fs", "skills", "workingDirectory", "attachments", "approval", "typert", ...(presets ? ["agentPresets"] : [])],
+      inject: ["agents", "sessions", "sessionPersistence", ...(sessionQuery ? ["sessionQuery"] : []), "commands", "tools", "systemPrompt", "llm", "sessionProjections", "fs", ...(skills ? ["skills"] : []), "workingDirectory", "attachments", "approval", "typert", ...(presets ? ["agentPresets"] : [])],
       async apply(scope) {
         await scope.plugin(AgentLoop, { agents: [] });
         if (presets) await scope.plugin(Preset, { id: "pbot-test-standard", plugins: [

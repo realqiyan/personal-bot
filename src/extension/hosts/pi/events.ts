@@ -5,7 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { loadWorkspaceContext } from "../../../integrations/agent-resources.js";
 import type { Confirmations } from "../../../ui/pi/confirmation.js";
 import type { Lifecycle } from "./lifecycle.js";
-import { readWorkspaceConfig, workspaceDisabledMessage } from "../../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
 import { historyStartupNotices } from "../../../services/history/summary-runner.js";
 import { workspaceSkillPaths } from "../../../integrations/hosts/pi/skills.js";
@@ -43,7 +43,7 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
         host: "pi",
         root: instance.root,
         role: "coordinator",
-        readWorkerTemplates,
+        ...(instance.features.workers ? { readWorkerTemplates } : {}),
         coordinatorPrompt: instance.features.history ? "history-coordinator.md" : null,
       });
       instance.check();
@@ -63,7 +63,7 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
   pi.on("session_before_fork", () => { lifecycle.active?.cancelWork(); });
   pi.on("session_before_tree", () => { lifecycle.active?.cancelWork(); });
   pi.on("session_shutdown", async (event, ctx) => {
-    const preserve = event.reason === "reload" && lifecycle.root && (await readWorkspaceConfig(lifecycle.root)).enabled;
+    const preserve = event.reason === "reload" && lifecycle.root && workspaceFeatures(await readWorkspaceConfig(lifecycle.root)).workers;
     try { await lifecycle.close(Boolean(preserve)); }
     finally { ctx.ui.setStatus("pbot", undefined); }
   });

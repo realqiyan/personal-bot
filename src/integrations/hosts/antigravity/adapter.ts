@@ -96,6 +96,7 @@ export async function antigravityWorkspaceRoot(cwd: string, payload?: unknown): 
 
 export const antigravityAdapter: PluginHostAdapter = {
   host: "antigravity",
+  mcpClientRoots: true,
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
   initCommandHint: "/pbot init",

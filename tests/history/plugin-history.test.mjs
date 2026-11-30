@@ -196,7 +196,8 @@ test("Claude and Antigravity hooks record raw history, Pi summarizes cross-host 
   await claudeHook("Stop", { session_id: "claude-disabled", last_assistant_message: "关闭历史后的答复" });
   const denied = await mcp.call("history_search", { workspace });
   assert.equal(denied.isError, true);
-  assert.ok(denied.text.includes("features.history"));
+  assert.ok(denied.text.includes(workspace));
+  assert.ok(!denied.text.includes(".pbot"));
   const rawAfterDisable = (await readdir(join(workspace, ".pbot/history/raw"), { recursive: true })).filter(name => name.endsWith(".json"));
   assert.equal(rawAfterDisable.length, 2);
 });

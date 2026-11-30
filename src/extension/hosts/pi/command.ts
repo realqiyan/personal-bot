@@ -6,7 +6,7 @@ import { initializeWorkspace } from "../../../services/workspace/workspace-prepa
 import type { Confirmations } from "../../../ui/pi/confirmation.js";
 import type { Lifecycle } from "./lifecycle.js";
 import { runHistoryCommand } from "../../history/command.js";
-import { parseWorkerCommand } from "../../mcp/workers.js";
+import { runWorkerCommand } from "../../mcp/workers.js";
 
 function formatHistoryStatusLine(root: string): string[] {
   const status = inspectWorkspaceSummaries(root);
@@ -95,8 +95,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
       }
       if (command === "worker") {
         try {
-          const { tool, args: payload } = parseWorkerCommand(argument);
-          const result = await instance.workers.callTool(tool, payload, instance.signal(ctx.signal), instance.root);
+          const result = await runWorkerCommand(instance, argument, instance.signal(ctx.signal));
           ctx.ui.notify(JSON.stringify(result, null, 2), "info");
         } catch (error) {
           ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");

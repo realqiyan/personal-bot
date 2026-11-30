@@ -1,13 +1,11 @@
 import type { AcpCommands } from "./acp.js";
 
-export interface WorkspaceFeatures {
-  prompts?: boolean;
-  skills?: boolean;
-  mcp?: boolean;
-  history?: boolean;
-}
-
-export type ResolvedWorkspaceFeatures = Readonly<Required<WorkspaceFeatures>>;
+// Older 0.4 clients validate these four keys strictly. Keep init output readable by them.
+export const initializedFeatureDefaults = { prompts: true, skills: true, mcp: true, history: true } as const;
+export const workspaceFeatureDefaults = { ...initializedFeatureDefaults, workers: true } as const;
+export type WorkspaceFeature = keyof typeof workspaceFeatureDefaults;
+export type WorkspaceFeatures = Partial<Record<WorkspaceFeature, boolean>>;
+export type ResolvedWorkspaceFeatures = Readonly<Record<WorkspaceFeature, boolean>>;
 
 export const summaryConcurrency = { default: 3, max: 8 } as const;
 

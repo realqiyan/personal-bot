@@ -3,8 +3,7 @@ import * as McpClient from "@deepseek-ai/dsh-mcp-client";
 import type { AcpInput } from "../../../model/acp.js";
 import { acpMember } from "../../acp/member.js";
 import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
-import { dshResources, dshExpertTools } from "../../../integrations/hosts/dsh/resources.js";
-import { registerDshSkills } from "../../../integrations/hosts/dsh/skills.js";
+import { dshAgentServices, dshResources, dshExpertTools, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
 import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
 import { finalDshAnswer } from "../../../integrations/hosts/dsh/messages.js";
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
@@ -12,7 +11,7 @@ import { registerDshFileEvents } from "./files.js";
 import { requireThat } from "../../../common/validation.js";
 
 export const name = "pbot-acp-member";
-export const inject = ["agents", "sessions", "llm", "tools", "systemPrompt", "skills", "fs", "workingDirectory", "approval"];
+export const inject = dshAgentServices();
 
 export async function apply(ctx: Context) {
   const member = await acpMember();
@@ -26,8 +25,8 @@ export async function apply(ctx: Context) {
     const reference = member.files.reference(member.id);
     requireThat(reference.host === "acp" && reference.backend === "dsh" && agent.session.header.cwd === member.d.workspace &&
       (reference.sessionId === null || reference.sessionId === agent.id), "dsh ACP 会话身份或工作目录不匹配。");
-    await agent.ctx.plugin({ name: "pbot-acp-expert", inject, apply: async scope => {
-      if (member.features.skills) registerDshSkills(scope, agent, { workspaceRoot: member.d.workspace });
+    await agent.ctx.plugin({ name: "pbot-acp-expert", inject: dshAgentServices(member.features), apply: async scope => {
+      if (member.features.skills) await mountDshSkills(scope, agent, member.d.workspace);
       if (member.features.mcp && process.env.PBOT_ACP_VALIDATE !== "1") {
         await loadNativeWorkspaceServers(member.d.workspace, async server => {
           await scope.plugin(McpClient, toDshMcpConfig(server));

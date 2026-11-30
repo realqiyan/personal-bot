@@ -3,26 +3,25 @@ import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { Context } from "@deepseek-ai/cordis";
 import * as McpClient from "@deepseek-ai/dsh-mcp-client";
 import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
-import { dshResources } from "../../../integrations/hosts/dsh/resources.js";
+import { dshAgentServices, dshResources, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
 import { registerDshFileEvents } from "./files.js";
 import { registerDshHistoryEvents } from "./history.js";
 import { registerDshHistoryTool } from "../../../tools/history/dsh-tool.js";
 import { requireThat } from "../../../common/validation.js";
 import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
-import { registerDshSkills } from "../../../integrations/hosts/dsh/skills.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import { historyStartupNotices } from "../../../services/history/summary-runner.js";
-import { McpWorkerRuntime, defaultWorkerDirectory, workerToolTimeoutSeconds } from "../../mcp/workers.js";
+import { McpWorkerRuntime, defaultWorkerDirectory, workerToolTimeoutSeconds } from "../../mcp/runtime.js";
 
-export const dshDependencies = ["agents", "sessions", "sessionPersistence", "sessionQuery", "llm", "tools", "systemPrompt", "skills", "fs", "workingDirectory", "approval"];
+export const dshDependencies = dshAgentServices();
 
 export class DshWorkspace {
   readonly lifetime = new AbortController();
-  readonly workers: McpWorkerRuntime;
+  readonly workers: McpWorkerRuntime | undefined;
   #scope: { dispose(): Promise<void> } | undefined;
   #closing: Promise<void> | undefined;
 
@@ -33,7 +32,7 @@ export class DshWorkspace {
     readonly component: AbortSignal,
     readonly features: ResolvedWorkspaceFeatures = workspaceFeatures(),
   ) {
-    this.workers = new McpWorkerRuntime(defaultWorkerDirectory(root), agent.id, "dsh");
+    if (features.workers) this.workers = new McpWorkerRuntime(defaultWorkerDirectory(root), agent.id, "dsh");
   }
 
   check = () => { this.component.throwIfAborted(); this.lifetime.signal.throwIfAborted(); };
@@ -42,12 +41,12 @@ export class DshWorkspace {
     this.check();
     this.#scope = await this.agent.ctx.plugin({
       name: "pbot-coordinator",
-      inject: dshDependencies,
+      inject: dshAgentServices(this.features),
       apply: async ctx => {
-        if (this.features.skills) registerDshSkills(ctx, this.agent, { workspaceRoot: this.root });
+        if (this.features.skills) await mountDshSkills(ctx, this.agent, this.root);
         if (this.features.prompts) {
           const historyPrompt = this.features.history ? "history-coordinator.md" : null;
-          await dshResources(ctx, this.agent, this.root, "coordinator", this.check, historyPrompt, readWorkerTemplates);
+          await dshResources(ctx, this.agent, this.root, "coordinator", this.check, historyPrompt, this.features.workers ? readWorkerTemplates : undefined);
         }
         registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
         if (this.features.history) {
@@ -55,7 +54,7 @@ export class DshWorkspace {
           registerDshHistoryEvents(ctx, this.agent, this.root);
           for (const notice of historyStartupNotices(this.root)) this.ctx.logger.info(notice);
         }
-        const server = this.workers.nativeServer(this.root);
+        const server = this.workers?.nativeServer(this.root);
         if (server) {
           await ctx.plugin(McpClient, McpClient.Config({
             transport: "stdio",
@@ -87,7 +86,7 @@ export class DshWorkspace {
     this.lifetime.abort();
     this.#closing = (async () => {
       const errors: unknown[] = [];
-      try { await this.workers.close(); } catch (error) { errors.push(error); }
+      try { await this.workers?.close(); } catch (error) { errors.push(error); }
       try { await this.#scope?.dispose(); } catch (error) { errors.push(error); }
       if (errors.length) throw new AggregateError(errors, "dsh 工作区关闭失败；请核对执行资源。");
     })();

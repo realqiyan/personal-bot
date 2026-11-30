@@ -33,7 +33,8 @@ export class AcpWorkerHost implements AgentHost {
   }
 
   /** Probe a backend's advertised model and thinking choices in an isolated ACP process without prompting. */
-  async inspectModels(backend: AcpBackend, workspace: string, options: Pick<AgentOptions, "provider" | "model"> = {}): Promise<AcpModelsResult> {
+  async inspectModels(backend: AcpBackend, workspace: string, options: Pick<AgentOptions, "provider" | "model"> = {}, signal?: AbortSignal): Promise<AcpModelsResult> {
+    signal?.throwIfAborted();
     this.available(backend);
     const filtered = this.filterOptions(backend, options);
     const reference = this.prepare(backend, filtered);
@@ -42,19 +43,23 @@ export class AcpWorkerHost implements AgentHost {
         cwd: workspace, env: { ...process.env }, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
       });
       let result: AcpModelsResult | undefined, failure: Error | undefined;
-      const timer = setTimeout(() => {
-        failure = new Error("ACP 模型探测超时。");
+      const stop = (reason: Error) => {
+        failure = reason;
         if (child.pid) {
           try { process.kill(-child.pid, "SIGKILL"); }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") reject(error); }
         }
-      }, 30_000);
+      };
+      const timer = setTimeout(() => stop(new Error("ACP 模型探测超时。")), 30_000);
+      const abort = () => stop(signal!.reason);
+      signal?.addEventListener("abort", abort, { once: true });
       child.on("message", (message: { type?: string; result?: AcpModelsResult; error?: string }) => {
         if (message.type === "models" && message.result) result = message.result;
         if (message.type === "error") failure = new Error(message.error ?? "ACP 模型探测失败。");
       });
       child.once("error", error => { failure = error; });
       child.once("spawn", () => {
+        if (signal?.aborted) return;
         child.send({
           reference,
           cwd: workspace,
@@ -64,6 +69,7 @@ export class AcpWorkerHost implements AgentHost {
       });
       child.once("close", code => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
         if (result && code === 0 && !failure) resolveResult(result);
         else reject(failure ?? new Error("ACP 模型探测失败。"));
       });

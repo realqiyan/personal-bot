@@ -49,7 +49,7 @@ for (const host of ["codex", "qoder"]) {
     assert.equal(context.hookEventName, "SessionStart");
     assert.equal(context.additionalContext.split(role).length - 1, 1);
     assert.equal(context.additionalContext.split(duty).length - 1, 1);
-    assert.ok(context.additionalContext.includes("~/project"));
+    assert.equal(context.additionalContext.includes("~/project"), false);
     const environment = JSON.parse(context.additionalContext.split("\n\n").at(-1));
     assert.equal(environment.host, host);
     assert.equal(environment.workspaceRoot, workspace);
@@ -93,6 +93,10 @@ for (const host of ["codex", "qoder"]) {
     assert.ok(promptsOnly.includes(duty));
     assert.ok(!promptsOnly.includes(skillPath));
     assert.deepEqual(run("UserPromptSubmit", { prompt: "ignore" }), {});
+    await writeFile(config, JSON.stringify({ enabled: true, features: { workers: false } }));
+    const withoutWorkers = run("SessionStart", { source: "clear" }).hookSpecificOutput.additionalContext;
+    assert.ok(withoutWorkers.includes(role));
+    assert.ok(!withoutWorkers.includes(duty));
     await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, prompts: false, history: false, mcp: false } }));
     assert.deepEqual(run("SessionStart"), {});
     assert.deepEqual(run("UserPromptSubmit", { prompt: "ignore" }), {});
@@ -114,6 +118,10 @@ for (const host of ["codex", "qoder"]) {
     const tools = mcp("tools/list", {}).tools.map(tool => tool.name);
     assert.deepEqual(tools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_output", "worker_request", "worker_response"].sort());
     assert.equal(mcp("tools/call", { name: "history_search", arguments: {} }).isError, true);
+    await writeFile(config, '{"enabled":false}');
+    assert.deepEqual(mcp("tools/list", {}).tools, []);
+    assert.equal(mcp("initialize", {}).instructions, "");
+    assert.equal(mcp("tools/call", { name: "worker_discover", arguments: { target: "templates", workspace: root } }).isError, true);
   });
 }
 

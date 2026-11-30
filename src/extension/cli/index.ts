@@ -4,7 +4,7 @@ import { gte, valid } from "semver";
 import { packageVersion } from "../../common/version.js";
 import { minimumCliRelease, runUpdatedCli } from "../../integrations/installation/cli-update.js";
 import { readWorkspaceConfig } from "../../services/workspace/workspace-config.js";
-import { CliError, extractCommonFlags, resolveCliWorkspace } from "./args.js";
+import { CliError, extractCommonFlags, resolveCliWorkspace, type ExtractedCommonFlags } from "./args.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { historyCommand } from "./commands/history.js";
 import { installCommand } from "./commands/install.js";
@@ -67,15 +67,9 @@ export async function updateForWorkspace(root: string, args: readonly string[], 
   return runUpdatedCli(await minimumCliRelease(root), args, input);
 }
 
-export async function updateForCommand(args: readonly string[]): Promise<number | undefined> {
-  if (!args.length) return undefined;
-  if (["--version", "-v", "--at-least", "--help", "-h", "help"].includes(args[0]!)) return undefined;
-  const parsed = extractCommonFlags(args);
-  if (parsed.help || !parsed.rest.length) return undefined;
+function commandContext(args: readonly string[], parsed: ExtractedCommonFlags): CliContext {
   const [verb, ...rest] = parsed.rest;
-  const command = resolveCommand(verb);
-  if (!command) return undefined;
-  const ctx: CliContext = {
+  return {
     verb: verb!,
     rawArgs: args,
     args: rest,
@@ -83,6 +77,9 @@ export async function updateForCommand(args: readonly string[]): Promise<number 
     json: parsed.json,
     cwd: process.cwd(),
   };
+}
+
+async function replayWorkspaceCommand(command: CliCommand, ctx: CliContext): Promise<number | undefined> {
   const policy = typeof command.updatePolicy === "function" ? command.updatePolicy(ctx) : command.updatePolicy;
   if (policy !== "workspace") return undefined;
   const root = command.resolveWorkspaceRoot
@@ -92,7 +89,15 @@ export async function updateForCommand(args: readonly string[]): Promise<number 
   command.beforeUpdate?.(ctx, root, configuration);
   const initializing = command.allowUninitializedUpdate?.(ctx) ?? false;
   if (!configuration.enabled && !(initializing && !configuration.error)) return undefined;
-  return updateForWorkspace(root, args);
+  return updateForWorkspace(root, ctx.rawArgs);
+}
+
+export async function updateForCommand(args: readonly string[]): Promise<number | undefined> {
+  if (!args.length || ["--version", "-v", "--at-least", "--help", "-h", "help"].includes(args[0]!)) return undefined;
+  const parsed = extractCommonFlags(args);
+  const command = resolveCommand(parsed.rest[0]);
+  if (parsed.help || !command) return undefined;
+  return replayWorkspaceCommand(command, commandContext(args, parsed));
 }
 
 export async function main(args: readonly string[]): Promise<number> {
@@ -151,29 +156,9 @@ export async function main(args: readonly string[]): Promise<number> {
       throw new CliError(`命令 ${command.name} 不支持 --json 参数。\n${command.usage}`, 2);
     }
 
-    const ctx: CliContext = {
-      verb,
-      rawArgs: args,
-      args: rest,
-      ...(parsed.workspace !== undefined ? { workspace: parsed.workspace } : {}),
-      json: parsed.json,
-      cwd: process.cwd(),
-    };
-
-    const policy = typeof command.updatePolicy === "function" ? command.updatePolicy(ctx) : command.updatePolicy;
-    if (policy === "workspace") {
-      const root = command.resolveWorkspaceRoot
-        ? await command.resolveWorkspaceRoot(ctx)
-        : await resolveCliWorkspace(ctx.workspace, ctx.cwd);
-      const configuration = await readWorkspaceConfig(root);
-      command.beforeUpdate?.(ctx, root, configuration);
-      const initializing = command.allowUninitializedUpdate?.(ctx) ?? false;
-      if (configuration.enabled || (initializing && !configuration.error)) {
-        const updated = await updateForWorkspace(root, args);
-        if (updated !== undefined) return updated;
-      }
-    }
-
+    const ctx = commandContext(args, parsed);
+    const updated = await replayWorkspaceCommand(command, ctx);
+    if (updated !== undefined) return updated;
     return await command.run(ctx, { updateForWorkspace });
   } catch (error) {
     if (error instanceof CliError) {

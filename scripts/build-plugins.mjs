@@ -74,7 +74,7 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
     mcpServers: {
       pbot: {
         command: "node",
-        args: ["./lib/extension/mcp.js"],
+        args: ["${PLUGIN_ROOT}/lib/extension/mcp.js"],
         env: {
           PBOT_HOST: "antigravity",
         },

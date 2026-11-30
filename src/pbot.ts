@@ -5,7 +5,7 @@ import { Lifecycle, WorkspaceInstance } from "./extension/hosts/pi/lifecycle.js"
 import { registerCommand } from "./extension/hosts/pi/command.js";
 import { registerEvents } from "./extension/hosts/pi/events.js";
 import { registerHistoryEvents } from "./extension/hosts/pi/history.js";
-import { McpWorkerRuntime, defaultWorkerDirectory, mcpWorkerOnlyInstructions, workerToolTimeoutSeconds } from "./extension/mcp/workers.js";
+import { McpWorkerRuntime, defaultWorkerDirectory, mcpWorkerOnlyInstructions, workerToolTimeoutSeconds } from "./extension/mcp/runtime.js";
 import { workspaceFeatures } from "./services/workspace/workspace-config.js";
 import { loadNativeWorkspaceServers } from "./extension/hosts/workspace-mcp.js";
 import { toPiMcpConfig } from "./integrations/hosts/pi/mcp.js";
@@ -21,13 +21,13 @@ export default function pbot(pi: ExtensionAPI) {
 
   const lifecycle = new Lifecycle(
     (root, sessionId, configuration) => {
-      const workerDir = defaultWorkerDirectory(root);
-      const workers = new McpWorkerRuntime(workerDir, sessionId, "pi");
-      return new WorkspaceInstance(root, sessionId, workers, workspaceFeatures(configuration));
+      const features = workspaceFeatures(configuration);
+      const workers = features.workers ? new McpWorkerRuntime(defaultWorkerDirectory(root), sessionId, "pi") : undefined;
+      return new WorkspaceInstance(root, sessionId, workers, features);
     },
     async instance => {
       if (instance.features.history) hideHistory = registerPiHistoryTool(pi, instance.root, instance);
-      const server = instance.workers.nativeServer(instance.root);
+      const server = instance.workers?.nativeServer(instance.root);
       if (server) {
         pi.registerMcpServer(mcpServerName, {
           type: "stdio",

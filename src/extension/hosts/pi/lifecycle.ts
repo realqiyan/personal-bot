@@ -3,7 +3,7 @@ import { requireThat } from "../../../common/validation.js";
 import { authorizeMutation } from "../../../services/workspace/workspace-files.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
-import type { McpWorkerRuntime } from "../../mcp/workers.js";
+import type { McpWorkerRuntime } from "../../mcp/runtime.js";
 
 export class WorkspaceInstance {
   readonly #controller = new AbortController();
@@ -13,7 +13,7 @@ export class WorkspaceInstance {
   constructor(
     readonly root: string,
     readonly sessionId: string,
-    readonly workers: McpWorkerRuntime,
+    readonly workers: McpWorkerRuntime | undefined,
     readonly features: ResolvedWorkspaceFeatures = workspaceFeatures(),
   ) {}
 
@@ -41,9 +41,7 @@ export class WorkspaceInstance {
     if (this.#closing) return this.#closing;
     this.#controller.abort();
     this.#work.abort();
-    this.#closing = (async () => {
-      await this.workers.close(preserveWorkers);
-    })();
+    this.#closing = this.workers?.close(preserveWorkers) ?? Promise.resolve();
     return this.#closing;
   }
 }

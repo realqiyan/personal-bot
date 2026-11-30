@@ -7,8 +7,10 @@ import { join, resolve } from "node:path";
 
 import { mcpWorkerToolNames } from "../../dist/model/acp.js";
 import { McpWorkerRuntime, parseWorkerCommand } from "../../dist/extension/mcp/workers.js";
+import { McpClient } from "../helpers/mcp-client.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
+const workerTimeouts = { requestTimeout: 75_000, closeTimeout: 12_000 };
 const builtBundle = resolve("lib/antigravity-plugin");
 
 test("worker commands accept each published tool name and its short form", () => {
@@ -220,70 +222,6 @@ process.stdin.on("data", chunk => {
 });
 `;
 
-class McpClient {
-  #nextId = 1;
-  #pending = new Map();
-  #buffer = "";
-  notifications = [];
-  unexpectedReplies = [];
-  constructor(child) {
-    this.child = child;
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", chunk => {
-      this.#buffer += chunk;
-      for (;;) {
-        const nl = this.#buffer.indexOf("\n");
-        if (nl < 0) break;
-        const line = this.#buffer.slice(0, nl).trim();
-        this.#buffer = this.#buffer.slice(nl + 1);
-        if (!line) continue;
-        const msg = JSON.parse(line);
-        if (msg.id === undefined) {
-          this.notifications.push(msg);
-          continue;
-        }
-        const resolver = this.#pending.get(msg.id);
-        if (resolver) {
-          this.#pending.delete(msg.id);
-          resolver(msg);
-        } else this.unexpectedReplies.push(msg);
-      }
-    });
-  }
-  request(method, params = {}) {
-    const id = this.#nextId++;
-    return new Promise((resolveResponse, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        reject(new Error("MCP request timeout: " + method));
-      }, 75_000);
-      this.#pending.set(id, response => { clearTimeout(timer); resolveResponse(response); });
-      this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-    });
-  }
-  async call(name, args = {}, meta) {
-    const response = await this.request("tools/call", {
-      name,
-      arguments: args,
-      ...(meta ? { _meta: meta } : {}),
-    });
-    assert.equal(response.error, undefined, JSON.stringify(response));
-    return {
-      isError: Boolean(response.result.isError),
-      text: response.result.content[0].text,
-      data: response.result.isError ? undefined : JSON.parse(response.result.content[0].text),
-    };
-  }
-  async close() {
-    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
-    this.child.stdin.end();
-    await new Promise(resolveExit => {
-      const timer = setTimeout(() => { this.child.kill("SIGKILL"); }, 12_000);
-      this.child.once("close", () => { clearTimeout(timer); resolveExit(); });
-    });
-  }
-}
-
 test("bundled MCP server exposes 6 split worker_* tools with strict schemas, annotations, elicitation, permissions, pagination, and parallel calls", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-mcp-")));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -328,7 +266,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     env: { PATH: process.env.PATH, HOME: join(root, "home"), PBOT_MCP_AGENT_DIR: controlDir, PBOT_WORKSPACE_ROOT: workspace },
     stdio: ["pipe", "pipe", "pipe"],
   });
-  const mcp = new McpClient(child);
+  const mcp = new McpClient(child, workerTimeouts);
   t.after(() => mcp.close());
 
   const init = await mcp.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
@@ -711,7 +649,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     env: { PATH: process.env.PATH, HOME: join(root, "second-home"), PBOT_WORKSPACE_ROOT: source, PBOT_HOST: "local-acp" },
     stdio: ["pipe", "pipe", "pipe"],
   });
-  const hosted = new McpClient(hostedChild);
+  const hosted = new McpClient(hostedChild, workerTimeouts);
   t.after(() => hosted.close());
   await hosted.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
   const relocated = await hosted.call("worker_discover", { target: "templates" });
@@ -731,9 +669,18 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(plainWorkers.data.workers[0].workerId, plainId);
   const reply = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
   assert.equal(reply.data.report, disabledWorkspace);
-  assert.equal((await hosted.call("worker_close", { workerId: plainId })).isError, false);
   await assert.rejects(access(join(disabledWorkspace, ".pbot")), { code: "ENOENT" });
   await mkdir(join(disabledWorkspace, ".pbot"));
+  await writeFile(join(disabledWorkspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false } }));
+  const disabledInput = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  assert.equal(disabledInput.isError, true);
+  assert.ok(disabledInput.text.includes(disabledWorkspace));
+  const sourceConfig = join(source, ".pbot/config.json");
+  const sourceSettings = await readFile(sourceConfig);
+  await writeFile(sourceConfig, '{"enabled":false}');
+  assert.deepEqual((await hosted.request("tools/list")).result.tools.map(tool => tool.name), ["worker_close"]);
+  assert.equal((await hosted.call("worker_close", { workerId: plainId })).isError, false);
+  await writeFile(sourceConfig, sourceSettings);
   await writeFile(join(disabledWorkspace, ".pbot/config.json"), '{"enabled":false}');
   for (let i = 0; i < 50; i++) {
     const check = await hosted.call("worker_discover", { target: "workers", workerId: plainId });
@@ -742,7 +689,13 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   }
   const blockedResume = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
   assert.equal(blockedResume.isError, true);
-  assert.ok(blockedResume.text.includes(join(disabledWorkspace, ".pbot/config.json")), blockedResume.text);
+  assert.ok(blockedResume.text.includes(disabledWorkspace));
+  assert.ok(!blockedResume.text.includes(".pbot"));
+  await writeFile(join(disabledWorkspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false } }));
+  const disabledResume = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  assert.equal(disabledResume.isError, true);
+  assert.equal(disabledResume.text, disabledInput.text);
+  assert.notEqual(disabledResume.text, blockedResume.text);
   await writeFile(sourceFile, "{");
   const broken = await hosted.call("worker_discover", { target: "templates", workspace: source });
   assert.equal(broken.isError, true);
@@ -753,6 +706,31 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(defaultModels.data.backend, "local-acp");
   const createWithoutBackend = await hosted.call("worker_create", { workspace });
   assert.equal(createWithoutBackend.isError, true);
+
+  const owned = { workerId: nextWorker.data.workerId };
+  const saved = join(workspace, ".pbot/worker/runtime", owned.workerId, "worker.json");
+  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false } }));
+  assert.equal((await hosted.call("worker_request", { ...owned, message: "REPORT_CWD" })).isError, true);
+  const otherSession = new McpWorkerRuntime(undefined, "another-session");
+  try {
+    await assert.rejects(otherSession.callTool("worker_close", owned, undefined, workspace), /当前会话/);
+    assert.equal(JSON.parse(await readFile(saved, "utf8")).stop, false);
+  } finally {
+    await otherSession.close();
+  }
+  const closed = await hosted.call("worker_close", owned);
+  assert.equal(closed.isError, false, closed.text);
+  const stopped = JSON.parse(await readFile(saved, "utf8"));
+  assert.equal(stopped.stop, true);
+  assert.ok(Number.isInteger(stopped.pid) && stopped.pid > 0);
+  const alive = () => {
+    try { process.kill(stopped.pid, 0); return true; }
+    catch (error) { assert.equal(error.code, "ESRCH"); return false; }
+  };
+  for (let i = 0; i < 100 && alive(); i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(alive(), false);
   await hosted.close();
   assert.deepEqual(await readdir(join(workspace, ".pbot/worker")), ["templates.json"]);
 });

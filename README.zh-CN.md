@@ -52,7 +52,7 @@ pbot status
 
 ## 配置、升级与停用
 
-- 在 `.pbot/config.json` 的 `features` 中按需开关 `prompts`、`skills`、`mcp`、`history`，默认均启用。设置 `"enabled": false` 可停用整个工作区并保留资料。[工作区配置](docs/guides/workspace-configuration.md)
+- 在 `.pbot/config.json` 的 `features` 中按需开关 `prompts`、`skills`、`mcp`、`history`、`workers`，默认均启用。设置 `"enabled": false` 可停用整个工作区并保留资料。[工作区配置](docs/guides/workspace-configuration.md)
 - 用 `pbot doctor` 检查工作区和宿主安装，用 `pbot upgrade` 更新 CLI 和已安装的插件。只升级某个宿主时可指定 `--hosts`，例如 `pbot upgrade --hosts codex`。[升级选项](docs/guides/workspace-configuration.md#统一升级多宿主插件)
 
 卸载时选择已安装的组件。工作区资料和本地历史保存在原目录。

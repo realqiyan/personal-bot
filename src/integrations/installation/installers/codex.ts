@@ -1,6 +1,6 @@
 import { object } from "../../../common/json.js";
 import type { HostInstaller } from "../../../model/installation.js";
-import { addCodexPlugin, codexMarketplace } from "../codex-plugin.js";
+import { addCodexPlugin, codexMarketplace, readCodexList } from "../codex-plugin.js";
 
 export const codexInstaller: HostInstaller = {
   host: "codex",
@@ -14,8 +14,7 @@ export const codexInstaller: HostInstaller = {
         detail: "未找到 Codex CLI（codex）。请先安装 Codex CLI 后重试。",
       };
     }
-    const raw = await context.run(codex, ["plugin", "marketplace", "list", "--json"], context.workspace);
-    const list: unknown = JSON.parse(raw);
+    const list = await readCodexList(context, codex, "marketplaces");
     if (!object(list) || !Array.isArray(list.marketplaces)) throw new Error("无法读取 Codex 市场列表。");
     if (!list.marketplaces.some(item => object(item) && item.name === codexMarketplace)) {
       await context.run(codex, ["plugin", "marketplace", "add", "realqiyan/personal-bot"], context.workspace);

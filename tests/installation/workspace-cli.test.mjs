@@ -118,7 +118,7 @@ test("interrupting a CLI summary stops the ACP process and leaves the session pe
   await run(["init", "--workspace", workspace]);
   const marker = join(cwd, "backend.pid");
   const args = ["-e", 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); process.stdin.resume();', marker];
-  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, acp: { waiting: { command: process.execPath, args } } }));
+  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false }, acp: { waiting: { command: process.execPath, args } } }));
   recordHistoryCapture(workspace, "pi", { kind: "input", sessionId: "pending", text: "task" });
   recordHistoryCapture(workspace, "pi", { kind: "answer", sessionId: "pending", assistantText: "result", completed: true });
   const summary = run(["history", "summary", "session", "--backend", "waiting", "--workspace", workspace]);

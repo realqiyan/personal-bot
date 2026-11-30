@@ -10,6 +10,8 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 ## 多宿主统一挂载方式
 
+主工作区的 `features.workers` 控制下表中的委派工具。省略时默认开启。执行目录有 Personal Bot 配置时也须允许委派。[工作区开关](workspace-configuration.md)
+
 | 宿主 | 挂载方式 | 工具名 |
 | --- | --- | --- |
 | Pi | 扩展启用时通过 `pi.registerMcpServer("pbot", ...)` 自动挂载 | `mcp__pbot__worker_*`（及 `/pbot worker`） |
@@ -40,13 +42,15 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 `description` 和 `create.backend` 必填。省略 `name` 时使用 ID，省略模型或思考深度时使用目标 Harness 的默认设置。`workspace` 省略或写为 `.` 时使用主工作区，普通相对路径从主工作区根展开，`~` 和 `~/…` 从本机用户目录展开，也可填写绝对路径。执行目录必须存在。显式停用或无效的配置会阻止启动。已启用 Personal Bot 的目录使用自己的 ACP 配置和工作区资源；普通目录使用主工作区的 ACP 后端和权限设置，直接启动 worker。
 
-在宿主加载 Personal Bot 且工作区开启提示时，协调者会看到模板名称、ID、职责和启动设置。用户点名或工作区分工指定模板时，主 Agent 通过 Personal Bot 的 `worker_discover({"target":"templates"})` 查询最新设置，把匹配项的 `create` 交给 `worker_create`，再用返回的 `workerId` 调用 `worker_request`。Pi 和 dsh 中可输入 `/pbot worker discover {"target":"templates"}` 检查当前模板。
+工作区开启提示和委派时，协调者会看到成员名称、ID 和职责。用户或工作区分工指定成员时，主 Agent 用 `worker_discover({"target":"templates"})` 查询主工作区，把匹配项的 `create` 原样交给 `worker_create`，再用返回的 `workerId` 调用 `worker_request`。Pi 和 dsh 用户可输入 `/pbot worker discover {"target":"templates"}` 查看当前启动设置。
 
 普通执行目录的实例由主工作区管理。实例数据默认位于 `.pbot/worker/runtime/<workerId>/`。升级后需要重新创建原先位于 `.pbot/subagents/` 的实例。旧目录中的文件保留原位。[模板契约](../architecture/design.md#工作区-worker-模板) · [存储布局](../architecture/design.md#文件存储)
 
 ## 6 个 MCP 工具契约
 
-`initialize` 的 `instructions` 说明当前可用能力及适用场景，`tools/list` 提供工具和参数。`worker_create` 的 `backend` 参数列出当前可用的程序标识。用 `worker_discover` 查 `backends` 可以查看各程序的名称、别名和可用状态。
+宿主绑定的 MCP 服务按协调者工作区的开关列出工具。工作区缺少配置、已停用或配置无效时，工具列表为空。如果当前会话还有运行中的 worker，仍提供 `worker_close`，所有者可用原 `workerId` 结束进程。独立运行且未绑定工作区的 MCP 服务列出所有支持的工具，每次调用按 `workspace` 指定的目标工作区校验权限。
+
+`worker_create` 的 `backend` 参数列出当前可用的程序标识。用 `worker_discover` 查 `backends` 可以查看各程序的名称、别名和可用状态。
 
 | 工具 | 读写属性 | 必填参数 | 可选参数 | 职责与行为 |
 | --- | --- | --- | --- | --- |
@@ -80,8 +84,8 @@ worker_request({ "workerId": "<workerId>", "message": "完成模块 A 并运行�
 worker_output({ "workerId": "<workerId>" })
 worker_output({ "workerId": "<workerId>", "offset": 16000 })
 
-// 5. 回复中途挂起的权限审批或问答/表单（AskUserQuestion）
-worker_response({ "workerId": "<workerId>", "action": "accept" })
+// 5. 提交用户选定的权限或表单答案
+worker_response({ "workerId": "<workerId>", "action": "accept", "optionId": "<用户所选权限的 ID>" })
 worker_response({ "workerId": "<workerId>", "action": "accept", "content": { "question_0": "方案 B" } })
 
 // 6. 关闭释放

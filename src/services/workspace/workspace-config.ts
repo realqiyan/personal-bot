@@ -3,8 +3,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { object } from "../../common/json.js";
 import { acpPermissionPolicies } from "../../model/acp.js";
-import { historyLayouts, summaryConcurrency } from "../../model/workspace-config.js";
-import { isAcpBackend, isOneOf } from "../../common/validation.js";
+import { historyLayouts, initializedFeatureDefaults, summaryConcurrency, workspaceFeatureDefaults } from "../../model/workspace-config.js";
+import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
 import { readJsonFile, writeJsonFile } from "../../storage/atomic-json.js";
 import type {
   HistoryLayout,
@@ -13,12 +13,13 @@ import type {
   ResolvedWorkspaceSummaryConfig,
   WorkspaceConfig,
   WorkspaceConfiguration,
+  WorkspaceFeature,
   WorkspaceFeatures,
   WorkspaceHistoryConfig,
   WorkspaceSummaryConfig,
 } from "../../model/workspace-config.js";
 
-const featureKeys = ["prompts", "skills", "mcp", "history"] as const;
+const featureKeys = Object.keys(workspaceFeatureDefaults) as WorkspaceFeature[];
 const summaryKeys = ["backend", "model", "thinking", "concurrency"] as const;
 const historyKeys = ["layout"] as const;
 
@@ -32,8 +33,8 @@ function config(value: unknown): Record<string, unknown> {
   }
   if (value.features !== undefined) {
     if (!object(value.features) ||
-      Object.entries(value.features).some(([key, entry]) => !(featureKeys as readonly string[]).includes(key) || (entry !== undefined && typeof entry !== "boolean"))) {
-      throw new Error("features 必须是 JSON 对象，仅支持 prompts、skills、mcp、history 布尔开关。");
+      Object.entries(value.features).some(([key, entry]) => !Object.hasOwn(workspaceFeatureDefaults, key) || (entry !== undefined && typeof entry !== "boolean"))) {
+      throw new Error(`features 必须是 JSON 对象，仅支持 ${featureKeys.join("、")} 布尔开关。`);
     }
   }
   if (value.acp !== undefined) {
@@ -84,18 +85,26 @@ function config(value: unknown): Record<string, unknown> {
 }
 
 export function workspaceFeatures(configuration?: Partial<Pick<WorkspaceConfiguration, "enabled" | "features">> | WorkspaceFeatures): ResolvedWorkspaceFeatures {
-  if (configuration && "enabled" in configuration && configuration.enabled === false) {
-    return { prompts: false, skills: false, mcp: false, history: false };
-  }
-  const raw: WorkspaceFeatures | undefined = configuration && "features" in configuration
+  const active = !(configuration && "enabled" in configuration && configuration.enabled === false);
+  const raw = configuration && ("enabled" in configuration || "features" in configuration)
     ? configuration.features
     : configuration as WorkspaceFeatures | undefined;
-  return {
-    prompts: raw?.prompts !== false,
-    skills: raw?.skills !== false,
-    mcp: raw?.mcp !== false,
-    history: raw?.history !== false,
-  };
+  const result: Record<WorkspaceFeature, boolean> = { ...workspaceFeatureDefaults };
+  for (const key of featureKeys) result[key] = active && (raw?.[key] ?? result[key]);
+  return result;
+}
+
+export function workspaceUnavailableMessage(root: string, config: WorkspaceConfiguration): string {
+  return config.error ? `工作区 ${root} 的 Personal Bot 设置无法加载。` : `工作区 ${root} 未启用 Personal Bot。`;
+}
+
+export function workersDisabledMessage(root: string): string {
+  return `工作区 ${root} 已停用助手委派。`;
+}
+
+export function requireWorkspaceWorkers(config: WorkspaceConfiguration, root: string) {
+  requireThat(config.enabled, workspaceUnavailableMessage(root, config));
+  requireThat(workspaceFeatures(config).workers, workersDisabledMessage(root));
 }
 
 export function workspaceSummaryConfig(
@@ -169,13 +178,13 @@ export async function readWorkspaceConfig(root: string): Promise<WorkspaceConfig
 export async function initializeWorkspaceConfig(root: string): Promise<void> {
   const current = await readWorkspaceConfig(root);
   if (current.error) throw new Error(current.error);
-  const hasExplicitFeatures = featureKeys.every(key => typeof current.features?.[key] === "boolean");
+  const hasExplicitFeatures = Object.keys(initializedFeatureDefaults).every(key => Object.hasOwn(current.features ?? {}, key));
   const hasExplicitSummary = typeof current.summary?.backend === "string" && typeof current.summary?.concurrency === "number";
   if (current.enabled && hasExplicitFeatures && hasExplicitSummary) return;
   const directory = dirname(current.path);
   await mkdir(directory, { recursive: true });
   const value = current.present ? readJsonFile(directory, "config.json", config) : {};
-  const features = workspaceFeatures((value as WorkspaceConfig).features);
+  const features = { ...initializedFeatureDefaults, ...(value as WorkspaceConfig).features };
   const summary = workspaceSummaryConfig((value as WorkspaceConfig).summary);
   const written = writeJsonFile(directory, "config.json", { ...value, enabled: true, features, summary }, config, !current.present);
   if (!written) await initializeWorkspaceConfig(root);

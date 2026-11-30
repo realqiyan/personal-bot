@@ -115,6 +115,23 @@ for (const host of ["claude", "codex", "qoder"]) {
       assert.equal(plugin.pluginId, id);
       assert.equal(plugin.version, pluginVersion);
       assert.equal(plugin.marketplaceSource.sourceType, "git");
+
+      // Uninstall a retired npm-hosted marketplace, even if the npm update removed its directory.
+      nativePlugin("remove", id);
+      nativePlugin("marketplace", "remove", "personal-bot");
+      const legacy = join(root, "old npm package", "lib/codex-marketplace");
+      const market = ".agents/plugins/marketplace.json";
+      await cp(join(repo, "plugin"), join(legacy, "plugin"), { recursive: true });
+      await mkdir(join(legacy, ".agents/plugins"), { recursive: true });
+      await writeFile(join(legacy, market), JSON.stringify({ ...JSON.parse(await readFile(join(repo, market))), name: "pbot-local" }));
+      nativePlugin("marketplace", "add", legacy);
+      nativePlugin("add", "personal-bot@pbot-local");
+      await rm(legacy, { recursive: true });
+      nativePlugin("remove", "personal-bot@pbot-local");
+      nativePlugin("marketplace", "remove", "pbot-local");
+      assert.equal(pbot(["install", host]).state, "installed");
+      const reinstalled = JSON.parse(nativePlugin("list", "--json")).installed;
+      assert.deepEqual(reinstalled.map(p => [p.pluginId, p.enabled, p.marketplaceSource.sourceType]), [[id, true, "git"]]);
       return;
     }
 

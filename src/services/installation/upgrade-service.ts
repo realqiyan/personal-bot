@@ -1,3 +1,4 @@
+import { CliFlags } from "../../common/cli-flags.js";
 import { valid } from "semver";
 import { requireThat } from "../../common/validation.js";
 import type {
@@ -27,54 +28,39 @@ export const upgradeUsage =
   "更新全局 pbot CLI 与 npm 宿主（pi、dsh、antigravity）；薄壳市场宿主（claude、codex、qoder）自动继承新版 CLI，仅在薄壳版本不足或指定 --force-plugins 时更新市场插件。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
-  let workspace: string | undefined;
   let version: string | undefined;
   let hosts: string[] | undefined;
-  let dshProfile: string | undefined;
   let forcePlugins = false;
-  let json = false;
-  for (let index = 0; index < args.length; index++) {
-    const token = args[index]!;
-    if (token === "--help" || token === "-h") return { help: true, forcePlugins: false, json: false };
-    if (token === "--json") { json = true; continue; }
-    if (token === "--force-plugins") { forcePlugins = true; continue; }
-    if (token === "--workspace" || token.startsWith("--workspace=")) {
-      requireThat(workspace === undefined, "--workspace 只能指定一次。");
-      workspace = token === "--workspace" ? args[++index] : token.slice("--workspace=".length);
-      requireThat(workspace && !workspace.startsWith("-"), "--workspace 需要目录。");
+  const flags = new CliFlags(args);
+  for (const token of flags.tokens) {
+    if (flags.common(token)) {
+      if (flags.help) return { help: true, forcePlugins: false, json: false };
       continue;
     }
+    if (flags.profile(token)) continue;
+    if (token === "--force-plugins") { forcePlugins = true; continue; }
     if (token === "--version" || token.startsWith("--version=")) {
-      requireThat(version === undefined, "--version 只能指定一次。");
-      version = token === "--version" ? args[++index] : token.slice("--version=".length);
+      version = flags.value(token, "--version", version, "需要合法的 MAJOR.MINOR.PATCH 版本号");
       requireThat(version && valid(version) && /^[0-9]/.test(version) && version === version.trim(),
         "--version 需要合法的 MAJOR.MINOR.PATCH 版本号。");
       continue;
     }
     if (token === "--hosts" || token.startsWith("--hosts=")) {
-      requireThat(hosts === undefined, "--hosts 只能指定一次。");
-      const raw = token === "--hosts" ? args[++index] : token.slice("--hosts=".length);
-      requireThat(raw && !raw.startsWith("-"), "--hosts 需要逗号分隔的宿主名称。");
+      const raw = flags.value(token, "--hosts", hosts, "需要逗号分隔的宿主名称");
       hosts = [...new Set(raw.split(",").map(item => item.trim()).filter(Boolean))];
       requireThat(hosts.length > 0, "--hosts 不能为空。");
-      continue;
-    }
-    if (token === "--dsh-profile" || token.startsWith("--dsh-profile=")) {
-      requireThat(dshProfile === undefined, "--dsh-profile 只能指定一次。");
-      dshProfile = token === "--dsh-profile" ? args[++index] : token.slice("--dsh-profile=".length);
-      requireThat(dshProfile && !dshProfile.startsWith("-"), "--dsh-profile 需要 profile 名称。");
       continue;
     }
     throw new Error(`不支持的参数：${token}\n${upgradeUsage}`);
   }
   return {
     help: false,
-    ...(workspace !== undefined ? { workspace } : {}),
+    ...(flags.workspace !== undefined ? { workspace: flags.workspace } : {}),
     ...(version !== undefined ? { version } : {}),
     ...(hosts !== undefined ? { hosts } : {}),
-    ...(dshProfile !== undefined ? { dshProfile } : {}),
+    ...(flags.dshProfile !== undefined ? { dshProfile: flags.dshProfile } : {}),
     forcePlugins,
-    json,
+    json: flags.json,
   };
 }
 

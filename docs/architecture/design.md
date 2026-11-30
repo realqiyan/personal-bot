@@ -20,14 +20,14 @@
 | --- | --- |
 | `src/pbot.ts` / `src/dsh.ts` | Pi 与 dsh Host 装配（工作区生命周期、历史工具、原生 MCP 挂载） |
 | `src/plugin.ts` / `src/claude.ts` | 通用插件宿主 CLI/hook 入口（查 `PluginHostRegistry`）与 Claude 兼容入口 |
-| `src/mcp.ts` | 独立 stdio MCP 服务入口，暴露 6 个 `worker_*` 工具，按工作区功能与宿主原生挂载情况提供共享 MCP 和历史查询 |
-| `src/extension/` | 运行时编排。 `hosts/` 装配宿主，`mcp/` 提供 MCP 服务与桥接，`acp/` 启动 worker，`history/` 执行共享历史命令，`cli/` 提供统一 CLI 路由与各子命令实现，`setup/` 提供 Pi 初始化保护 |
+| `src/mcp.ts` | 独立 stdio MCP 服务入口，按工作区开关提供 worker 委派、共享 MCP 和历史查询。原生挂载的共享服务与历史工具由宿主提供 |
+| `src/extension/` | 运行时编排。 `hosts/` 装配宿主，`mcp/` 提供 MCP 服务与桥接，`acp/` 启动 worker，`history/` 执行共享历史命令，`cli/` 提供统一 CLI 路由与各子命令实现 |
 | `src/integrations/` | 按外部集成域划分的适配器：`hosts/`（各宿主平级目录 `pi/`、`dsh/`、`claude/`、`antigravity/` 及 `plugin-registry.ts`）、`acp/`（协议、`harnesses/` 与独立摘要执行器 `history-summary.ts`）、`installation/`（安装桥接），以及跨宿主辅助（`agent-resources.ts`） |
 | `src/services/` | 宿主无关业务规则（`agents/`、`workspace/`、`history/`、`installation/`） |
 | `src/model/` | 纯数据类型与窄能力契约（`plugin-host.ts`、`acp.ts`、`agent.ts`、`history.ts`、`workspace-config.ts`），不含实现或宿主 SDK 类型 |
 | `src/storage/` | 原子 JSON、ACP worker 控制记录与历史归档存储 |
 | `src/tools/` | `pbot_history` 契约与对称宿主注册（`history/pi-tool.ts`、`history/dsh-tool.ts`） |
-| `src/ui/` | 宿主专属 UI（`pi/confirmation.ts`、`dsh/` Web 工作区与历史面板）及安装器交互（`setup.ts`） |
+| `src/ui/` | 宿主专属 UI（`pi/confirmation.ts`、`dsh/` Web 工作区与历史面板） |
 | `src/common/` | JSON、校验、Ajv Schema、文件、路径与版本辅助 |
 | `resources/` | 模型可见提示词、角色、技能、参考资料与模板 |
 
@@ -50,8 +50,8 @@
 
 所有宿主读取同一工作区根目录 `.pbot/config.json`，缺失、停用或损坏时保持休眠，不向上级目录继承：
 
-- **Pi**：`session_start` 读取配置，启用后注册 `pbot_history`、通过 `pi.registerMcpServer("pbot", ...)` 挂载 `lib/extension/mcp.js`（注入 `PBOT_WORKSPACE_ROOT`、`PBOT_MCP_AGENT_DIR` 与当前 `PBOT_MCP_SESSION_ID`），并在 `before_agent_start` 刷新工作区上下文。`/pbot` 保留 `init`、`status`、`history` 与 `worker`（共享同一会话归属），工作区外写入触发安全确认队列。关闭或重载时自动注销 MCP 服务并清理资源。
-- **dsh**：按根 Agent 的原始 `cwd` 读取配置，启用后注册技能、上下文、工作区外写保护、`pbot_history` 与根会话原始问答采集，并通过 `@deepseek-ai/dsh-mcp-client` 挂载同一 `lib/extension/mcp.js`（暴露 `mcp__pbot__worker_*`）。Web 工作台仅保留**工作区**与**历史**两页，经原生 Typert Remote（`snapshot`、`history`）查询，不增设 HTTP 服务；聊天命令为 `/pbot`、`status`、`init`、`history`、`worker`。
+- **Pi**：`session_start` 读取配置，按 `features.history` 注册 `pbot_history`，按 `features.workers` 通过 `pi.registerMcpServer("pbot", ...)` 挂载 `lib/extension/mcp.js`（注入 `PBOT_WORKSPACE_ROOT`、`PBOT_MCP_AGENT_DIR` 与当前 `PBOT_MCP_SESSION_ID`），并在 `before_agent_start` 刷新工作区上下文。`/pbot` 保留 `init`、`status`、`history` 与 `worker`（共享同一会话归属），工作区外写入触发安全确认队列。关闭或重载时自动注销 MCP 服务并清理资源。
+- **dsh**：按根 Agent 的原始 `cwd` 读取配置。根会话与 ACP 成员按开关挂载角色和技能。技能提供者在独立 Cordis 作用域等待 `skills` 服务，其他功能可先启动。工作区外写保护绑定实例，历史开启时注册 `pbot_history` 并采集根会话问答。委派开启时通过 `@deepseek-ai/dsh-mcp-client` 挂载同一 `lib/extension/mcp.js`（暴露 `mcp__pbot__worker_*`）。Web 工作台仅保留**工作区**与**历史**两页，经原生 Typert Remote（`snapshot`、`history`）查询，不增设 HTTP 服务；聊天命令为 `/pbot`、`status`、`init`、`history`、`worker`。
 - **轻插件宿主（Claude Code、Antigravity 及后续扩展）**：由 `plugin-runtime.ts` 通过 `PluginHostAdapter` 处理无状态 command hook（上下文注入、技能门控与 `raw` 历史采集）及 `init`/`status` CLI，跨 Harness 调度与只读跨宿主历史查询由宿主挂载 `lib/extension/mcp.js` 完成。不设自定义面板，也不拦截宿主原生 subagent。
 
 ## 工作区 worker 模板
@@ -86,7 +86,7 @@
 
 ### 主 Agent 上下文
 
-宿主装配层把模板读取函数传给共享的角色组装逻辑。当工作区启用、`features.prompts` 开启且存在有效模板时，`coordinator` 角色段展示 ID、显示名、职责和启动配置。摘要保留工作区路径原写法，省略时显示 `.`。清单损坏或没有有效条目时，主会话照常加载。关闭提示词注入后仍可显式查询模板。
+工作区启用 `features.prompts` 和 `features.workers` 时，协调者的角色段列出有效成员的名称、ID 和职责。启动参数由 `worker_discover` 在派发时提供。成员清单不可用时，主会话照常加载。单独启用委派也可查询模板。
 
 Pi 在 `before_agent_start`、dsh 在 `system-prompt/assemble` 重读并替换角色段。Claude Code、Antigravity、Codex 和 Qoder CLI 在已有的主会话 `SessionStart` 注入点附上摘要。纯 MCP 客户端通过发现接口读取清单。[各宿主的上下文加载时机](model-context.md)
 
@@ -94,7 +94,7 @@ Pi 在 `before_agent_start`、dsh 在 `system-prompt/assemble` 重读并替换�
 
 | 位置 | 内容与所有者 |
 | --- | --- |
-| `<workspace>/.pbot/config.json` | 全宿主共用的启用开关、可选模块开关（`features: { prompts, skills, mcp, history }`）与开放 ACP Harness 配置 |
+| `<workspace>/.pbot/config.json` | 全宿主共用的启用开关、可选模块开关（`features: { prompts, skills, mcp, history, workers }`）与开放 ACP Harness 配置 |
 | `<workspace>/.pbot/mcp.json` | 全宿主与 ACP worker 共享的工作区 MCP 服务清单（stdio / Streamable HTTP，支持 `${ENV_VAR}` 展开） |
 | `<workspace>/.agents/skills/<name>/SKILL.md` | 全宿主共享的工作区自有技能（原生支持目录的宿主直接发现，其余宿主与 ACP worker 按需注入元数据索引） |
 | `<workspace>/AGENTS.md`、`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/` | 用户工作区资料（`init` 只补缺、不覆盖） |
@@ -111,7 +111,7 @@ Pi 和 dsh 将主工作区的运行根和会话 ID 传给挂载的 MCP，聊天�
 ## 统一 CLI（`pbot`）
 
 `bin/pbot.mjs` 直接委派给独立打包的 `lib/extension/cli.js`，由 `src/extension/cli/index.ts` 统一负责参数提取（`--workspace`、`--json`、`--help`）、本地探针（`--version`、`--at-least`）、工作区版本自动更新中间件与声明式命令分发：
-- `pbot init|status|doctor` 与 `pbot history status|list|summary|migrate|search|read`：与 Pi/dsh 共用 `src/extension/history/command.ts`；`doctor` 一览当前工作区与本机全部宿主的安装作用域和版本对齐状态。根目录、精确版本和输出契约见[历史与 CLI 指南](../guides/history.md)。
+- `pbot init|status` 初始化或查看工作区。`pbot doctor` 列出本机宿主的安装作用域和版本。`pbot history status|list|summary|migrate|search|read` 与 Pi/dsh 共用 `src/extension/history/command.ts`。根目录、精确版本和输出契约见[历史与 CLI 指南](../guides/history.md)。
 - `pbot upgrade|update [--workspace <dir>] [--version <ver>] [--hosts <h1,h2>] [--dsh-profile <name>] [--force-plugins] [--json]`：更新全局 CLI 与 npm 宿主（Pi、dsh、Antigravity）；薄壳市场宿主（Claude、Codex、Qoder）仅在薄壳版本不足或指定 `--force-plugins` 时触发市场更新。
 - `pbot mcp [list|add|remove ...]`：无参数时运行独立打包的 `lib/extension/mcp.js` 供任意 MCP 客户端连接；带子命令时管理工作区 `.pbot/mcp.json`。
 - `pbot plugin <host> hook|init|status`：经 `PluginHostRegistry` 运行轻插件宿主的无状态 hook 或工作区命令。

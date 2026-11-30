@@ -38,7 +38,8 @@ test("Pi first run includes native workspace files and local role, then emits on
   assert.ok(session.systemPrompt.includes(local));
   const sections = first.find(message => message.role === "system").sections;
   assert.equal(session.systemPrompt.split(duty).length - 1, 1);
-  for (const field of ["reviewer", template.name, ...Object.values(template.create)]) assert.ok(sections.pbot.includes(field), field);
+  for (const field of ["reviewer", template.name]) assert.ok(sections.pbot.includes(field), field);
+  for (const value of Object.values(template.create)) assert.equal(sections.pbot.includes(value), false, value);
   const environment = JSON.parse(session._runSystemPromptOptions.sections.pbot_environment);
   assert.deepEqual(environment, { host: "pi", workspaceRoot: root, resourceRoot });
   assert.equal(Object.hasOwn(sections, "pbot_team"), false);
@@ -60,6 +61,21 @@ test("Pi first run includes native workspace files and local role, then emits on
   assert.ok(session.systemPrompt.includes(replacement));
   assert.equal(session.systemPrompt.includes(newDuty), false);
   assert.deepEqual(errors, []);
+});
+
+test("Pi can use workspace prompts and history with worker delegation disabled", async t => {
+  const duty = randomUUID(), local = randomUUID();
+  const { session, api } = await host(t, { prepare: async root => {
+    await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false } }));
+    await mkdir(join(root, "agents"));
+    await writeFile(join(root, "agents/coordinator.md"), local);
+    await writeWorkerTemplates(root, { reviewer: { description: duty, create: { backend: "pi" } } });
+  } });
+  assert.equal(api.getMcpServers().some(server => server.name === "pbot"), false);
+  assert.ok(session.getAllTools().some(tool => tool.name === "pbot_history"));
+  await session._prepareRun({ messageType: "user", prompt: "Inspect context" });
+  assert.ok(session.systemPrompt.includes(local));
+  assert.equal(session.systemPrompt.includes(duty), false);
 });
 
 test("Pi reload discovers the root navigation created by init without overwriting it", async t => {

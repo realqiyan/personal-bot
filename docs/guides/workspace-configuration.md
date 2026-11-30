@@ -40,22 +40,26 @@ pbot update [--workspace <目录>]
     "prompts": true,
     "skills": true,
     "mcp": true,
-    "history": true
+    "history": true,
+    "workers": true
   }
 }
 ```
 
 | 配置状态 | 行为 |
 | --- | --- |
-| `enabled: true` | 启用工作区（`worker_*` 始终可用；`features` 各项省略时默认全部为 `true`） |
+| `enabled: true` | 启用工作区，各模块开关省略时默认为 `true` |
 | `features.prompts: false` | 关闭工作区提示词与角色上下文注入 |
 | `features.skills: false` | 关闭工作区与内置技能注册、技能门控及 `.agents/skills/` 索引注入 |
 | `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`workspace_mcp_*` 桥接与 ACP `mcpServers` 透传 |
+| `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板。历史摘要仍可使用配置的 ACP 后端 |
 | `features.history: false` | 关闭跨宿主历史归档采集、摘要生成及历史查询工具（`pbot_history` / `history_search` / `history_read`） |
 | 文件不存在、缺少 `enabled` 或 `enabled: false` | 保持未启用，仅保留状态与初始化入口，宿主原生能力不受影响 |
 | JSON 损坏、字段类型错误或不可读 | 保持未启用并报告具体错误，修复后重新启用 |
 
-将 `features` 全部设为 `false` 时，可仅使用跨 Harness `worker_*` 调度能力而不注入任何工作区提示词、技能、统一 MCP 或历史功能。只检查当前绑定的工作区根目录，不向父目录继承，也不自动迁移历史配置。
+仅使用委派时，将 `prompts`、`skills`、`mcp`、`history` 设为 `false` 并保留 `workers` 的默认值。为兼容严格校验开关的旧客户端，`init` 仅在配置中已有 `workers` 时写回此项。显式使用新开关的工作区需要支持它的客户端。
+
+已绑定宿主的 MCP 调用受主工作区与目标工作区的开关共同约束。委派到普通目录时使用主工作区的设置。独立 MCP 可通过 `workspace` 指定工作区。Pi 和 dsh 的工作区外写入确认随工作区启用。
 
 ## 统一工作区 MCP 配置（`.pbot/mcp.json`）
 

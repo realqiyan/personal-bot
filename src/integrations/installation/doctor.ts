@@ -1,12 +1,11 @@
 import { gte, valid } from "semver";
 import { packageVersion, pluginVersion } from "../../common/version.js";
 import type { HostDoctorResult } from "../../model/installation.js";
-import { codexPluginId, legacyCodexDetail } from "./codex-plugin.js";
+import { codexPluginId, installedCodexPlugin } from "./codex-plugin.js";
 import { installedPiPackage } from "./pi-package.js";
 import { findQoderPlugin, localQoderDetail, qoderPluginId } from "./qoder-plugin.js";
 import { parseAntigravityPluginList } from "./upgraders/antigravity.js";
 import { parseClaudePluginList, selectClaudePlugin } from "./upgraders/claude.js";
-import { installedCodexPlugin } from "./upgraders/codex.js";
 import { parseDshVersion } from "./upgraders/dsh.js";
 
 export interface HostDoctorContext {
@@ -94,7 +93,6 @@ async function inspectCodex(context: HostDoctorContext): Promise<HostDoctorResul
   if (!codex) return { host: "codex", mode: "thin-shell", state: "missing-cli", scope: "user", detail: "未找到 codex 命令。" };
   const plugin = await installedCodexPlugin(context, codex);
   if (!plugin) return { host: "codex", mode: "thin-shell", state: "not-installed", scope: "user", detail: `未安装 ${codexPluginId}。` };
-  if (plugin.legacy) return { host: "codex", mode: "thin-shell", state: "outdated", scope: "user", version: plugin.version, detail: legacyCodexDetail };
   return checkShellVersion("codex", "user", plugin.version);
 }
 

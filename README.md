@@ -52,7 +52,7 @@ The host guides cover native installation, in-session commands, and desktop setu
 
 ## Configure, upgrade, or disable
 
-- Set `prompts`, `skills`, `mcp`, or `history` under `features` in `.pbot/config.json` to turn individual features on or off. All four default to `true`. Set `"enabled": false` to disable Personal Bot in this workspace and keep its materials. [Workspace configuration](docs/guides/workspace-configuration.md)
+- Set `prompts`, `skills`, `mcp`, `history`, or `workers` under `features` in `.pbot/config.json` to turn individual features on or off. Each defaults to `true`. Set `"enabled": false` to disable Personal Bot in this workspace and keep its materials. [Workspace configuration](docs/guides/workspace-configuration.md)
 - Run `pbot doctor` to inspect the workspace and host installations. Run `pbot upgrade` to update the CLI and installed plugins. Use `--hosts` to select which hosts to update, for example `pbot upgrade --hosts codex`. [Upgrade options](docs/guides/workspace-configuration.md#统一升级多宿主插件)
 
 To uninstall, select the components you installed. Workspace materials and local history stay in the workspace.

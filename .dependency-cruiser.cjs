@@ -1,11 +1,16 @@
 const host = "(?:^|/)node_modules/(?:@earendil-works/pi-(?:coding-agent|ai|tui|mcp)|@deepseek-ai/(?:cordis|dsh[^/]*)|@anthropic-ai/claude-agent-sdk|react|typebox)(?:/|$)";
 
+// Host entrypoints and the separately loaded CLI, ACP processes and Web client.
+const entrypoints = "^src/(?:(?:pbot|dsh|claude|plugin|mcp)|extension/(?:cli/index|acp/worker|hosts/pi/acp-member|hosts/dsh/acp-entry)|ui/dsh/index)\\.ts$";
+
 module.exports = {
   forbidden: [
+    { name: "source-reachable-from-an-entrypoint", severity: "error", from: { path: entrypoints },
+      to: { path: "^src/", pathNot: entrypoints, reachable: false } },
     { name: "no-cycles", severity: "error", from: { path: "^src/" }, to: { circular: true } },
     { name: "resolved-imports", severity: "error", from: { path: "^src/" }, to: { couldNotResolve: true } },
     { name: "model-is-data", severity: "error", from: { path: "^src/model/" },
-      to: { path: "^src/(?:services|tools|storage|integrations|extension|ui)/|^src/(?:pbot|dsh|claude|plugin|mcp)\\.ts$|" + host } },
+      to: { path: "^src/(?!model/)|" + host } },
     { name: "common-is-independent", severity: "error", from: { path: "^src/common/" },
       to: { path: "^src/(?!common/)|" + host } },
     { name: "services-are-host-neutral", severity: "error", from: { path: "^src/services/" },
@@ -14,7 +19,13 @@ module.exports = {
       to: { path: "^src/integrations/" } },
     { name: "agents-own-agent-rules", severity: "error", from: { path: "^src/services/agents/" },
       to: { path: "^src/services/", pathNot: "^src/services/agents/" } },
-    { name: "api-does-not-access-storage", severity: "error", from: { path: "^src/tools/|^src/extension/mcp/|^src/extension/hosts/(?:pi|dsh)/command\\.ts$" },
+    { name: "mcp-stdio-uses-runtime", severity: "error", from: { path: "^src/extension/mcp/stdio\\.ts$" },
+      to: { path: "^src/", pathNot: "^src/(?:common/|extension/mcp/runtime\\.ts$)" } },
+    { name: "mcp-dispatch-delegates-worker-control", severity: "error", from: { path: "^src/extension/mcp/runtime\\.ts$" },
+      to: { path: "^src/(?:integrations/acp|services/agents|extension/acp)/" } },
+    { name: "tools-do-not-compose-application", severity: "error", from: { path: "^src/tools/" },
+      to: { path: "^src/(?:extension|ui)/" } },
+    { name: "api-does-not-access-storage", severity: "error", from: { path: "^src/tools/|^src/extension/(?:mcp/|cli/commands/|history/command\\.ts$)|^src/extension/hosts/(?:pi|dsh)/command\\.ts$" },
       to: { path: "^src/storage/" } },
     { name: "integrations-use-model-contracts", severity: "error", from: { path: "^src/integrations/" },
       to: { path: "^src/services/" } },

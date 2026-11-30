@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -48,6 +48,15 @@ test("dsh management exposes snapshot, history, and /pbot worker while rejecting
 
     const historyResult = await management.history({ ...request, input: { action: "search", host: "dsh" } }, signal);
     assert.equal(historyResult.total, 0);
+
+    const noHistory = join(root, "no-history");
+    await mkdir(join(noHistory, ".pbot"), { recursive: true });
+    await writeFile(join(noHistory, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { history: false, workers: false } }));
+    const disabled = await host.ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: noHistory } });
+    const disabledRequest = { parentSessionId: disabled.agent.id };
+    assert.equal((await management.snapshot(disabledRequest, signal)).history, null);
+    await assert.rejects(management.history({ ...disabledRequest, input: { action: "search" } }, signal), /features\.history/);
+    await disabled.dispose();
 
     // Child Agents never own coordinator management.
     const unlabeled = await host.ctx.agents.create({ sessionId: randomUUID(), parentAgent: parent, meta: { cwd: root } });

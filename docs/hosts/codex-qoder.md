@@ -19,7 +19,13 @@ codex plugin marketplace upgrade personal-bot
 
 本地开发可把安装命令中的 GitHub 仓库名换成仓库根目录的绝对路径。`pbot install codex` 和 `pbot upgrade --hosts codex` 都使用已登记的市场来源。
 
-从旧本地市场切换时，先运行 `codex plugin remove personal-bot@pbot-local`，再运行 `pbot install codex`。这样当前会话只加载一组 Personal Bot hooks。
+从旧本地市场 `pbot-local` 重新安装时，依次卸载旧插件、注销旧市场，再安装当前插件。旧市场目录已经删除时也可以执行这组命令。
+
+```sh
+codex plugin remove personal-bot@pbot-local
+codex plugin marketplace remove pbot-local
+pbot install codex
+```
 
 ## 安装 Qoder 插件
 
@@ -59,7 +65,7 @@ pbot plugin qoder init
 pbot plugin qoder status
 ```
 
-两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`。Qoder 的 hook、管理命令和 MCP 共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录。
+两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook、管理命令和 MCP 共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录。
 
 新主会话在 `SessionStart` 按配置加载协调者上下文和包内方法技能索引。在已有会话中执行 `init` 或修改角色文件后，新开会话即可加载。
 
