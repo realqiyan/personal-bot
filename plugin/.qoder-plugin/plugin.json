@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.10",
+  "version": "0.4.11",
   "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
   "hooks": "./hooks/qoder.json",
   "mcpServers": "./mcp/qoder.json"

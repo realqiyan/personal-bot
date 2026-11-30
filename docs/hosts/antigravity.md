@@ -12,7 +12,7 @@ npx personal-bot@latest install antigravity
 pbot install antigravity
 ```
 
-安装器会卸载用户级 `~/.gemini/config/plugins/personal-bot`，将插件同步到本机共享目录 `~/.pbot/antigravity/plugins/personal-bot`，并在项目根目录写入 `.agents/plugins.json`（含展开后的本机绝对路径，建议按本机生成或加入 `.gitignore`）。
+安装器会卸载用户级 `~/.gemini/config/plugins/personal-bot`、清理旧版 `.agents/plugins.json` 的工作区外引用，并将自包含插件同步到项目目录 `.agents/plugins/personal-bot/`，由 Antigravity 按项目自动发现加载（建议将 `.agents/plugins/personal-bot/` 加入 `.gitignore` 或按需随项目同步）。
 
 在目标工作区根目录执行 CLI 启用工作区：
 

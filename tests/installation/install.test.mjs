@@ -157,11 +157,10 @@ esac
     assert.equal(byHost.codex.scope, "project");
     assert.equal(byHost.antigravity.scope, "project");
 
-    // Verify Antigravity shared bundle & project .agents/plugins.json (absolute path, never literal ~)
-    const agyPluginsJson = JSON.parse(await readFile(join(workspace, ".agents", "plugins.json"), "utf8"));
-    assert.deepEqual(agyPluginsJson.entries, [{ path: join(home, ".pbot", "antigravity", "plugins"), include_only: ["personal-bot"] }]);
-    const sharedManifest = JSON.parse(await readFile(join(home, ".pbot", "antigravity", "plugins", "personal-bot", "plugin.json"), "utf8"));
-    assert.equal(sharedManifest.name, "personal-bot");
+    // Verify Antigravity project plugin bundle inside <workspace>/.agents/plugins/personal-bot (no external plugins.json entry)
+    await assert.rejects(readFile(join(workspace, ".agents", "plugins.json"), "utf8"), { code: "ENOENT" });
+    const projectManifest = JSON.parse(await readFile(join(workspace, ".agents", "plugins", "personal-bot", "plugin.json"), "utf8"));
+    assert.equal(projectManifest.name, "personal-bot");
 
     // Verify Codex user config disabled and project .codex/config.toml enabled
     assert.match(await readFile(join(home, ".codex", "config.toml"), "utf8"), /enabled = false/);

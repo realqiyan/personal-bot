@@ -233,7 +233,7 @@ exit 0
   }
 });
 
-test("pbot update migrates a user-scoped Antigravity plugin to project shared directory and uninstalls user scope", async t => {
+test("pbot update migrates a user-scoped Antigravity plugin to project .agents/plugins/personal-bot and uninstalls user scope", async t => {
   const home = await makeTempDir("pbot-upgrade-agy-");
   t.after(() => rm(home, { recursive: true, force: true }));
   const workspace = join(home, "workspace");
@@ -257,10 +257,9 @@ test("pbot update migrates a user-scoped Antigravity plugin to project shared di
   assert.equal(result.previousVersion, "0.1.0");
   assert.equal(result.scope, "project");
   assert.deepEqual(JSON.parse(agy("plugin", "list", "--json")), []);
-  const sharedManifest = JSON.parse(await readFile(join(home, ".pbot/antigravity/plugins/personal-bot/plugin.json"), "utf8"));
-  assert.equal(sharedManifest.version, currentVersion);
-  const projectConfig = JSON.parse(await readFile(join(workspace, ".agents/plugins.json"), "utf8"));
-  assert.deepEqual(projectConfig.entries, [{ path: join(home, ".pbot/antigravity/plugins"), include_only: ["personal-bot"] }]);
+  const projectManifest = JSON.parse(await readFile(join(workspace, ".agents/plugins/personal-bot/plugin.json"), "utf8"));
+  assert.equal(projectManifest.version, currentVersion);
+  await assert.rejects(readFile(join(workspace, ".agents/plugins.json"), "utf8"), { code: "ENOENT" });
 });
 
 test("Codex doctor/upgrade migrate user scope to project while skipping cached-only workspaces, Qoder upgrade registers scoped marketplace, and doctor flags legacy Antigravity ~ path", async () => {
@@ -332,14 +331,16 @@ exit 0
     assert.match(qoderLog, /qodercli plugin uninstall personal-bot@personal-bot --scope user --keep-data/);
     assert.match(qoderLog, /qodercli plugin install personal-bot@personal-bot --scope project --json/);
 
-    // Doctor flags legacy ~ path in .agents/plugins.json as outdated rather than not-installed.
+    // Doctor flags legacy out-of-workspace entries in .agents/plugins.json (both ~ and expanded $HOME) as outdated.
     await writeExecutable(binDir, "agy", `#!/bin/sh\nprintf '[]\\n'\nexit 0\n`);
     await mkdir(join(wsB, ".agents"), { recursive: true });
-    await writeFile(join(wsB, ".agents", "plugins.json"), JSON.stringify({ entries: [{ path: "~/.pbot/antigravity/plugins", include_only: ["personal-bot"] }] }), "utf8");
-    const docLegacyAgy = JSON.parse(spawnSync(process.execPath, [cliEntry, "doctor", "--workspace", wsB, "--json"], { env, encoding: "utf8" }).stdout);
-    const agyDoc = docLegacyAgy.hosts.find(h => h.host === "antigravity");
-    assert.equal(agyDoc.state, "outdated");
-    assert.equal(agyDoc.scope, "project");
+    for (const legacyPath of ["~/.pbot/antigravity/plugins", join(home, ".pbot", "antigravity", "plugins")]) {
+      await writeFile(join(wsB, ".agents", "plugins.json"), JSON.stringify({ entries: [{ path: legacyPath, include_only: ["personal-bot"] }] }), "utf8");
+      const docLegacyAgy = JSON.parse(spawnSync(process.execPath, [cliEntry, "doctor", "--workspace", wsB, "--json"], { env, encoding: "utf8" }).stdout);
+      const agyDoc = docLegacyAgy.hosts.find(h => h.host === "antigravity");
+      assert.equal(agyDoc.state, "outdated");
+      assert.equal(agyDoc.scope, "project");
+    }
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(wsA, { recursive: true, force: true });

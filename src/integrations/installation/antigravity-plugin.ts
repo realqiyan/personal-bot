@@ -24,6 +24,14 @@ export function antigravitySharedPluginDir(env: NodeJS.ProcessEnv): string {
   return join(antigravitySharedPluginsDir(env), antigravityPluginName);
 }
 
+export function antigravityProjectPluginsDir(workspace: string): string {
+  return join(workspace, ".agents", "plugins");
+}
+
+export function antigravityProjectPluginDir(workspace: string): string {
+  return join(antigravityProjectPluginsDir(workspace), antigravityPluginName);
+}
+
 export function antigravityProjectConfigPath(workspace: string): string {
   return join(workspace, ".agents", "plugins.json");
 }
@@ -91,14 +99,7 @@ async function writeTextAtomic(filePath: string, content: string): Promise<void>
   }
 }
 
-export async function hasProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<boolean> {
-  const data = await readPluginsJson(workspace);
-  if (!data || !Array.isArray(data.entries)) return false;
-  const sharedDir = antigravitySharedPluginsDir(env);
-  return data.entries.some(entry => object(entry) && entry.path === sharedDir);
-}
-
-export async function hasAnyProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+export async function hasLegacyProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   const data = await readPluginsJson(workspace);
   if (!data || !Array.isArray(data.entries)) return false;
   return data.entries.some(entry => isSharedEntry(entry, env));
@@ -106,19 +107,6 @@ export async function hasAnyProjectAntigravityConfig(workspace: string, env: Nod
 
 export async function validateProjectAntigravityConfig(workspace: string): Promise<void> {
   await readPluginsJson(workspace);
-}
-
-export async function ensureProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<void> {
-  const data = (await readPluginsJson(workspace)) ?? {};
-  const existing = Array.isArray(data.entries) ? data.entries.filter(entry => !isSharedEntry(entry, env)) : [];
-  const next = {
-    ...data,
-    entries: [
-      ...existing,
-      { path: antigravitySharedPluginsDir(env), include_only: [antigravityPluginName] },
-    ],
-  };
-  await writeTextAtomic(antigravityProjectConfigPath(workspace), JSON.stringify(next, null, 2) + "\n");
 }
 
 export async function removeProjectAntigravityConfig(workspace: string, env: NodeJS.ProcessEnv): Promise<boolean> {
@@ -138,13 +126,17 @@ export async function removeProjectAntigravityConfig(workspace: string, env: Nod
   return true;
 }
 
-/** Atomically refresh the shared local Antigravity plugin bundle outside ~/.gemini/config/plugins. */
-export async function stageAntigravitySharedBundle(sourceDir: string, env: NodeJS.ProcessEnv): Promise<string> {
-  const sharedParent = antigravitySharedPluginsDir(env);
-  const targetDir = join(sharedParent, antigravityPluginName);
-  await mkdir(sharedParent, { recursive: true });
-  const stageDir = join(sharedParent, `.${antigravityPluginName}-stage-${randomUUID()}`);
-  const backupDir = join(sharedParent, `.${antigravityPluginName}-old-${randomUUID()}`);
+export async function removeProjectAntigravityPlugin(workspace: string): Promise<void> {
+  await rm(antigravityProjectPluginDir(workspace), { recursive: true, force: true });
+}
+
+/** Atomically stage the project-scoped Antigravity plugin bundle inside <workspace>/.agents/plugins/personal-bot. */
+export async function stageAntigravityProjectBundle(sourceDir: string, workspace: string): Promise<string> {
+  const pluginsDir = antigravityProjectPluginsDir(workspace);
+  const targetDir = antigravityProjectPluginDir(workspace);
+  await mkdir(pluginsDir, { recursive: true });
+  const stageDir = join(pluginsDir, `.${antigravityPluginName}-stage-${randomUUID()}`);
+  const backupDir = join(pluginsDir, `.${antigravityPluginName}-old-${randomUUID()}`);
   let backedUp = false;
   try {
     await cp(sourceDir, stageDir, { recursive: true });

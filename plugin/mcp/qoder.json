@@ -10,7 +10,7 @@
       ],
       "env": {
         "PBOT_HOST": "qoder",
-        "PBOT_PLUGIN_VERSION": "0.4.10"
+        "PBOT_PLUGIN_VERSION": "0.4.11"
       }
     }
   }

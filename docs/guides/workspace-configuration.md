@@ -30,7 +30,7 @@ pbot update [--workspace <目录>]
   - **Claude Code**：`.claude/settings.json`（`--scope project`）；
   - **Qoder CLI**：`.qoder/settings.json`（`--scope project`）；
   - **Codex**：全局 `~/.codex/config.toml` 关闭默认启用，在项目 `.codex/config.toml` 中启用；
-  - **Antigravity**：共享产物同步到 `~/.pbot/antigravity/plugins/personal-bot`，在项目 `.agents/plugins.json` 中引用并卸载用户级插件；
+  - **Antigravity**：插件安装到项目 `.agents/plugins/personal-bot/`，同时卸载用户级插件并清理旧版 `.agents/plugins.json` 外部引用；
   - **Pi**：项目级安装到 `.pi/settings.json`（`--local`）并移除用户级旧包；
   - **dsh**：按 `--dsh-profile` 安装到指定 profile（默认 `pbot`），运行时按工作区目录动态启停。
 - 全局 CLI 和所有选定的宿主插件都以 npm 最新稳定版为目标。`--version` 可指定确切版本。Claude Code、Codex 和 Qoder CLI 从已登记的市场更新，`--force-plugins` 可刷新已达目标版本的市场插件。

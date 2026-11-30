@@ -2,10 +2,10 @@ import { lt, valid } from "semver";
 import { packageVersion } from "../../common/version.js";
 import type { HostDoctorMode, HostDoctorResult } from "../../model/installation.js";
 import {
+  antigravityProjectPluginDir,
   antigravitySharedPluginDir,
   findUserAntigravityPlugin,
-  hasAnyProjectAntigravityConfig,
-  hasProjectAntigravityConfig,
+  hasLegacyProjectAntigravityConfig,
   readAntigravityManifestVersion,
 } from "./antigravity-plugin.js";
 import { parseClaudePluginList, selectClaudePlugin } from "./claude-plugin.js";
@@ -54,20 +54,20 @@ async function inspectDsh(context: HostDoctorContext): Promise<HostDoctorResult>
 async function inspectAntigravity(context: HostDoctorContext): Promise<HostDoctorResult> {
   const agy = context.env.PBOT_AGY_COMMAND || await context.findExecutable("agy");
   if (!agy) return { host: "antigravity", mode: "npm", state: "missing-cli", scope: "project", detail: "未找到 agy 命令。" };
-  if (await hasProjectAntigravityConfig(context.workspace, context.env)) {
-    const version = await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env));
-    return checkVersion("antigravity", "npm", "project", version);
-  }
-  if (await hasAnyProjectAntigravityConfig(context.workspace, context.env)) {
-    const version = await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env));
+  const projectVersion = await readAntigravityManifestVersion(antigravityProjectPluginDir(context.workspace));
+  if (await hasLegacyProjectAntigravityConfig(context.workspace, context.env)) {
+    const version = projectVersion ?? await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env));
     return {
       host: "antigravity",
       mode: "npm",
       scope: "project",
       ...(version ? { version } : {}),
       state: "outdated",
-      detail: "项目 .agents/plugins.json 使用旧的 ~ 路径，请运行 pbot upgrade 或 pbot install antigravity 刷新。",
+      detail: "项目 .agents/plugins.json 引用了工作区外路径（Antigravity 会拒绝加载），请运行 pbot upgrade 或 pbot install antigravity 迁移到 .agents/plugins/personal-bot。",
     };
+  }
+  if (projectVersion) {
+    return checkVersion("antigravity", "npm", "project", projectVersion);
   }
   const userPlugin = await findUserAntigravityPlugin(context, agy);
   return checkVersion("antigravity", "npm", userPlugin ? "user" : "project", userPlugin?.version);
