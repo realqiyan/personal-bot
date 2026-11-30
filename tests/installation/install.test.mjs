@@ -90,10 +90,13 @@ test("pbot install <host> and pbot install all install at project scope and unin
   const logFile = join(home, "invocations.log");
 
   try {
-    // Seed a legacy user-scoped Pi install to verify it gets removed before project install.
+    // Seed legacy user-scoped and local-scoped Pi installs to verify both are removed before reinstalling.
     const userPiManifest = join(home, ".pi", "agent", "npm", "node_modules", "personal-bot", "package.json");
     await mkdir(resolve(userPiManifest, ".."), { recursive: true });
     await writeFile(userPiManifest, JSON.stringify({ name: "personal-bot", version: "0.3.0" }), "utf8");
+    const localPiManifest = join(workspace, ".pi", "npm", "node_modules", "personal-bot", "package.json");
+    await mkdir(resolve(localPiManifest, ".."), { recursive: true });
+    await writeFile(localPiManifest, JSON.stringify({ name: "personal-bot", version: "0.3.0" }), "utf8");
 
     const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
     await writeExecutable(binDir, "pi", `#!/bin/sh\n${logger}\nexit 0\n`);
@@ -101,7 +104,7 @@ test("pbot install <host> and pbot install all install at project scope and unin
     await writeExecutable(binDir, "claude", `#!/bin/sh
 ${logger}
 if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
-  printf '[{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"user"}]\\n'
+  printf '[{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"user"},{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"project"},{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"local"}]\\n'
 fi
 exit 0
 `);
@@ -123,7 +126,7 @@ esac
 ${logger}
 case "$1 $2 $3" in
   'plugin marketplace list') echo '[]' ;;
-  'plugin list --json') echo '[{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"user"}]' ;;
+  'plugin list --json') echo '[{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"user"},{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"project"},{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"local"}]' ;;
   'plugin install personal-bot@personal-bot') echo '{"ok":true,"pluginId":"personal-bot@personal-bot","version":"0.3.1"}' ;;
 esac
 `);
@@ -166,15 +169,20 @@ esac
 
     const log = await readFile(logFile, "utf8");
     assert.match(log, /pi remove npm:personal-bot/);
+    assert.match(log, /pi remove --local npm:personal-bot/);
     assert.match(log, /pi install --local npm:personal-bot/);
     assert.match(log, /dsh plugin --profile myprof add personal-bot@latest/);
     assert.match(log, /claude plugin uninstall personal-bot@personal-bot --scope user --keep-data/);
+    assert.match(log, /claude plugin uninstall personal-bot@personal-bot --scope project --keep-data/);
+    assert.match(log, /claude plugin uninstall personal-bot@personal-bot --scope local --keep-data/);
     assert.match(log, /claude plugin install personal-bot --marketplace realqiyan\/personal-bot --scope project --yes/);
     assert.match(log, /agy plugin uninstall personal-bot/);
     assert.match(log, /codex plugin marketplace add realqiyan\/personal-bot/);
     assert.match(log, /codex plugin add personal-bot@personal-bot/);
     assert.match(log, /qodercli plugin marketplace add realqiyan\/personal-bot --scope project/);
     assert.match(log, /qodercli plugin uninstall personal-bot@personal-bot --scope user --keep-data/);
+    assert.match(log, /qodercli plugin uninstall personal-bot@personal-bot --scope project --keep-data/);
+    assert.match(log, /qodercli plugin uninstall personal-bot@personal-bot --scope local --keep-data/);
     assert.match(log, /qodercli plugin install personal-bot@personal-bot --scope project --json/);
   } finally {
     await rm(home, { recursive: true, force: true });

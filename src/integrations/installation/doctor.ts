@@ -4,6 +4,7 @@ import type { HostDoctorMode, HostDoctorResult } from "../../model/installation.
 import {
   antigravitySharedPluginDir,
   findUserAntigravityPlugin,
+  hasAnyProjectAntigravityConfig,
   hasProjectAntigravityConfig,
   readAntigravityManifestVersion,
 } from "./antigravity-plugin.js";
@@ -56,6 +57,17 @@ async function inspectAntigravity(context: HostDoctorContext): Promise<HostDocto
   if (await hasProjectAntigravityConfig(context.workspace, context.env)) {
     const version = await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env));
     return checkVersion("antigravity", "npm", "project", version);
+  }
+  if (await hasAnyProjectAntigravityConfig(context.workspace, context.env)) {
+    const version = await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env));
+    return {
+      host: "antigravity",
+      mode: "npm",
+      scope: "project",
+      ...(version ? { version } : {}),
+      state: "outdated",
+      detail: "项目 .agents/plugins.json 使用旧的 ~ 路径，请运行 pbot upgrade 或 pbot install antigravity 刷新。",
+    };
   }
   const userPlugin = await findUserAntigravityPlugin(context, agy);
   return checkVersion("antigravity", "npm", userPlugin ? "user" : "project", userPlugin?.version);

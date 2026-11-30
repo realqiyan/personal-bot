@@ -1,6 +1,6 @@
 # Antigravity 使用指南
 
-Personal Bot 以自包含原生插件（`lib/antigravity-plugin/`）接入 Google Antigravity（CLI `agy` 与 Antigravity App），提供共享工作区资料、专业技能门控以及跨 Harness 调度 MCP 服务（`worker_*`）。会话、模型、权限、原生 `AGENTS.md` 发现、原生 `invoke_subagent` 与 `/swarm` 完全由 Antigravity 管理，Personal Bot 不拦截也不覆盖原生 subagent。
+Personal Bot 以自包含原生插件（`lib/antigravity-plugin/`）接入 Google Antigravity（CLI `agy` 与 Antigravity App），提供共享工作区资料、按需技能索引以及跨 Harness 调度 MCP 服务（`worker_*`）。会话、模型、权限、原生 `AGENTS.md` 发现、原生 `invoke_subagent` 与 `/swarm` 完全由 Antigravity 管理，Personal Bot 不拦截也不覆盖原生 subagent。
 
 ## 安装与启用
 
@@ -12,7 +12,7 @@ npx personal-bot@latest install antigravity
 pbot install antigravity
 ```
 
-安装器会卸载用户级 `~/.gemini/config/plugins/personal-bot`，将插件同步到本机共享目录 `~/.pbot/antigravity/plugins/personal-bot`，并在项目根目录写入 `.agents/plugins.json`（适合纳入 Git 管理）。
+安装器会卸载用户级 `~/.gemini/config/plugins/personal-bot`，将插件同步到本机共享目录 `~/.pbot/antigravity/plugins/personal-bot`，并在项目根目录写入 `.agents/plugins.json`（含展开后的本机绝对路径，建议按本机生成或加入 `.gitignore`）。
 
 在目标工作区根目录执行 CLI 启用工作区：
 

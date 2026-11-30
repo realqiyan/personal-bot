@@ -1,5 +1,5 @@
 import type { HostInstallContext, HostInstaller, HostInstallResult } from "../../../model/installation.js";
-import { claudeMarketplace, uninstallOtherClaudeScopes } from "../claude-plugin.js";
+import { claudeMarketplace, uninstallAllClaudeScopes } from "../claude-plugin.js";
 
 export const claudeInstaller: HostInstaller = {
   host: "claude",
@@ -14,12 +14,12 @@ export const claudeInstaller: HostInstaller = {
         detail: "未找到 Claude Code CLI（claude）。请先安装 Claude Code 后重试。",
       };
     }
+    await uninstallAllClaudeScopes(context, claude);
     await context.run(
       claude,
       ["plugin", "install", "personal-bot", "--marketplace", claudeMarketplace, "--scope", scope, "--yes"],
       context.workspace,
     );
-    await uninstallOtherClaudeScopes(context, claude, scope);
     return {
       host: this.host,
       state: "installed",

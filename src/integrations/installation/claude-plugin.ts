@@ -51,7 +51,7 @@ export async function listClaudePlugins(context: ClaudeContext, claude: string):
   return matchingClaudePlugins(parseClaudePluginList(raw, context.workspace));
 }
 
-export async function uninstallOtherClaudeScopes(context: ClaudeContext, claude: string, targetScope: string): Promise<void> {
+export async function uninstallAllClaudeScopes(context: ClaudeContext, claude: string): Promise<void> {
   let entries: ClaudePluginEntry[];
   try {
     entries = await listClaudePlugins(context, claude);
@@ -60,7 +60,6 @@ export async function uninstallOtherClaudeScopes(context: ClaudeContext, claude:
   }
   for (const entry of entries) {
     const scope = entry.scope ?? "user";
-    if (scope === targetScope) continue;
     await context.run(claude, ["plugin", "uninstall", entry.id, "--scope", scope, "--keep-data"], context.workspace);
   }
 }

@@ -16,11 +16,12 @@ export const piInstaller: HostInstaller = {
       };
     }
     const packages = await inspectPiPackages(context.workspace, context.env);
-    const other = targetScope === "local" ? packages.user : packages.local;
-    await context.run(pi, ["install", ...(targetScope === "local" ? ["--local"] : []), "npm:personal-bot"], context.workspace);
-    if ((other.version || other.npmConfigured) && !other.customSource) {
-      await context.run(pi, ["remove", ...(other.scope === "local" ? ["--local"] : []), "npm:personal-bot"], context.workspace);
+    for (const entry of [packages.user, packages.local]) {
+      if ((entry.version || entry.npmConfigured) && !entry.customSource) {
+        await context.run(pi, ["remove", ...(entry.scope === "local" ? ["--local"] : []), "npm:personal-bot"], context.workspace);
+      }
     }
+    await context.run(pi, ["install", ...(targetScope === "local" ? ["--local"] : []), "npm:personal-bot"], context.workspace);
     const targetDir = targetScope === "local" ? join(context.workspace, ".pi") : piAgentDir(context.env);
     const version = await readPiVersion(targetDir);
     return {

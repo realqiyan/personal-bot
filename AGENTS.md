@@ -38,6 +38,7 @@ Run before submission (see [scripts/README.md](scripts/README.md) for granular b
 
 - `npm run check`: version sync check, TypeScript typecheck, and `dependency-cruiser` boundaries.
 - `npm test`: builds `dist/` and `lib/`, then runs all Node tests serially.
+- Test Personal Bot with the build and plugin files from the current checkout. Invoke `node ./bin/pbot.mjs` directly, or put a temporary `pbot` link to that entrypoint first on `PATH` for host and launcher tests. Verify the resolved executable and version before running tests. Do not use a pre-existing local or global Personal Bot installation. Tests that exercise installation or upgrades should use isolated fixtures.
 - Native plugin validations (when `plugin/` or `lib/antigravity-plugin/` changes):
   - `agy plugin validate --strict ./lib/antigravity-plugin --json`
   - `qodercli plugin validate --strict ./plugin --json`

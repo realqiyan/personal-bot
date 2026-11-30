@@ -187,11 +187,13 @@ exit 0
     assert.equal(byHost.dsh.scope, "profile:pbot");
 
     const log = await readFile(logFile, "utf8");
-    assert.match(log, /claude plugin update personal-bot@personal-bot --yes --scope project/);
+    assert.match(log, /claude plugin uninstall personal-bot@personal-bot --scope project --keep-data/);
+    assert.match(log, /claude plugin install personal-bot@personal-bot --scope project --yes/);
     assert.match(log, /agy plugin uninstall personal-bot/);
     assert.match(log, /codex plugin list --json --marketplace personal-bot/);
     assert.doesNotMatch(log, /codex plugin (add|marketplace)/);
     assert.doesNotMatch(log, /qodercli plugin (install|update|marketplace)/);
+    assert.match(log, /pi remove --local npm:personal-bot/);
     assert.match(log, new RegExp(`pi install --local npm:personal-bot@${currentVersion.replaceAll(".", "\\.")}`));
     assert.ok(log.includes(`dsh plugin --profile pbot update personal-bot@${currentVersion}`));
 
@@ -261,13 +263,16 @@ test("pbot update migrates a user-scoped Antigravity plugin to project shared di
   assert.deepEqual(projectConfig.entries, [{ path: join(home, ".pbot/antigravity/plugins"), include_only: ["personal-bot"] }]);
 });
 
-test("Codex doctor and upgrade distinguish cached-only workspaces and preserve user scope during plain upgrade", async () => {
+test("Codex doctor/upgrade migrate user scope to project while skipping cached-only workspaces, Qoder upgrade registers scoped marketplace, and doctor flags legacy Antigravity ~ path", async () => {
   const home = await makeTempDir("pbot-codex-scope-home-");
   const wsA = await makeTempDir("pbot-codex-scope-a-");
   const wsB = await makeTempDir("pbot-codex-scope-b-");
   const binDir = await makeTempDir("pbot-codex-scope-bin-");
+  const logFile = join(home, "invocations.log");
   try {
+    const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
     await writeExecutable(binDir, "codex", `#!/bin/sh
+${logger}
 if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
   printf '{"installed":[{"pluginId":"personal-bot@personal-bot","version":"%s","installed":true,"enabled":false}]}\\n' ${JSON.stringify(currentVersion)}
   exit 0
@@ -293,12 +298,48 @@ exit 0
     assert.equal(codexA.state, "ok");
     assert.equal(codexA.scope, "project");
 
-    // Plain upgrade in a user-scoped workspace preserves user scope without disabling global for other workspaces.
+    // Plain upgrade in a user-scoped workspace migrates Codex to project scope and disables global user config.
     await writeFile(join(home, ".codex", "config.toml"), '[plugins."personal-bot@personal-bot"]\nenabled = true\n', "utf8");
     const upUser = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "codex", "--version", currentVersion, "--json"], { env, encoding: "utf8" }).stdout);
-    assert.equal(upUser.results[0].state, "up-to-date");
-    assert.equal(upUser.results[0].scope, "user");
-    assert.match(await readFile(join(home, ".codex", "config.toml"), "utf8"), /enabled = true/);
+    assert.equal(upUser.results[0].state, "updated");
+    assert.equal(upUser.results[0].scope, "project");
+    assert.match(await readFile(join(home, ".codex", "config.toml"), "utf8"), /enabled = false/);
+    assert.match(await readFile(join(wsB, ".codex", "config.toml"), "utf8"), /enabled = true/);
+
+    // Qoder migration from user to project registers scoped marketplace, uninstalls old scope, then installs project scope.
+    const qoderState = join(home, "qoder-scope.txt");
+    await writeFile(qoderState, "user", "utf8");
+    await writeExecutable(binDir, "qodercli", `#!/bin/sh
+${logger}
+case "$1 $2 $3" in
+  'plugin marketplace list') echo '[{"name":"personal-bot","source":{"repo":"realqiyan/personal-bot"}}]' ;;
+  'plugin list --json')
+    scope=$(cat ${JSON.stringify(qoderState)})
+    printf '[{"id":"personal-bot@personal-bot","name":"personal-bot","version":"%s","scope":"%s"}]\\n' ${JSON.stringify(currentVersion)} "$scope"
+    ;;
+  'plugin install personal-bot@personal-bot')
+    printf 'project' > ${JSON.stringify(qoderState)}
+    printf '{"ok":true,"pluginId":"personal-bot@personal-bot","version":"%s"}\\n' ${JSON.stringify(currentVersion)}
+    ;;
+esac
+exit 0
+`);
+    const upQoder = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "qoder", "--version", currentVersion, "--json"], { env, encoding: "utf8" }).stdout);
+    assert.equal(upQoder.results[0].state, "updated");
+    assert.equal(upQoder.results[0].scope, "project");
+    const qoderLog = await readFile(logFile, "utf8");
+    assert.match(qoderLog, /qodercli plugin marketplace add realqiyan\/personal-bot --scope project/);
+    assert.match(qoderLog, /qodercli plugin uninstall personal-bot@personal-bot --scope user --keep-data/);
+    assert.match(qoderLog, /qodercli plugin install personal-bot@personal-bot --scope project --json/);
+
+    // Doctor flags legacy ~ path in .agents/plugins.json as outdated rather than not-installed.
+    await writeExecutable(binDir, "agy", `#!/bin/sh\nprintf '[]\\n'\nexit 0\n`);
+    await mkdir(join(wsB, ".agents"), { recursive: true });
+    await writeFile(join(wsB, ".agents", "plugins.json"), JSON.stringify({ entries: [{ path: "~/.pbot/antigravity/plugins", include_only: ["personal-bot"] }] }), "utf8");
+    const docLegacyAgy = JSON.parse(spawnSync(process.execPath, [cliEntry, "doctor", "--workspace", wsB, "--json"], { env, encoding: "utf8" }).stdout);
+    const agyDoc = docLegacyAgy.hosts.find(h => h.host === "antigravity");
+    assert.equal(agyDoc.state, "outdated");
+    assert.equal(agyDoc.scope, "project");
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(wsA, { recursive: true, force: true });

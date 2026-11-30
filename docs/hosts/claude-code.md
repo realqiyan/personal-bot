@@ -1,6 +1,6 @@
 # Claude Code 使用指南
 
-Personal Bot 以标准原生插件接入 Claude Code，提供工作区资料、专业技能门控以及跨 Harness 调度 MCP 服务（`worker_*`）。主会话、模型、权限、原生 `Agent` 子代理、原生团队与历史恢复完全由 Claude Code 管理，Personal Bot 不拦截也不覆盖原生 subagent。
+Personal Bot 以标准原生插件接入 Claude Code，提供工作区资料、按需技能索引以及跨 Harness 调度 MCP 服务（`worker_*`）。主会话、模型、权限、原生 `Agent` 子代理、原生团队与历史恢复完全由 Claude Code 管理，Personal Bot 不拦截也不覆盖原生 subagent。
 
 ## 安装与启用
 

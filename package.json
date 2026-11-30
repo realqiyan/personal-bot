@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -84,8 +84,8 @@
   "config": {
     "ciNode": "24.x",
     "ciPnpm": "12.18.0",
-    "pluginVersion": "0.4.9",
-    "pluginMinCliVersion": "0.4.9"
+    "pluginVersion": "0.4.10",
+    "pluginMinCliVersion": "0.4.10"
   },
   "scripts": {
     "check": "node bump-version.mjs --check && tsc --noEmit && npm run check:dependencies",

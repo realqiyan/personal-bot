@@ -33,9 +33,12 @@ export const antigravityInstaller: HostInstaller = {
         detail: `缺少 Antigravity 插件构建产物：${pluginDir}。请先运行 npm run build。`,
       };
     }
+    // Validate project config before removing any existing installations.
+    await validateProjectAntigravityConfig(context.workspace);
+    await uninstallUserAntigravityPlugin(context, agy);
+    await removeProjectAntigravityConfig(context.workspace, context.env);
     if (scope === "user") {
       await context.run(agy, ["plugin", "install", pluginDir], context.workspace);
-      await removeProjectAntigravityConfig(context.workspace, context.env);
       return {
         host: this.host,
         state: "installed",
@@ -45,11 +48,8 @@ export const antigravityInstaller: HostInstaller = {
         nextStep: "在 Antigravity 目标工作区执行 pbot init 启用 Personal Bot。",
       };
     }
-    // Validate and prepare the project installation before removing any existing user-scope plugin.
-    await validateProjectAntigravityConfig(context.workspace);
     await stageAntigravitySharedBundle(pluginDir, context.env);
     await ensureProjectAntigravityConfig(context.workspace, context.env);
-    await uninstallUserAntigravityPlugin(context, agy);
     return {
       host: this.host,
       state: "installed",

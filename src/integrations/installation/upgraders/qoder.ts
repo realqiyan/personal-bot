@@ -1,10 +1,11 @@
 import type { HostUpgrader } from "../../../model/installation.js";
 import {
+  ensureQoderScopedMarketplace,
   listQoderPlugins,
   localQoderDetail,
   qoderMarketplace,
   qoderPluginId,
-  uninstallOtherQoderScopes,
+  uninstallAllQoderScopes,
 } from "../qoder-plugin.js";
 import { checkInstalledVersion, marketplaceUpdate } from "../upgrade-version.js";
 
@@ -31,15 +32,10 @@ export const qoderUpgrader: HostUpgrader = {
     const current = checkInstalledVersion(this.host, targetScope, currentEntry.version, context.targetVersion, Boolean(context.forcePlugins) || !scopeAligned);
     if (current) return current;
 
+    await ensureQoderScopedMarketplace(context, cli, targetScope);
     await context.run(cli, ["plugin", "marketplace", "update", qoderMarketplace], context.workspace);
-    if (inTarget) {
-      await context.run(cli, ["plugin", "update", qoderPluginId, "--scope", targetScope], context.workspace);
-    } else {
-      await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", targetScope, "--json"], context.workspace);
-    }
-    if (hasOtherScopes) {
-      await uninstallOtherQoderScopes(context, cli, targetScope);
-    }
+    await uninstallAllQoderScopes(context, cli);
+    await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", targetScope, "--json"], context.workspace);
     const updated = (await listQoderPlugins(context, cli)).find(entry => entry.id === qoderPluginId && entry.scope === targetScope);
     if (!updated) throw new Error(`无法确认 ${qoderPluginId} 在 ${targetScope} 作用域的安装版本。`);
     const result = marketplaceUpdate(this.host, targetScope, currentEntry.version, updated.version, context.targetVersion, "重启 Qoder CLI 会话使新版本生效。");

@@ -2,11 +2,10 @@ import { valid } from "semver";
 import { object } from "../../../common/json.js";
 import type { HostInstaller } from "../../../model/installation.js";
 import {
-  hasQoderScopedMarketplace,
+  ensureQoderScopedMarketplace,
   qoderMarketplace,
   qoderPluginId,
-  resolveQoderMarketplaceSource,
-  uninstallOtherQoderScopes,
+  uninstallAllQoderScopes,
 } from "../qoder-plugin.js";
 
 export const qoderInstaller: HostInstaller = {
@@ -22,22 +21,12 @@ export const qoderInstaller: HostInstaller = {
         detail: "未找到 Qoder CLI（qodercli）。请先安装 Qoder CLI 后重试。",
       };
     }
-    const raw = await context.run(cli, ["plugin", "marketplace", "list", "--json"], context.workspace);
-    const markets: unknown = JSON.parse(raw);
-    if (!Array.isArray(markets)) throw new Error("无法读取 Qoder 市场列表。");
-    const hasGlobalMarket = markets.some(item => object(item) && item.name === qoderMarketplace);
-    const needsScopedMarket = (scope === "project" || scope === "local")
-      ? !(await hasQoderScopedMarketplace(context.workspace, scope))
-      : !hasGlobalMarket;
-    if (needsScopedMarket) {
-      const source = resolveQoderMarketplaceSource(markets);
-      await context.run(cli, ["plugin", "marketplace", "add", source, "--scope", scope], context.workspace);
-    }
+    await ensureQoderScopedMarketplace(context, cli, scope);
+    await uninstallAllQoderScopes(context, cli);
     const result: unknown = JSON.parse(await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", scope, "--json"], context.workspace));
     if (!object(result) || result.ok !== true || result.pluginId !== qoderPluginId || typeof result.version !== "string" || !valid(result.version)) {
       throw new Error(`Qoder 未返回 ${qoderPluginId} 的安装版本。`);
     }
-    await uninstallOtherQoderScopes(context, cli, scope);
     return {
       host: this.host,
       state: "installed",

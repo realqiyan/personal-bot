@@ -59,13 +59,15 @@ export const antigravityUpgrader: HostUpgrader = {
     if (current) return current;
 
     const previous = { host: this.host, scope, ...(installedVersion ? { previousVersion: installedVersion } : {}) };
+    await validateProjectAntigravityConfig(context.workspace);
     if (scope === "project") {
-      await validateProjectAntigravityConfig(context.workspace);
       await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json", async dir => {
+        if (userEntry) await uninstallUserAntigravityPlugin(context, agy);
+        if (anyProjectConfigured) await removeProjectAntigravityConfig(context.workspace, context.env);
         await stageAntigravitySharedBundle(dir, context.env);
+        await ensureProjectAntigravityConfig(context.workspace, context.env);
         return "";
       });
-      await ensureProjectAntigravityConfig(context.workspace, context.env);
       const version = await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env));
       if (version !== context.targetVersion) {
         return {
@@ -73,7 +75,6 @@ export const antigravityUpgrader: HostUpgrader = {
           detail: `Antigravity 共享目录中的实际版本为 ${version ?? "未知"}，目标版本为 ${context.targetVersion}。`,
         };
       }
-      if (userEntry) await uninstallUserAntigravityPlugin(context, agy);
       return {
         ...previous, state: "updated", version,
         detail: `已更新 Antigravity 共享插件（${antigravitySharedPluginsDir(context.env)}）到 ${version}，并在 .agents/plugins.json 中启用。`,
@@ -81,8 +82,11 @@ export const antigravityUpgrader: HostUpgrader = {
       };
     }
 
-    await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json",
-      dir => context.run(agy, ["plugin", "install", dir], context.workspace));
+    await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json", async dir => {
+      if (userEntry) await uninstallUserAntigravityPlugin(context, agy);
+      if (anyProjectConfigured) await removeProjectAntigravityConfig(context.workspace, context.env);
+      return context.run(agy, ["plugin", "install", dir], context.workspace);
+    });
     const version = (await findUserAntigravityPlugin(context, agy))?.version;
     if (version !== context.targetVersion) {
       return {
@@ -90,7 +94,6 @@ export const antigravityUpgrader: HostUpgrader = {
         detail: `Antigravity 的实际安装版本为 ${version ?? "未知"}，目标版本为 ${context.targetVersion}。`,
       };
     }
-    if (anyProjectConfigured) await removeProjectAntigravityConfig(context.workspace, context.env);
     return {
       ...previous, state: "updated", version,
       detail: `已通过 agy plugin install 更新用户级插件到 ${version}。`,

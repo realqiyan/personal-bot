@@ -47,17 +47,24 @@ export async function findQoderPlugin(context: QoderContext, cli: string): Promi
   return ordered[0];
 }
 
-export async function uninstallOtherQoderScopes(context: QoderContext, cli: string, targetScope: string): Promise<void> {
+export async function uninstallAllQoderScopes(context: QoderContext, cli: string): Promise<void> {
   const matches = await listQoderPlugins(context, cli);
-  let removedAny = false;
   for (const entry of matches) {
-    if (entry.id === qoderPluginId && entry.scope === targetScope) continue;
     await context.run(cli, ["plugin", "uninstall", entry.id, "--scope", entry.scope, "--keep-data"], context.workspace);
-    removedAny = true;
   }
-  if (removedAny) {
-    // Uninstalling another scope can clear the enabled flag on the target scope in Qoder CLI.
-    await context.run(cli, ["plugin", "enable", qoderPluginId, "--scope", targetScope], context.workspace).catch(() => {});
+}
+
+export async function ensureQoderScopedMarketplace(context: QoderContext, cli: string, scope: string): Promise<void> {
+  const raw = await context.run(cli, ["plugin", "marketplace", "list", "--json"], context.workspace);
+  const markets: unknown = JSON.parse(raw);
+  if (!Array.isArray(markets)) throw new Error("无法读取 Qoder 市场列表。");
+  const hasGlobalMarket = markets.some(item => object(item) && item.name === qoderMarketplace);
+  const needsScopedMarket = (scope === "project" || scope === "local")
+    ? !(await hasQoderScopedMarketplace(context.workspace, scope))
+    : !hasGlobalMarket;
+  if (needsScopedMarket) {
+    const source = resolveQoderMarketplaceSource(markets);
+    await context.run(cli, ["plugin", "marketplace", "add", source, "--scope", scope], context.workspace);
   }
 }
 

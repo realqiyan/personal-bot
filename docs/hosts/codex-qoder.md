@@ -57,13 +57,13 @@ pbot init
 pbot status
 ```
 
-两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook、管理命令和 MCP 共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录。
+两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook 与管理命令共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录；Qoder MCP 在 `QODER_PROJECT_DIR` 和 `PBOT_WORKSPACE_ROOT` 均缺失时依赖 MCP `roots/list`（不回退工作目录）。
 
 新主会话在 `SessionStart` 按配置加载协调者上下文、`.pbot/AGENTS.md`、`.pbot/skills/` 和内置专业技能索引；插件不静态声明任何技能。在已有会话中执行 `init` 或修改角色文件后，新开会话即可加载。
 
 启用历史后，启动时还会提示旧布局或待更新的摘要。可在工作区执行 `pbot history migrate --dry-run` 预览迁移，或用 `pbot history summary` 生成摘要。`UserPromptSubmit` 和 `Stop` 记录主会话问答。Codex 按会话和回合 ID 关联追加输入及回复。原始记录的来源分别为 `codex` 和 `qoder`。
 
-宿主原生发现根 `AGENTS.md` 与 `.agents/skills/`。包内方法按 `features.skills` 提供，管理技能可由用户显式调用。
+宿主原生发现根 `AGENTS.md` 与 `.agents/skills/`。包内方法按 `features.skills` 提供。
 
 插件清单通过 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp`。在启用的工作区可通过 `worker_discover` 查询后端、使用 `worker_create` 指定目标，并通过 `worker_request` 派发任务。调用时使用上下文给出的 `workspaceRoot` 作为 `workspace`。原生子代理由宿主管理。
 
