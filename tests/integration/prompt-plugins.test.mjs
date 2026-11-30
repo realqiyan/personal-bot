@@ -231,7 +231,13 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       })).results[0];
       assert.equal(pbot(["install", "codex"]).version, "0.1.0");
       const upgrade = () => pbot(["upgrade", "--version", manifest.version, "--hosts", "codex"]);
-      assert.equal(upgrade().state, "skipped");
+      assert.throws(upgrade, error => {
+        const summary = JSON.parse(error.stdout);
+        assert.equal(summary.ok, false);
+        assert.equal(summary.results[0].state, "failed");
+        assert.equal(summary.results[0].version, "0.1.0");
+        return error.status === 1;
+      });
       await writeFile(manifestPath, JSON.stringify(manifest));
       assert.equal(upgrade().state, "updated");
       const { installed: [installed] } = JSON.parse(run(["plugin", "list", "-m", "personal-bot", "--json"]));
@@ -284,10 +290,10 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       const installed = pbot(["install", "qoder"]);
       assert.equal(installed.version, "0.1.0");
       assert.equal(installed.scope, "user");
-      const update = () => pbot(["update", "--version", manifest.version, "--hosts", "qoder"]);
+      const update = (status = 0) => pbot(["update", "--version", manifest.version, "--hosts", "qoder"], workspace, status);
       const list = () => JSON.parse(run([...args, "list", "--json"]));
-      const pending = update();
-      assert.equal(pending.state, "skipped");
+      const pending = update(1);
+      assert.equal(pending.state, "failed");
       assert.equal(pending.version, "0.1.0");
       await writeFile(manifestPath, JSON.stringify(manifest));
       const updated = update();

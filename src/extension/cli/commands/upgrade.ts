@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { gte, valid } from "semver";
+import { valid } from "semver";
 import { checkStableVersion } from "../../../common/package-source.js";
 import { packageRoot } from "../../../common/paths.js";
 import { packageVersion } from "../../../common/version.js";
@@ -42,7 +42,7 @@ function formatLine(result: HostUpgradeResult): string {
 
 function printHumanSummary(summary: WorkspaceUpgradeSummary): void {
   console.log(`工作区：${summary.workspaceRoot}`);
-  console.log(`npm 目标版本：${summary.targetVersion ?? "不可用"}`);
+  console.log(`统一目标版本：${summary.targetVersion ?? "不可用"}`);
   console.log(`[${summary.cli.state}] cli ${summary.cli.previousVersion} → ${summary.cli.version}: ${summary.cli.detail}`);
   if (!summary.results.length) {
     console.log("未注册任何宿主升级适配器。");
@@ -75,12 +75,13 @@ export const upgradeCommand: CliCommand = {
         // The previous global CLI already selected the release before handing off to this process.
         const previousVersion = process.env.PBOT_UPGRADING_PREVIOUS_VERSION;
         const parentTarget = process.env.PBOT_UPGRADING_CLI;
-        const resumed = previousVersion && parentTarget && valid(parentTarget) && gte(packageVersion, parentTarget);
+        const resumed = previousVersion && parentTarget && valid(parentTarget);
         let targetVersion = parsed.version ?? (resumed ? parentTarget : null);
         let cli: CliUpgradeSummary;
         try {
           targetVersion ??= await latestStableVersion(processes, ctx.cwd);
           if (resumed && parentTarget === targetVersion) {
+            if (packageVersion !== targetVersion) throw new Error(`实际 CLI 版本为 ${packageVersion}，目标版本为 ${targetVersion}。`);
             cli = { state: "updated", previousVersion, version: packageVersion, detail: `已将全局 CLI 更新到 ${packageVersion}。` };
           } else {
             const result = await upgradeManagedGlobalCli(targetVersion, process.env);
@@ -103,7 +104,7 @@ export const upgradeCommand: CliCommand = {
           cli,
           targets,
           resolveUpgrader: getHostUpgrader,
-          createContext: () => ({
+          createContext: (_target, targetVersion) => ({
             workspace,
             targetVersion,
             ...(parsed.version ? { requestedVersion: parsed.version } : {}),

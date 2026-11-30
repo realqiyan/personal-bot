@@ -14,8 +14,4 @@ requireThat(object(manifest) && typeof manifest.version === "string", "pbot åŒ…ç
 export const packageVersion = manifest.version;
 releaseLine(packageVersion);
 
-const config = object(manifest.config) ? manifest.config : undefined;
-export const pluginVersion = typeof config?.pluginVersion === "string" ? config.pluginVersion : packageVersion;
-export const pluginMinCliVersion = typeof config?.pluginMinCliVersion === "string" ? config.pluginMinCliVersion : packageVersion;
-releaseLine(pluginVersion);
-releaseLine(pluginMinCliVersion);
+export { packageVersion as pluginVersion, packageVersion as pluginMinCliVersion };

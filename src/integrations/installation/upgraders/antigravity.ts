@@ -1,7 +1,7 @@
-import { eq, gte, valid } from "semver";
 import { object } from "../../../common/json.js";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
 import { installNpmPlugin } from "../npm-plugin.js";
+import { checkInstalledVersion } from "../upgrade-version.js";
 
 interface AntigravityPluginEntry {
   name: string;
@@ -59,22 +59,13 @@ export const antigravityUpgrader: HostUpgrader = {
       };
     }
     const installedVersion = entry.version;
-    if (!context.targetVersion) return { host: this.host, scope: "user", state: "skipped", ...(installedVersion ? { version: installedVersion } : {}), detail: "npm 目标版本不可用。" };
-    if (installedVersion && valid(installedVersion) && gte(installedVersion, context.targetVersion)) {
-      return {
-        host: this.host,
-        state: "up-to-date",
-        previousVersion: installedVersion,
-        version: installedVersion,
-        scope: "user",
-        detail: "已是最新版本。",
-      };
-    }
+    const current = checkInstalledVersion(this.host, "user", installedVersion, context.targetVersion);
+    if (current) return current;
     await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json",
       dir => context.run(agy, ["plugin", "install", dir], context.workspace));
     const version = (await installedPlugin())?.version;
     const previous = { host: this.host, scope: "user", ...(installedVersion ? { previousVersion: installedVersion } : {}) };
-    if (!version || !valid(version) || !eq(version, context.targetVersion)) {
+    if (version !== context.targetVersion) {
       return {
         ...previous, state: "failed", ...(version ? { version } : {}),
         detail: `Antigravity 的实际安装版本为 ${version ?? "未知"}，目标版本为 ${context.targetVersion}。`,

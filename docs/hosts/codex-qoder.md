@@ -1,6 +1,6 @@
 # Codex 与 Qoder
 
-两个原生插件共用 npm 包提供的 `pbot` 命令。启动器优先使用满足 `pluginMinCliVersion` 的本机 CLI，缺少兼容版本时通过 `npx` 运行符合该要求的 npm 包。下面的安装流程适用于 Linux 和 macOS 上的最新版 Node.js、npm 和宿主 CLI。
+两个原生插件与 npm 包使用同一发布版本。启动器优先使用本机同版或更新的 `pbot`，缺少兼容版本时通过 `npx` 运行。下面的安装流程适用于 Linux 和 macOS 上的最新版 Node.js、npm 和宿主 CLI。
 
 ## 安装 Codex 插件
 
@@ -36,7 +36,7 @@ pbot install qoder
 pbot update --hosts qoder
 ```
 
-首次安装会登记 Git 仓库 `realqiyan/personal-bot` 的市场，并以 `user` 作用域安装 `personal-bot@personal-bot`。日常升级只需更新本机全局 `pbot` CLI；如需刷新薄壳，执行 `pbot update --hosts qoder --force-plugins`。可用 `qodercli plugin list --json` 查看插件来源、技能和钩子。[Qoder CLI 插件参考](https://docs.qoder.com/cli/plugins-reference)
+首次安装会登记 Git 仓库 `realqiyan/personal-bot` 的市场，并以 `user` 作用域安装 `personal-bot@personal-bot`。`pbot update --hosts qoder` 将全局 CLI 和 Qoder 市场插件更新到同一版本。可用 `qodercli plugin list --json` 查看插件来源、技能和钩子。[Qoder CLI 插件参考](https://docs.qoder.com/cli/plugins-reference)
 
 也可以用 Qoder 原生命令完成同一项市场安装：
 

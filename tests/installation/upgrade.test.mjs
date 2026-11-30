@@ -165,7 +165,7 @@ exit 0
     assert.equal(summary.cli.state, "up-to-date");
 
     const byHost = Object.fromEntries(summary.results.map(item => [item.host, item]));
-    assert.equal(byHost.claude.state, "skipped");
+    assert.equal(byHost.claude.state, "failed");
     assert.equal(byHost.claude.version, "0.3.1");
     assert.equal(byHost.claude.scope, "user");
     assert.equal(byHost.antigravity.state, "failed");
@@ -183,7 +183,7 @@ exit 0
     const log = await readFile(logFile, "utf8");
     assert.match(log, /claude plugin update personal-bot@personal-bot --yes --scope user/);
     assert.match(log, /agy plugin install .*lib\/antigravity-plugin/);
-    assert.match(log, /codex plugin list --json/);
+    assert.match(log, /codex plugin list --json --marketplace personal-bot/);
     assert.doesNotMatch(log, /codex plugin (add|marketplace)/);
     assert.doesNotMatch(log, /qodercli plugin (install|update|marketplace)/);
     assert.match(log, new RegExp(`pi install npm:personal-bot@${currentVersion.replaceAll(".", "\\.")}`));
@@ -206,6 +206,14 @@ exit 0
     assert.equal(docByHost.claude.state, "outdated");
     assert.equal(docByHost.codex.state, "ok");
     assert.equal(docByHost.qoder.state, "ok");
+
+    const missingPi = spawnSync(process.execPath, [cliEntry, "update", "--workspace", workspace, "--hosts", "pi",
+      "--version", currentVersion, "--json"], { env: { HOME: home, PATH: "" }, encoding: "utf8" });
+    assert.equal(missingPi.status, 1, missingPi.stderr);
+    const missing = JSON.parse(missingPi.stdout);
+    assert.equal(missing.ok, false);
+    assert.equal(missing.results[0].state, "failed");
+    assert.equal(missing.results[0].version, "0.3.1");
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(workspace, { recursive: true, force: true });

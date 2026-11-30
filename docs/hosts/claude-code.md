@@ -23,7 +23,7 @@ claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope 
 
 `init` 补建资料目录与缺失的根 `AGENTS.md`，将 `.pbot/config.json` 的 `enabled` 设为 `true`，保留已有 `CLAUDE.md` 与其他配置字段。
 
-日常升级只需运行 `pbot upgrade` 更新全局 `pbot` CLI；如需刷新薄壳，运行 `pbot upgrade --hosts claude --force-plugins` 或 `claude plugin marketplace update personal-bot && claude plugin update personal-bot@personal-bot --scope user`，然后重启会话。
+运行 `pbot upgrade --hosts claude` 将全局 CLI 和 Claude 市场插件更新到同一版本，然后重启会话。加上 `--force-plugins` 可刷新已达目标版本的插件。
 
 ## 资料、技能与互补协作
 

@@ -1,11 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gte, valid } from "semver";
+import { valid } from "semver";
 import { object } from "../../../common/json.js";
-import { pluginVersion } from "../../../common/version.js";
 import type { HostUpgrader } from "../../../model/installation.js";
 import { addCodexPlugin, codexMarketplace, codexPluginId, installedCodexPlugin } from "../codex-plugin.js";
-import { marketplaceUpdate } from "../marketplace-update.js";
+import { checkInstalledVersion, marketplaceUpdate } from "../upgrade-version.js";
 
 export const codexUpgrader: HostUpgrader = {
   host: "codex",
@@ -15,10 +14,8 @@ export const codexUpgrader: HostUpgrader = {
     const plugin = await installedCodexPlugin(context, codex);
     if (!plugin) return { host: this.host, state: "skipped", detail: `Codex 尚未安装 ${codexPluginId}。` };
     const previous = { host: this.host, previousVersion: plugin.version, version: plugin.version, scope: "user" };
-    const requiredShell = context.requestedVersion ?? pluginVersion;
-    if (!context.forcePlugins && gte(plugin.version, requiredShell)) {
-      return { ...previous, state: "up-to-date", detail: "薄壳版本已是最新（运行时由本机 pbot CLI 提供）。" };
-    }
+    const current = checkInstalledVersion(this.host, previous.scope, plugin.version, context.targetVersion, context.forcePlugins);
+    if (current) return current;
 
     let version: string;
     if (plugin.sourceType === "git") {
@@ -34,17 +31,14 @@ export const codexUpgrader: HostUpgrader = {
       if (!object(manifest) || typeof manifest.version !== "string" || !valid(manifest.version)) {
         throw new Error(`无法读取本地 Codex 插件的版本：${plugin.path}`);
       }
-      if (!gte(manifest.version, requiredShell)) {
-        return { ...previous, state: "skipped", detail: `本地市场提供 ${manifest.version}，最低要求为 ${requiredShell}。` };
-      }
-      if (!context.forcePlugins && gte(plugin.version, manifest.version)) {
-        return { ...previous, state: "up-to-date", detail: "已达到本地市场版本。" };
+      if (manifest.version !== context.targetVersion) {
+        return { ...previous, state: "failed", detail: `本地市场提供 ${manifest.version}，目标版本为 ${context.targetVersion}。` };
       }
       if (!plugin.enabled) return { ...previous, state: "skipped", detail: "本地 Codex 插件已停用，已跳过更新。" };
       version = await addCodexPlugin(context, codex);
     } else {
       return { ...previous, state: "skipped", detail: "无法识别已登记的 Codex 市场来源。" };
     }
-    return marketplaceUpdate(this.host, previous.scope, plugin.version, version, requiredShell, "重启 Codex 会话。若 hooks 有变化，请在 /hooks 中重新核对信任。");
+    return marketplaceUpdate(this.host, previous.scope, plugin.version, version, context.targetVersion, "重启 Codex 会话。若 hooks 有变化，请在 /hooks 中重新核对信任。");
   },
 };

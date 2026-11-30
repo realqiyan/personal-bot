@@ -25,13 +25,13 @@ try {
   }
   const manifest = JSON.parse(await readFile(join(packed, "package.json"), "utf8"));
   const marketplace = JSON.parse(await readFile(join(packed, ".claude-plugin/marketplace.json"), "utf8"));
-  assert.equal(marketplace.plugins[0].version, manifest.config.pluginVersion);
+  assert.equal(marketplace.plugins[0].version, manifest.version);
   assert.equal(marketplace.name, "personal-bot");
   const gitPlugin = join(packed, marketplace.plugins[0].source);
   const plugin = JSON.parse(await readFile(join(gitPlugin, ".claude-plugin/plugin.json"), "utf8"));
   const hooks = JSON.parse(await readFile(join(gitPlugin, "hooks/hooks.json"), "utf8"));
   const { mcpServers } = JSON.parse(await readFile(join(gitPlugin, ".mcp.json"), "utf8"));
-  assert.equal(plugin.version, manifest.config.pluginVersion);
+  assert.equal(plugin.version, manifest.version);
   await stat(join(gitPlugin, "bin/pbot.sh"));
   for (const dir of Array.isArray(plugin.skills) ? plugin.skills : [plugin.skills]) {
     await stat(join(gitPlugin, dir));

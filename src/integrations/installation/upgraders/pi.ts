@@ -1,6 +1,6 @@
-import { eq, gte } from "semver";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
 import { installedPiPackage, readPiVersion } from "../pi-package.js";
+import { checkInstalledVersion } from "../upgrade-version.js";
 
 export const piUpgrader: HostUpgrader = {
   host: "pi",
@@ -22,32 +22,22 @@ export const piUpgrader: HostUpgrader = {
         detail: "Pi 未安装 personal-bot，已跳过。",
       };
     }
-    if (!context.targetVersion) {
-      return { host: this.host, scope, state: "skipped", version: current, detail: "npm 目标版本不可用。" };
-    }
-    if (gte(current, context.targetVersion)) {
-      return {
-        host: this.host,
-        state: "up-to-date",
-        previousVersion: current,
-        version: current,
-        scope,
-        detail: "已是最新版本。",
-      };
-    }
+    const checked = checkInstalledVersion(this.host, scope, current, context.targetVersion);
+    if (checked) return checked;
     const pi = context.env.PBOT_PI_COMMAND || await context.findExecutable("pi");
     if (!pi) {
       return {
         host: this.host,
-        state: "skipped",
+        state: "failed",
         previousVersion: current,
+        version: current,
         scope,
-        detail: "未找到 Pi CLI（pi），已跳过。",
+        detail: `已安装 ${current}，需要 Pi CLI（pi）才能升级到 ${context.targetVersion}。`,
       };
     }
     await context.run(pi, ["install", ...(scope === "local" ? ["--local"] : []), `npm:personal-bot@${context.targetVersion}`], context.workspace);
     const installed = await readPiVersion(directory);
-    if (!installed || !eq(installed, context.targetVersion)) {
+    if (installed !== context.targetVersion) {
       return {
         host: this.host,
         state: "failed",

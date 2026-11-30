@@ -1,6 +1,7 @@
-import { eq, gte, valid } from "semver";
+import { valid } from "semver";
 import { object } from "../../../common/json.js";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
+import { checkInstalledVersion } from "../upgrade-version.js";
 
 export function parseDshVersion(raw: string): string | undefined {
   const trimmed = raw.trim();
@@ -52,17 +53,8 @@ export const dshUpgrader: HostUpgrader = {
         detail: `dsh profile "${profile}" 中未安装 personal-bot，已跳过。`,
       };
     }
-    if (!context.targetVersion) return { host: this.host, scope, state: "skipped", version: installedVersion, detail: "npm 目标版本不可用。" };
-    if (gte(installedVersion, context.targetVersion)) {
-      return {
-        host: this.host,
-        state: "up-to-date",
-        previousVersion: installedVersion,
-        version: installedVersion,
-        scope,
-        detail: "已是最新版本。",
-      };
-    }
+    const current = checkInstalledVersion(this.host, scope, installedVersion, context.targetVersion);
+    if (current) return current;
     try {
       await context.run(dsh, ["plugin", "--profile", profile, "update", `personal-bot@${context.targetVersion}`], context.workspace);
     } catch (error) {
@@ -75,7 +67,7 @@ export const dshUpgrader: HostUpgrader = {
       };
     }
     const version = await readVersion();
-    if (!version || !eq(version, context.targetVersion)) {
+    if (version !== context.targetVersion) {
       return {
         host: this.host, state: "failed", previousVersion: installedVersion, scope, ...(version ? { version } : {}),
         detail: `dsh profile "${profile}" 中的实际版本为 ${version ?? "未安装"}，目标版本为 ${context.targetVersion}。`,

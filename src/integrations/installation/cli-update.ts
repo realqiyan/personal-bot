@@ -102,9 +102,10 @@ export async function upgradeManagedGlobalCli(required: string, env: NodeJS.Proc
   detail: string;
 }> {
   requireThat(valid(required) && /^[0-9]/.test(required) && required === required.trim(), "无效的插件发布版本：" + required);
-  if (!lt(packageVersion, required)) {
+  if (packageVersion === required) {
     return { state: "up-to-date", detail: `CLI 已是 ${packageVersion}。` };
   }
+  if (!lt(packageVersion, required)) return { state: "failed", detail: `已安装 CLI ${packageVersion}，升级目标为 ${required}。` };
   const global = await globalPackage();
   if (!global) {
     return { state: "skipped", detail: `当前运行的是本地或非全局安装（${packageVersion}），跳过全局 CLI 覆盖。` };

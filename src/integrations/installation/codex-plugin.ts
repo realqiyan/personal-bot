@@ -8,7 +8,7 @@ export const codexPluginId = `personal-bot@${codexMarketplace}`;
 type CodexContext = Pick<HostInstallContext, "run" | "workspace">;
 
 export async function readCodexList(context: CodexContext, codex: string, kind: "marketplaces" | "plugins"): Promise<unknown> {
-  const args = kind === "marketplaces" ? ["plugin", "marketplace", "list", "--json"] : ["plugin", "list", "--json"];
+  const args = kind === "marketplaces" ? ["plugin", "marketplace", "list", "--json"] : ["plugin", "list", "--json", "--marketplace", codexMarketplace];
   return JSON.parse(await context.run(codex, args, context.workspace));
 }
 

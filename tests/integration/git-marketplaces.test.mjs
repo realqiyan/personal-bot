@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 const id = "personal-bot@personal-bot";
 const cli = resolve("bin/pbot.mjs");
-const { version, config: { pluginVersion, pluginMinCliVersion } } = JSON.parse(await readFile("package.json", "utf8"));
+const { version } = JSON.parse(await readFile("package.json", "utf8"));
 
 for (const host of ["claude", "codex", "qoder"]) {
   test(host + " installs the native plugin from a clean Git checkout", async t => {
@@ -54,16 +54,18 @@ for (const host of ["claude", "codex", "qoder"]) {
       git(["-c", "user.name=Test", "-c", "user.email=pbot@example.test", "commit", "-qm", message]);
     };
     const manifestPath = join(repo, `plugin/.${host}-plugin/plugin.json`);
-    const manifest = await readFile(manifestPath, "utf8");
-    await writeFile(manifestPath, JSON.stringify({ ...JSON.parse(manifest), version: "0.1.0" }));
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
     const marketPath = join(repo, ".claude-plugin/marketplace.json");
-    const market = await readFile(marketPath, "utf8");
-    if (host === "claude") {
-      const olderMarket = JSON.parse(market);
-      olderMarket.plugins[0].version = "0.1.0";
-      await writeFile(marketPath, JSON.stringify(olderMarket));
-    }
-    commit("marketplace");
+    const market = JSON.parse(await readFile(marketPath, "utf8"));
+    const publishPlugin = async release => {
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, version: release }));
+      if (host === "claude") {
+        market.plugins[0].version = release;
+        await writeFile(marketPath, JSON.stringify(market));
+      }
+      commit("publish plugin " + release);
+    };
+    await publishPlugin("0.1.0");
     const pbot = args => JSON.parse(run(cli, [...args, "--json"])).results[0];
     const installed = pbot(["install", host]);
     assert.equal(installed.state, "installed");
@@ -74,15 +76,25 @@ for (const host of ["claude", "codex", "qoder"]) {
       assert.equal(market.name, "personal-bot");
       assert.equal(market.source.repo, "realqiyan/personal-bot");
     }
-    const upgrade = () => pbot(["update", "--hosts", host, "--version", pluginVersion]);
-    const pending = upgrade();
-    assert.equal(pending.state, "skipped");
-    assert.equal(pending.version, "0.1.0");
-    await writeFile(manifestPath, manifest);
-    if (host === "claude") await writeFile(marketPath, market);
-    commit("update native plugin");
-    // npm still serves the installed version while the independent Git marketplace has advanced.
-    const npmVersion = "0.1.0";
+    const upgrade = () => pbot(["update", "--hosts", host, "--version", version]);
+    assert.throws(upgrade, error => {
+      const summary = JSON.parse(error.stdout);
+      assert.equal(summary.ok, false);
+      assert.equal(summary.results[0].state, "failed");
+      assert.equal(summary.results[0].version, "0.1.0");
+      return error.status === 1;
+    });
+    await publishPlugin("0.2.0");
+    assert.throws(() => pbot(["update", "--hosts", host, "--version", "0.1.1"]), error => {
+      const summary = JSON.parse(error.stdout);
+      assert.equal(summary.results[0].state, "failed");
+      assert.equal(summary.results[0].previousVersion, "0.1.0");
+      assert.equal(summary.results[0].version, "0.2.0");
+      return error.status === 1;
+    });
+    await publishPlugin(version);
+    // The market is ahead of npm. An unpinned update must use the selected npm release.
+    let npmVersion = "0.2.0";
     const registry = createServer((_request, response) => {
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({ name: "personal-bot", "dist-tags": { latest: npmVersion }, versions: {
@@ -93,19 +105,29 @@ for (const host of ["claude", "codex", "qoder"]) {
     t.after(() => registry.close());
     const defaultUpdate = env => promisify(execFile)(cli, ["update", "--hosts", host, "--json"], { cwd: workspace, env, timeout: 90_000 });
     const online = { ...env, npm_config_offline: "false", npm_config_registry: `http://127.0.0.1:${registry.address().port}/` };
-    const summary = JSON.parse((await defaultUpdate(online)).stdout);
+    await assert.rejects(defaultUpdate(online), error => {
+      const summary = JSON.parse(error.stdout);
+      assert.equal(summary.targetVersion, npmVersion);
+      assert.equal(summary.cli.state, "failed");
+      assert.equal(summary.results[0].state, "up-to-date");
+      assert.equal(summary.results[0].version, npmVersion);
+      return error.code === 1;
+    });
+    npmVersion = version;
+    const summary = JSON.parse((await defaultUpdate({ ...online, npm_config_cache: join(root, "release-cache") })).stdout);
+    assert.equal(summary.ok, true);
     assert.equal(summary.targetVersion, npmVersion);
     const [updated] = summary.results;
     assert.equal(updated.state, "updated");
-    assert.equal(updated.previousVersion, "0.1.0");
-    assert.equal(updated.version, pluginVersion);
+    assert.equal(updated.previousVersion, "0.2.0");
+    assert.equal(updated.version, version);
     assert.equal(upgrade().state, "up-to-date");
-    // npm is unavailable in a fresh offline cache. The host can still refresh its own marketplace.
+    // An unavailable target leaves the installed plugin alone.
     await assert.rejects(defaultUpdate({ ...env, npm_config_cache: join(root, "empty-cache") }), error => {
       const partial = JSON.parse(error.stdout);
       assert.equal(partial.targetVersion, null);
       assert.equal(partial.cli.state, "failed");
-      assert.equal(partial.results[0].state, "up-to-date");
+      assert.equal(partial.results[0].state, "skipped");
       return error.code === 1;
     });
     if (host === "codex") {
@@ -113,7 +135,7 @@ for (const host of ["claude", "codex", "qoder"]) {
       const { installed: [plugin, ...others] } = JSON.parse(run(host, ["plugin", "list", "-m", "personal-bot", "--json"]));
       assert.deepEqual(others, []);
       assert.equal(plugin.pluginId, id);
-      assert.equal(plugin.version, pluginVersion);
+      assert.equal(plugin.version, version);
       assert.equal(plugin.marketplaceSource.sourceType, "git");
 
       // Uninstall a retired npm-hosted marketplace, even if the npm update removed its directory.
@@ -136,7 +158,7 @@ for (const host of ["claude", "codex", "qoder"]) {
     }
 
     const plugin = JSON.parse(nativePlugin("list", "--json")).find(item => item.id === id);
-    assert.equal(plugin.version, pluginVersion);
+    assert.equal(plugin.version, version);
     assert.equal(plugin.scope, "user");
     if (host === "qoder") {
       assert.equal(plugin.enabled, true);
@@ -196,10 +218,10 @@ for (const host of ["claude", "codex", "qoder"]) {
     const compatibleWorkspace = join(root, "compatible");
     await mkdir(join(compatibleWorkspace, ".pbot"), { recursive: true });
     await writeFile(join(compatibleWorkspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
-    await writeFile(join(local, "package.json"), JSON.stringify({ name: "personal-bot", type: "module", version: pluginMinCliVersion }));
+    await writeFile(join(local, "package.json"), JSON.stringify({ name: "personal-bot", type: "module", version }));
     const compatible = JSON.parse(run("/bin/sh", [join(plugin.installPath, "bin/pbot.sh"), "status", "--json"], {
       cwd: compatibleWorkspace, env: { ...env, PATH: bin },
     }));
-    assert.equal(compatible.version, pluginMinCliVersion);
+    assert.equal(compatible.version, version);
   });
 }

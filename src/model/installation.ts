@@ -36,11 +36,11 @@ export type HostUpgradeState = "updated" | "up-to-date" | "skipped" | "failed";
 
 export interface HostUpgradeContext {
   workspace: string;
-  /** Resolved npm release, or null when the registry lookup failed. */
-  targetVersion: string | null;
-  /** An explicit minimum for hosts whose marketplace selects the release. */
+  /** Exact release selected for the CLI and all host plugins. */
+  targetVersion: string;
+  /** The user's explicit --version, if supplied. */
   requestedVersion?: string;
-  /** Force refreshing thin-shell marketplace plugins even when already compatible. */
+  /** Refresh marketplace plugins even when already at the target version. */
   forcePlugins?: boolean;
   packageRoot: string;
   env: NodeJS.ProcessEnv;

@@ -27,8 +27,8 @@ pbot upgrade [--workspace <目录>] [--version <版本>] [--hosts <h1,h2>] [--ds
 pbot update [--workspace <目录>]
 ```
 
-- 全局 CLI、Pi、dsh 和 Antigravity 以 npm 最新稳定版为目标。本地开发或 `npm link` 安装保留 CLI 的来源。
-- Claude Code、Codex 和 Qoder CLI 按已安装的插件版本检查兼容性。低于要求或指定 `--force-plugins` 时，从已登记的市场刷新并回读版本。`--version` 指定 npm 更新目标和市场插件的最低版本。npm 查询失败时，命令继续检查市场并以非零状态报告结果。
+- 全局 CLI 和所有选定的宿主插件都以 npm 最新稳定版为目标。`--version` 可指定确切版本。Claude Code、Codex 和 Qoder CLI 从已登记的市场更新，`--force-plugins` 可刷新已达目标版本的市场插件。
+- 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或 npm 目标不可用时，命令以非零状态报告结果。本地开发或 `npm link` 安装保留原有来源。
 - Pi 默认安装到用户级。当前工作区已有项目级安装时，`doctor` 和 `upgrade` 使用该项目的作用域。dsh 更新 `--dsh-profile` 指定的 profile，默认为 `pbot`。
 
 ## 启用、模块开关（`features`）与停用规则

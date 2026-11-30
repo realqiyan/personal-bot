@@ -31,51 +31,45 @@ test("the root release script synchronizes Git plugins and the npm lockfile in a
   const launchContents = () => Promise.all(launchFiles.map(path => readFile(join(root, "plugin", path), "utf8")));
   const initialLaunchers = await launchContents();
   const [major, minor, patch] = packageVersion.split(".").map(Number);
-  const { pluginVersion: initialShell, pluginMinCliVersion } = (await read("package.json")).config;
-  for (const [arg, expected] of [["patch", `${major}.${minor}.${patch + 1}`], ["minor", `${major}.${minor + 1}.0`], ["major", `${major + 1}.0.0`]]) {
+  const explicit = `${major + 1}.0.1`;
+  for (const [arg, expected] of [["patch", `${major}.${minor}.${patch + 1}`], ["minor", `${major}.${minor + 1}.0`], ["major", `${major + 1}.0.0`], [explicit, explicit]]) {
     run(arg);
     run("--check");
     const lock = await read("npm-shrinkwrap.json");
     assert.equal(lock.version, expected);
     assert.equal(lock.packages[""].version, expected);
-    assert.equal((await read("package.json")).version, expected);
-    // Thin-shell Git plugins stay stable across runtime bumps until --plugin is run.
+    const pkg = await read("package.json");
+    assert.equal(pkg.version, expected);
+    assert.equal(pkg.config.pluginVersion, expected);
+    assert.equal(pkg.config.pluginMinCliVersion, expected);
     for (const host of ["claude", "codex", "qoder"]) {
       for (const prefix of ["", "plugin/"]) {
-        assert.equal((await read(`${prefix}.${host}-plugin/plugin.json`)).version, initialShell);
+        assert.equal((await read(`${prefix}.${host}-plugin/plugin.json`)).version, expected);
       }
     }
-    assert.equal((await read(".claude-plugin/marketplace.json")).plugins[0].version, initialShell);
-    assert.equal((await readFile(join(root, "plugin/min-cli-version"), "utf8")).trim(), pluginMinCliVersion);
+    assert.equal((await read(".claude-plugin/marketplace.json")).plugins[0].version, expected);
+    assert.equal((await readFile(join(root, "plugin/min-cli-version"), "utf8")).trim(), expected);
+    for (const host of ["codex", "qoder"]) {
+      assert.equal((await read(`plugin/mcp/${host}.json`)).mcpServers.pbot.env.PBOT_PLUGIN_VERSION, expected);
+    }
   }
   const manifest = await read("package.json");
   const codex = (await read("plugin/mcp/codex.json")).mcpServers.pbot;
   const { tool_timeout_sec, ...shared } = codex;
   assert.equal(tool_timeout_sec, 86_400);
-  assert.equal(codex.env.PBOT_PLUGIN_VERSION, initialShell);
-  run("--plugin");
-  run("--check");
-  for (const host of ["claude", "codex", "qoder"]) {
-    for (const prefix of ["", "plugin/"]) {
-      assert.equal((await read(`${prefix}.${host}-plugin/plugin.json`)).version, manifest.version);
-    }
-  }
-  assert.equal((await read(".claude-plugin/marketplace.json")).plugins[0].version, manifest.version);
-  const updated = await read("package.json");
-  assert.equal(updated.config.pluginMinCliVersion, manifest.version);
-  updated.config.pluginMinCliVersion = initialShell;
-  await writeFile(join(root, "package.json"), JSON.stringify(updated, null, 2) + "\n");
+  const stale = { ...manifest, config: { ...manifest.config, pluginVersion: packageVersion, pluginMinCliVersion: packageVersion } };
+  await writeFile(join(root, "package.json"), JSON.stringify(stale, null, 2) + "\n");
   assert.throws(() => run("--check"));
   run("--sync");
+  run("--plugin");
   run("--check");
+  assert.deepEqual(await read("package.json"), manifest);
   assert.deepEqual(await launchContents(), initialLaunchers);
-  assert.equal((await readFile(join(root, "plugin/min-cli-version"), "utf8")).trim(), updated.version);
   for (const host of ["codex", "qoder"]) {
     assert.deepEqual((await read(`plugin/mcp/${host}.json`)).mcpServers.pbot, {
-      ...(host === "codex" ? codex : shared), env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: updated.version },
+      ...(host === "codex" ? codex : shared), env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: manifest.version },
     });
   }
-  assert.equal((await read("package.json")).config.pluginMinCliVersion, updated.version);
   // The Git plugin advanced while npm and the installed CLI still serve the previous release.
   const bin = join(root, "bin"), cwd = join(root, "workspace");
   await mkdir(bin);
@@ -85,7 +79,7 @@ test("the root release script synchronizes Git plugins and the npm lockfile in a
   const env = { HOME: root, PATH: [bin, process.env.PATH].join(delimiter), PLUGIN_ROOT: pluginRoot, QODER_PLUGIN_ROOT: pluginRoot,
     npm_config_cache: join(root, "empty-cache"), npm_config_offline: "true" };
   const start = JSON.stringify({ hook_event_name: "SessionStart", cwd });
-  const rejectsOldCli = (args, input, extraEnv = {}, diagnostic = updated.version) => assert.throws(() => execFileSync("sh", args, {
+  const rejectsOldCli = (args, input, extraEnv = {}, diagnostic = manifest.version) => assert.throws(() => execFileSync("sh", args, {
     cwd, env: { ...env, ...extraEnv }, input, stdio: "pipe", encoding: "utf8",
   }), error => error.status === 1 && error.stdout === "" && error.stderr.includes(diagnostic));
   for (const host of ["codex", "qoder"]) {

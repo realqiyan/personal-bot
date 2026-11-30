@@ -25,7 +25,7 @@ export interface WorkspaceUpgradeTarget {
 
 export const upgradeUsage =
   "用法：pbot upgrade|update [--workspace <目录>] [--version <MAJOR.MINOR.PATCH>] [--hosts <h1,h2>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
-  "更新全局 pbot CLI 与 npm 宿主（pi、dsh、antigravity）；薄壳市场宿主（claude、codex、qoder）自动继承新版 CLI，仅在薄壳版本不足或指定 --force-plugins 时更新市场插件。";
+  "将全局 pbot CLI 和已安装的宿主插件更新至同一版本。--force-plugins 可刷新已达目标版本的市场插件。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
   let version: string | undefined;
@@ -71,7 +71,7 @@ export async function executeWorkspaceUpgrade(
     cli: CliUpgradeSummary;
     targets: readonly WorkspaceUpgradeTarget[];
     resolveUpgrader: (host: string) => HostUpgrader | undefined;
-    createContext: (target: WorkspaceUpgradeTarget) => HostUpgradeContext;
+    createContext: (target: WorkspaceUpgradeTarget, version: string) => HostUpgradeContext;
     onResult?: (result: HostUpgradeResult) => void;
     signal: AbortSignal;
   },
@@ -87,9 +87,11 @@ export async function executeWorkspaceUpgrade(
         state: "skipped",
         detail: "未注册该宿主的自动升级适配器，已跳过。",
       };
+    } else if (!input.targetVersion) {
+      result = { host: target.host, state: "skipped", detail: "无法确定升级目标版本。" };
     } else {
       try {
-        result = await upgrader.upgrade(input.createContext(target));
+        result = await upgrader.upgrade(input.createContext(target, input.targetVersion));
       } catch (error) {
         input.signal.throwIfAborted();
         result = {
@@ -102,7 +104,9 @@ export async function executeWorkspaceUpgrade(
     results.push(result);
     input.onResult?.(result);
   }
-  const ok = input.cli.state !== "failed" && !results.some(item => item.state === "failed");
+  const hostsAligned = results.every(item => item.state !== "failed" &&
+    (item.version === input.targetVersion || (item.state === "skipped" && item.version === undefined)));
+  const ok = input.cli.state !== "failed" && input.cli.version === input.targetVersion && hostsAligned;
   return {
     workspaceRoot: input.workspaceRoot,
     targetVersion: input.targetVersion,

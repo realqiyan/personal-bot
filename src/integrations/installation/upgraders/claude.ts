@@ -1,8 +1,6 @@
-import { gte, valid } from "semver";
 import { object } from "../../../common/json.js";
-import { pluginVersion } from "../../../common/version.js";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
-import { marketplaceUpdate } from "../marketplace-update.js";
+import { checkInstalledVersion, marketplaceUpdate } from "../upgrade-version.js";
 
 export interface ClaudePluginEntry {
   id: string;
@@ -69,17 +67,8 @@ export const claudeUpgrader: HostUpgrader = {
     }
     const installedVersion = entry.version;
     const scope = entry.scope ?? "user";
-    const requiredShell = context.requestedVersion ?? pluginVersion;
-    if (!context.forcePlugins && installedVersion && valid(installedVersion) && gte(installedVersion, requiredShell)) {
-      return {
-        host: this.host,
-        state: "up-to-date",
-        previousVersion: installedVersion,
-        version: installedVersion,
-        scope,
-        detail: "薄壳版本已是最新（运行时由本机 pbot CLI 提供）。",
-      };
-    }
+    const current = checkInstalledVersion(this.host, scope, installedVersion, context.targetVersion, context.forcePlugins);
+    if (current) return current;
     const atIndex = entry.id.indexOf("@");
     const marketplace = atIndex > 0 ? entry.id.slice(atIndex + 1) : undefined;
     if (marketplace) {
@@ -90,6 +79,6 @@ export const claudeUpgrader: HostUpgrader = {
     await context.run(claude, updateArgs, context.workspace);
     const raw = await context.run(claude, ["plugin", "list", "--json"], context.workspace);
     const updated = parseClaudePluginList(raw, context.workspace).find(item => item.id === entry.id && item.scope === entry.scope);
-    return marketplaceUpdate(this.host, scope, installedVersion, updated?.version, requiredShell, "重启 Claude Code 会话使新版本生效。");
+    return marketplaceUpdate(this.host, scope, installedVersion, updated?.version, context.targetVersion, "重启 Claude Code 会话使新版本生效。");
   },
 };

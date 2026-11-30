@@ -27,7 +27,7 @@ function formatLine(entry: HostDoctorResult): string {
 
 function printHumanSummary(summary: WorkspaceDoctorSummary): void {
   console.log(`工作区：${summary.workspaceRoot}（${summary.workspaceError ?? (summary.workspaceEnabled ? "已启用" : "未启用")}）`);
-  console.log(`本机 CLI：${summary.cliVersion}（薄壳要求 ${summary.pluginVersion}，最低 CLI ${summary.pluginMinCliVersion}）`);
+  console.log(`本机 CLI：${summary.cliVersion}`);
   for (const host of summary.hosts) console.log(formatLine(host));
 }
 

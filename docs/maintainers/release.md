@@ -13,9 +13,9 @@
 
 ## 准备候选包
 
-在 Linux 或 macOS 上使用最新版 Node.js、npm 和宿主 CLI。用 `patch`、`minor`、`major` 或稳定版本号更新 npm 包和锁文件。Git 插件使用独立版本。更新市场插件时，`node bump-version.mjs --plugin` 将插件版本和最低 CLI 版本一起升至当前 npm 包版本。
+在 Linux 或 macOS 上使用最新版 Node.js、npm 和宿主 CLI。用 `node bump-version.mjs patch|minor|major|<version>` 一次更新所有发布物。`package.json` 的 `version` 决定 npm 包、锁文件、各宿主插件和市场插件的最低 CLI 版本。
 
-发布脚本从 `config.pluginVersion` 生成 `config.pluginMinCliVersion`、`plugin/min-cli-version` 和 Codex、Qoder 两份 MCP 配置的最低版本环境变量。Claude 的 `plugin/.mcp.json` 通过 `${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh` 启动，该脚本直接读取 `plugin/min-cli-version`。Codex 和 Qoder 的配置嵌入 `plugin/bin/launch.sh` 的内容，各自设置 `PBOT_HOST`。Codex 的 `tool_timeout_sec` 为长时间等待 worker 留出时间。`--check` 核对锁文件、三个宿主的根清单和市场插件清单、Claude 市场条目及启动配置，`--sync` 修复差异。三个宿主的 hook 声明在 `plugin/hooks/` 维护。
+发布脚本把同一版本写入 `config.pluginVersion`、`config.pluginMinCliVersion`、`plugin/min-cli-version` 和 Codex、Qoder 的 MCP 启动环境。Claude 的 `plugin/.mcp.json` 通过 `${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh` 读取最低版本。Codex 和 Qoder 的配置嵌入 `plugin/bin/launch.sh`，各自设置 `PBOT_HOST`。三个宿主的 hook 声明在 `plugin/hooks/` 维护。`--check` 检查所有版本和生成的清单，`--sync` 按当前包版本修复差异。
 
 ```bash
 npm ci --ignore-scripts
@@ -32,9 +32,7 @@ npm pack --dry-run
 npm pack
 ```
 
-构建后将 `plugin/` 和仓库根目录的宿主清单一起提交，三个 Git 市场直接读取这些文件。用同一个 tarball 运行 Pi、dsh 和 Claude 消费检查。[维护脚本](../../scripts/README.md)
-
-Git 市场随默认分支生效。先发布包含所需能力的 npm 包。发布流程验证公开版本后，再合入依赖它的市场清单、启动器、hooks 或技能。若市场先更新，本机已有同版或更高版本 CLI 的用户可直接启动，其余用户由 `npx` 解析兼容版本。解析失败时，hook 和 MCP 在启动阶段返回错误。
+用同一个 tarball 运行 Pi、dsh 和 Claude 消费检查。将 npm 包版本、`plugin/` 和仓库根目录的宿主清单放在同一个发布提交中。三个 Git 市场从默认分支读取清单，npm 在该提交的 tag 验证通过后发布。发布完成后核对 npm 的 `latest`、tag 和市场清单版本。[维护脚本](../../scripts/README.md)
 
 ## 发布流程
 

@@ -4,8 +4,7 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `node bump-version.mjs patch` | 更新 npm 包版本和锁文件 |
-| `node bump-version.mjs --plugin` | 将 Git 插件版本升至当前包版本，并同步三个宿主的清单和启动器 |
+| `node bump-version.mjs patch` | 同步更新 npm 包、锁文件、各宿主插件清单和启动器的最低 CLI 版本，也支持 `minor`、`major` 和显式版本号 |
 | `node bump-version.mjs --check` | 只读检查各宿主发布配置是否与 `package.json` 一致，`--sync` 用当前版本修复差异 |
 | `npm run build` | 清理 `dist`，编译测试模块，再执行 `build:lib` |
 | `npm run build:lib` | 清理 `lib`，依次执行 `build:dsh` 和 `build:plugins`，生成发布包所需产物 |

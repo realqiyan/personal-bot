@@ -104,5 +104,5 @@ HostUpgraderRegistry (src/integrations/installation/upgraders/registry.ts)
 ```
 
 - `HostUpgrader` 契约定义在 `src/model/installation.ts`（`host: string` + `upgrade(context): Promise<HostUpgradeResult>`）。
-- 升级编排遍历注册表或 `--hosts` 指定的宿主。上下文中的 `targetVersion` 是 npm 目标，查询失败时为 `null`。`requestedVersion` 只在显式传入 `--version` 时存在。市场适配器按已登记来源刷新并回读安装版本，npm 适配器安装选定版本。单个来源失败会计入结果，其余宿主继续检查。
+- 升级编排在确定目标版本后遍历注册表或 `--hosts` 指定的宿主。上下文中的 `targetVersion` 是 CLI 和所有宿主的确切目标版本，`requestedVersion` 记录用户显式传入的 `--version`。市场适配器从已登记的来源更新，npm 适配器安装指定版本。适配器回读实际安装版本，只有版本一致才报告成功。单个宿主失败后继续处理其他宿主。
 - 接入新宿主升级能力只需新增 `src/integrations/installation/upgraders/<host>.ts` 并在 `registry.ts` 注册，无需修改 `upgrade-service.ts` 或 `upgrade.ts`。
