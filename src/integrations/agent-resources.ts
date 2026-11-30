@@ -73,14 +73,16 @@ export async function loadWorkspaceContext(options: {
     workspaceSkills = [],
     notices = [],
   } = options;
-  const [workspace, baseRole, rootAgents, catalog] = includePrompts
+  const [baseWorkspace, managedAgents, baseRole, rootAgents, catalog] = includePrompts
     ? await Promise.all([
       readFile(join(resourceRoot, "prompts/workspace.md"), "utf8"),
+      readOptionalFile(join(root, ".pbot", "AGENTS.md")),
       localRoleOnly ? readLocalRole(role, root) : agentText(role, root, coordinatorPrompt),
       includeRootAgents ? readOptionalFile(join(root, "AGENTS.md")) : Promise.resolve(""),
       role === "coordinator" ? options.readWorkerTemplates?.(root) : undefined,
     ])
-    : ["", "", "", undefined];
+    : ["", "", "", "", undefined];
+  const workspace = [baseWorkspace, managedAgents.trim()].filter(Boolean).join("\n\n");
   const roleText = [baseRole, formatWorkerTemplates(catalog?.templates ?? [])].filter(Boolean).join("\n\n");
   const skillsSection = formatWorkspaceSkills(workspaceSkills);
   const noticesSection = notices.length

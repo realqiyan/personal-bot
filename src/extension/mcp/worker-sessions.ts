@@ -105,10 +105,9 @@ export class WorkerSessions {
   }
 
   toolDefinitions(commands: AcpCommands | undefined, workspaceBound: boolean, enabled: boolean) {
-    if (!enabled && ![...this.#services.values()].some(({ service, owner }) => service.list(owner).some(worker => worker.alive))) return [];
+    if (!enabled) return [];
     const backend = this.defaultBackend ? canonicalAcpBackend(this.defaultBackend, commands) : undefined;
-    const tools = buildPbotWorkerTools(commands, backend, workspaceBound);
-    return enabled ? tools : tools.filter(tool => tool.name === "worker_close");
+    return buildPbotWorkerTools(commands, backend, workspaceBound);
   }
 
   private resolveBackend(rawArgs: Record<string, unknown>, commands: AcpCommands | undefined, allowDefault: boolean): string {

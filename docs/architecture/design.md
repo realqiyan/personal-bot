@@ -52,7 +52,7 @@
 
 - **Pi**：`session_start` 读取配置，按 `features.history` 注册 `pbot_history`，按 `features.workers` 通过 `pi.registerMcpServer("pbot", ...)` 挂载 `lib/extension/mcp.js`（注入 `PBOT_WORKSPACE_ROOT`、`PBOT_MCP_AGENT_DIR` 与当前 `PBOT_MCP_SESSION_ID`），并在 `before_agent_start` 刷新工作区上下文。`/pbot` 保留 `init`、`status`、`history` 与 `worker`（共享同一会话归属），工作区外写入触发安全确认队列。关闭或重载时自动注销 MCP 服务并清理资源。
 - **dsh**：按根 Agent 的原始 `cwd` 读取配置。根会话与 ACP 成员按开关挂载角色和技能。技能提供者在独立 Cordis 作用域等待 `skills` 服务，其他功能可先启动。工作区外写保护绑定实例，历史开启时注册 `pbot_history` 并采集根会话问答。委派开启时通过 `@deepseek-ai/dsh-mcp-client` 挂载同一 `lib/extension/mcp.js`（暴露 `mcp__pbot__worker_*`）。Web 工作台仅保留**工作区**与**历史**两页，经原生 Typert Remote（`snapshot`、`history`）查询，不增设 HTTP 服务；聊天命令为 `/pbot`、`status`、`init`、`history`、`worker`。
-- **轻插件宿主（Claude Code、Antigravity 及后续扩展）**：由 `plugin-runtime.ts` 通过 `PluginHostAdapter` 处理无状态 command hook（上下文注入、技能门控与 `raw` 历史采集）及 `init`/`status` CLI，跨 Harness 调度与只读跨宿主历史查询由宿主挂载 `lib/extension/mcp.js` 完成。不设自定义面板，也不拦截宿主原生 subagent。
+- **轻插件宿主（Claude Code、Antigravity、Codex、Qoder CLI 及后续扩展）**：由 `plugin-runtime.ts` 通过 `PluginHostAdapter` 处理无状态 command hook（上下文与技能索引注入、`raw` 历史采集）及 `init`/`status` CLI，不静态声明包内技能，停用或无法确定唯一根目录时直接放行。跨 Harness 调度与只读跨宿主历史查询由宿主挂载 `lib/extension/mcp.js` 完成（未绑定或停用时返回空工具列表与空指令）。不设自定义面板，也不拦截宿主原生 subagent。
 
 ## 工作区 worker 模板
 
@@ -96,8 +96,9 @@ Pi 在 `before_agent_start`、dsh 在 `system-prompt/assemble` 重读并替换�
 | --- | --- |
 | `<workspace>/.pbot/config.json` | 全宿主共用的启用开关、可选模块开关（`features: { prompts, skills, mcp, history, workers }`）与开放 ACP Harness 配置 |
 | `<workspace>/.pbot/mcp.json` | 全宿主与 ACP worker 共享的工作区 MCP 服务清单（stdio / Streamable HTTP，支持 `${ENV_VAR}` 展开） |
-| `<workspace>/.agents/skills/<name>/SKILL.md` | 全宿主共享的工作区自有技能（原生支持目录的宿主直接发现，其余宿主与 ACP worker 按需注入元数据索引） |
-| `<workspace>/AGENTS.md`、`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/` | 用户工作区资料（`init` 只补缺、不覆盖） |
+| `<workspace>/.pbot/AGENTS.md` | `init` 生成的 Personal Bot 工作区导航，仅在启用且 `features.prompts` 打开时加载，不干扰宿主原生根 `AGENTS.md` |
+| `<workspace>/.pbot/skills/<name>/SKILL.md` | Personal Bot 管理的跨宿主工作区技能，仅在启用且 `features.skills` 打开时加载；已有 `.agents/skills/` 归用户自行维护 |
+| `<workspace>/areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/` | 用户工作区资料（`init` 只补缺、不覆盖） |
 | `<workspace>/.pbot/history/raw/[<YYYY>/<MM>/]<id>.json` | 全宿主（Pi、dsh、Claude Code、Antigravity 等）原始问答与已知分支（默认按 UTC `YYYY/MM/` 分层，可配置 `history.layout: "flat"` 切回平铺；各自只写本宿主来源） |
 | `<workspace>/.pbot/history/summaries/<dimension>/[<YYYY>/<MM>/]<id>.json` | 按维度派生的摘要产物（内置 `session` 与 `monthly` 月度汇总，由 `SummaryRunner` 按 `.write-summary-<dimension>` 锁并发生成，携带来源指纹支持去重与增量更新，可独立重建，损坏不影响原始问答查询） |
 | `<主工作区>/.pbot/worker/templates.json` | 用户维护的模板清单，生命周期独立于 worker 实例 |

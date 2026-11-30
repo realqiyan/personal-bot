@@ -2,8 +2,8 @@
 
 Personal Bot connects Claude Code, Codex, and Qoder to shared workspace instructions, conversation history, and MCP tools for cross-harness delegation. It runs locally on Linux and macOS with Node.js and npm, delegating runtime execution to the installed `pbot` CLI (with `npx personal-bot` fallback).
 
-- Install at user scope with `pbot install all` (or `pbot install claude|codex|qoder`).
+- Install at project scope with `pbot install all` (or `pbot install claude|codex|qoder`).
 - Upgrade with `pbot upgrade`, and inspect all hosts with `pbot doctor`.
-- In Qoder desktop, import the ZIP from `npm run pack:qoder` under **Extensions → Plugins → Add Plugins**; in Qoder IDE, import this `plugin/` directory under **Settings → Plugins**.
+- In Qoder desktop, import the ZIP from `npm run pack:qoder` under **Extensions → Plugins → Add Plugins**; in Qoder IDE, import this `plugin/` directory under **Settings → Plugins** with **Project** scope.
 
-Open a workspace and invoke the `pbot` skill with `init` to create `.pbot/config.json`, or run `pbot init`.
+Open a workspace and run `pbot init` to create `.pbot/config.json`.

@@ -31,7 +31,7 @@ for (const { name, noSkills = false, globalSkills, projectPackages, expected } o
   await writeFile(probe, `import { writeFile } from "node:fs/promises";
 export default function(pi) {
   pi.registerCommand("pbot-probe", { description: "Inspect native resource metadata", handler: async (_args, ctx) => {
-    const prefix = ${JSON.stringify(resolve("plugin/skills/shared") + "/")};
+    const prefix = ${JSON.stringify(resolve("resources/skills") + "/")};
     const skills = pi.getCommands().filter(command => command.source === "skill" && command.sourceInfo.path.startsWith(prefix));
     await writeFile(${JSON.stringify(output)}, JSON.stringify({
       skills: skills.map(command => command.name).sort(),

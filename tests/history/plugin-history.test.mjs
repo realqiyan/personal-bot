@@ -171,7 +171,7 @@ test("Claude and Antigravity hooks record raw history, Pi summarizes cross-host 
   // 4. Standalone MCP server exposes read-only history_search & history_read across all hosts.
   const child = spawn(process.execPath, [join(pluginDir, "lib/extension/mcp.js")], {
     cwd: pluginDir,
-    env: { PATH: process.env.PATH, HOME: join(root, "home"), PBOT_MCP_AGENT_DIR: controlDir },
+    env: { PATH: process.env.PATH, HOME: join(root, "home"), PBOT_MCP_AGENT_DIR: controlDir, PBOT_MCP_STANDALONE: "1" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const mcp = new McpClient(child);

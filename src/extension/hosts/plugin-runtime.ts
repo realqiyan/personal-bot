@@ -5,13 +5,14 @@ import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
 import type { PluginHostAdapter } from "../../model/plugin-host.js";
 import { recordHistoryCapture } from "../../services/history/history-capture.js";
 import { historyStartupNotices } from "../../services/history/summary-runner.js";
-import { readWorkspaceConfig, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { initializeWorkspace } from "../../services/workspace/workspace-preparation.js";
-import { discoverSkills, discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
+import { discoverManagedWorkspaceSkills, discoverSkills, discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
 
 export async function pluginCommand(adapter: PluginHostAdapter, args: readonly string[], cwd: string) {
   const root = await adapter.resolveRoot(cwd);
+  requireThat(root, "无法确定工作区根目录。");
   const action = args.join(" ");
   requireThat(["init", "status"].includes(action), adapter.usage);
   if (action === "init") {
@@ -44,21 +45,14 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
   const event = adapter.parseEvent(payload);
   if (event.kind === "ignore") return adapter.formatPass(payload);
   const root = await adapter.resolveRoot(event.cwd, event.raw);
+  if (!root) return adapter.formatPass(payload);
   const configuration = await readWorkspaceConfig(root);
-  if (configuration.enabled && replay) {
+  if (!configuration.enabled) return adapter.formatPass(payload);
+  if (replay) {
     const code = await replay(root);
     if (code !== undefined) return code;
   }
   const features = workspaceFeatures(configuration);
-  if (event.kind === "check-skill") {
-    if (!configuration.enabled) {
-      const reason = workspaceUnavailableMessage(root, configuration);
-      return adapter.formatDeny(event, configuration.error ? reason : `${reason}用户可用 ${adapter.initCommandHint} 启用。`);
-    }
-    if (!features.skills) return adapter.formatDeny(event, `工作区 ${root} 已停用 Personal Bot 技能。`);
-    return adapter.formatPass(payload);
-  }
-  if (!configuration.enabled) return adapter.formatPass(payload);
   if (features.history && adapter.extractHistory) {
     try {
       const capture = await adapter.extractHistory(event);
@@ -68,11 +62,15 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
   if (event.kind === "record-history") return adapter.formatPass(payload);
   const includePrompts = features.prompts && !event.noticesOnly;
   const includeSkills = features.skills && !event.noticesOnly;
-  const workspaceSkills = includeSkills && !adapter.nativeWorkspaceSkills
-    ? await discoverWorkspaceSkills(root)
-    : [];
+  const workspaceSkills = includeSkills ? await discoverManagedWorkspaceSkills(root) : [];
+  if (includeSkills && !adapter.nativeWorkspaceSkills) {
+    workspaceSkills.push(...await discoverWorkspaceSkills(root));
+  }
   if (includeSkills && adapter.indexBundledSkills) {
-    workspaceSkills.push(...await discoverSkills(bundledSkillsRoot, bundledSkillsRoot));
+    const existing = new Set(workspaceSkills.map(skill => skill.name));
+    for (const skill of await discoverSkills(bundledSkillsRoot, bundledSkillsRoot)) {
+      if (!existing.has(skill.name)) workspaceSkills.push(skill);
+    }
   }
   const notices = event.isSessionStart && features.history ? [...historyStartupNotices(root)] : [];
   if (!includePrompts && !workspaceSkills.length && !notices.length) return adapter.formatPass(payload);

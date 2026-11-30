@@ -5,18 +5,17 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { loadWorkspaceContext } from "../../../integrations/agent-resources.js";
 import type { Confirmations } from "../../../ui/pi/confirmation.js";
 import type { Lifecycle } from "./lifecycle.js";
-import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
 import { historyStartupNotices } from "../../../services/history/summary-runner.js";
-import { workspaceSkillPaths } from "../../../integrations/hosts/pi/skills.js";
+import { managedWorkspaceSkillPaths, workspaceSkillPaths } from "../../../integrations/hosts/pi/skills.js";
 
 export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmations: Confirmations) {
   pi.on("session_start", async (_event, ctx) => {
     try {
       await lifecycle.open(ctx.cwd, ctx.sessionManager.getSessionId());
       if (!lifecycle.active) {
-        ctx.ui.setStatus("pbot", lifecycle.configuration?.error ? "PBot 配置错误" : "PBot 未启用 · /pbot init");
-        if (ctx.hasUI && lifecycle.configuration) ctx.ui.notify(workspaceDisabledMessage(lifecycle.configuration), lifecycle.configuration.error ? "error" : "info");
+        ctx.ui.setStatus("pbot", undefined);
         return;
       }
       ctx.ui.setStatus("pbot", "PBot 已启动");
@@ -31,7 +30,12 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
   });
   pi.on("resources_discover", (_event, ctx) => {
     if (!lifecycle.active || !lifecycle.active.features.skills) return;
-    return { skillPaths: workspaceSkillPaths(pi, ctx.cwd) };
+    return {
+      skillPaths: [
+        ...workspaceSkillPaths(pi, ctx.cwd),
+        ...managedWorkspaceSkillPaths(lifecycle.active.root),
+      ],
+    };
   });
   pi.on("before_agent_start", async (event, ctx) => {
     const instance = lifecycle.active;

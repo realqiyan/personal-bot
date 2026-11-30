@@ -6,7 +6,7 @@ export const codexAdapter: PluginHostAdapter = {
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
   indexBundledSkills: true,
-  initCommandHint: "pbot plugin codex init",
+  initCommandHint: "pbot init",
   usage: "用法：pbot plugin codex init|status",
   resolveRoot(cwd) {
     return pluginWorkspaceRoot(cwd);

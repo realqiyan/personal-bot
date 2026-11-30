@@ -14,11 +14,12 @@ async function directory(t) {
 test("optional preparation creates documents without state and preserves existing files on repeat", async t => {
   const root = await directory(t);
   await prepareWorkspace(root);
-  assert.deepEqual((await readdir(root)).sort(), [...directories, "AGENTS.md"].sort());
-  await writeFile(join(root, "AGENTS.md"), "User instructions");
+  assert.deepEqual((await readdir(root)).sort(), [".pbot", ...directories].sort());
+  assert.ok((await readFile(join(root, ".pbot/AGENTS.md"), "utf8")).length > 0);
+  await writeFile(join(root, ".pbot/AGENTS.md"), "User instructions");
   await writeFile(join(root, "projects/research.txt"), "Evidence");
   await prepareWorkspace(root);
-  assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "User instructions");
+  assert.equal(await readFile(join(root, ".pbot/AGENTS.md"), "utf8"), "User instructions");
   assert.equal(await readFile(join(root, "projects/research.txt"), "utf8"), "Evidence");
 });
 

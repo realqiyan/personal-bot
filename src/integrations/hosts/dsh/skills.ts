@@ -13,7 +13,9 @@ export interface DshSkillsOptions {
 
 /** Keep bundled methods local to this Agent without overriding its native project/user methods. */
 export function registerDshSkills(ctx: Context, agent: Agent, options: DshSkillsOptions = {}): void {
-  const customSkillDirs = options.workspaceRoot ? [join(options.workspaceRoot, ".agents", "skills")] : undefined;
+  const customSkillDirs = options.workspaceRoot
+    ? [join(options.workspaceRoot, ".pbot", "skills"), join(options.workspaceRoot, ".agents", "skills")]
+    : undefined;
   let filesystem: FileSystemSkillProvider;
   ctx.skills.registerProvider(control => {
     filesystem = new FileSystemSkillProvider(ctx, control, {

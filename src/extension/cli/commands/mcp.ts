@@ -14,20 +14,23 @@ import type { CliCommand } from "../types.js";
 
 const mcpUsage =
   "用法：\n" +
-  "  pbot mcp\n" +
+  "  pbot mcp [--standalone]\n" +
   "  pbot mcp list [--workspace <目录>] [--json]\n" +
   "  pbot mcp add <name> --url <url> [--header K=V]... [--description <说明>] [--timeout <秒>] [--disabled] [--workspace <目录>]\n" +
   "  pbot mcp add <name> [--env K=V]... [--cwd <目录>] [--description <说明>] [--timeout <秒>] [--disabled] [--workspace <目录>] -- <command> [args...]\n" +
   "  pbot mcp remove <name> [--workspace <目录>]\n\n" +
-  "不带子命令时启动 stdio MCP 服务。用 list、add、remove 管理工作区的 .pbot/mcp.json。";
+  "不带子命令时启动 stdio MCP 服务（默认仅在绑定已启用工作区后暴露工具；--standalone 启用跨工作区独立模式）。用 list、add、remove 管理工作区的 .pbot/mcp.json。";
 
-async function runMcpServer(): Promise<number> {
+async function runMcpServer(standalone = false): Promise<number> {
   const entry = join(packageRoot, "lib/extension/mcp.js");
   if (!existsSync(entry)) {
     console.error("缺少 MCP 构建产物：" + entry + "。请先运行 npm run build。");
     return 1;
   }
-  const child = spawnSync(process.execPath, [entry], { stdio: "inherit" });
+  const child = spawnSync(process.execPath, [entry], {
+    stdio: "inherit",
+    ...(standalone ? { env: { ...process.env, PBOT_MCP_STANDALONE: "1" } } : {}),
+  });
   if (child.error) {
     console.error(String(child.error));
     return 1;
@@ -143,22 +146,25 @@ export const mcpCommand: CliCommand = {
   supportsWorkspaceFlag: true,
   supportsJsonFlag: true,
   beforeUpdate(ctx) {
-    if (ctx.args.length === 0 && (ctx.workspace !== undefined || ctx.json)) {
+    const isServer = ctx.args.length === 0 || (ctx.args.length === 1 && ctx.args[0] === "--standalone");
+    if (isServer && (ctx.workspace !== undefined || ctx.json)) {
       throw new CliError(`启动 MCP 服务时不接受 --workspace 或 --json 参数。\n${mcpUsage}`, 2);
     }
   },
   async resolveWorkspaceRoot(ctx) {
-    if (ctx.args.length === 0 && !ctx.workspace) {
+    const isServer = ctx.args.length === 0 || (ctx.args.length === 1 && ctx.args[0] === "--standalone");
+    if (isServer && !ctx.workspace) {
       return resolveCliWorkspace(pluginMcpWorkspaceRoot() ?? ctx.cwd, ctx.cwd);
     }
     return resolveCliWorkspace(ctx.workspace, ctx.cwd);
   },
   async run(ctx) {
-    if (ctx.args.length === 0) {
+    const isServer = ctx.args.length === 0 || (ctx.args.length === 1 && ctx.args[0] === "--standalone");
+    if (isServer) {
       if (ctx.workspace !== undefined || ctx.json) {
         throw new CliError(`启动 MCP 服务时不接受 --workspace 或 --json 参数。\n${mcpUsage}`, 2);
       }
-      return runMcpServer();
+      return runMcpServer(ctx.args[0] === "--standalone");
     }
     return runMcpManage(ctx.args, ctx.workspace, ctx.cwd, ctx.json);
   },

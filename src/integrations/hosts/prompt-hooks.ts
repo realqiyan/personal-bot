@@ -60,10 +60,4 @@ export const promptHooks = {
       },
     };
   },
-  formatDeny(event, reason) {
-    const raw = event.raw as { hook_event_name: string };
-    return raw.hook_event_name === "UserPromptExpansion"
-      ? { decision: "block", reason }
-      : { hookSpecificOutput: { hookEventName: raw.hook_event_name, permissionDecision: "deny", permissionDecisionReason: reason } };
-  },
-} satisfies Pick<PluginHostAdapter, "extractHistory" | "formatPass" | "formatContext" | "formatDeny">;
+} satisfies Pick<PluginHostAdapter, "extractHistory" | "formatPass" | "formatContext">;

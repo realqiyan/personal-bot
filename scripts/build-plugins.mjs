@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -16,16 +16,13 @@ async function copyLicenseAndDisclaimer(directory) {
 /** Refresh the shared assets of the checked-in Git marketplace plugin. */
 async function buildMarketplacePlugin() {
   const directory = resolve(root, "plugin");
-  await mkdir(resolve(directory, "skills/manage/pbot/agents"), { recursive: true });
   await copyLicenseAndDisclaimer(directory);
-  await writeFile(resolve(directory, "skills/manage/pbot/agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
 }
 
 /** Assemble a self-contained Antigravity plugin bundle in lib/antigravity-plugin/. */
 async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
   const agyRoot = resolve(root, "lib/antigravity-plugin");
   await rm(agyRoot, { recursive: true, force: true });
-  await mkdir(resolve(agyRoot, "skills"), { recursive: true });
   await mkdir(resolve(agyRoot, "resources/prompts"), { recursive: true });
   await copyLicenseAndDisclaimer(agyRoot);
 
@@ -56,14 +53,6 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
       SessionStart: [
         { type: "command", command: "node ./lib/plugin.js antigravity hook", timeout: 30 },
       ],
-      PreToolUse: [
-        {
-          matcher: "read_file",
-          hooks: [
-            { type: "command", command: "node ./lib/plugin.js antigravity hook", timeout: 10 },
-          ],
-        },
-      ],
       Stop: [
         { type: "command", command: "node ./lib/plugin.js antigravity hook", timeout: 10 },
       ],
@@ -82,15 +71,8 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
     },
   }, null, 2) + "\n");
 
-  // Copy the shared and management skills into the self-contained Antigravity bundle.
-  await cp(resolve(root, "plugin/skills/shared"), resolve(agyRoot, "plugin/skills/shared"), { recursive: true });
-  for (const group of ["shared", "manage"]) {
-    const source = resolve(root, "plugin/skills", group);
-    for (const entry of await readdir(source, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      await cp(resolve(source, entry.name), resolve(agyRoot, "skills", entry.name), { recursive: true });
-    }
-  }
+  // Keep bundled business skills outside host-scanned skills/ so they only load via SessionStart when enabled.
+  await cp(resolve(root, "resources/skills"), resolve(agyRoot, "resources/skills"), { recursive: true });
 
   await cp(resolve(root, "resources/agents"), resolve(agyRoot, "resources/agents"), { recursive: true });
   await cp(resolve(root, "resources/templates"), resolve(agyRoot, "resources/templates"), { recursive: true });

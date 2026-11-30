@@ -33,12 +33,10 @@ try {
   const { mcpServers } = JSON.parse(await readFile(join(gitPlugin, ".mcp.json"), "utf8"));
   assert.equal(plugin.version, manifest.version);
   await stat(join(gitPlugin, "bin/pbot.sh"));
-  for (const dir of Array.isArray(plugin.skills) ? plugin.skills : [plugin.skills]) {
-    await stat(join(gitPlugin, dir));
-  }
+  assert.equal(plugin.skills, undefined);
   assert.equal(plugin.types, undefined);
   assert.equal(hooks.modules, undefined);
-  for (const path of ["lib/claude.js", "lib/extension/mcp.js", "lib/extension/acp-worker.js", "plugin/skills/shared/provider-connections/SKILL.md"]) {
+  for (const path of ["lib/claude.js", "lib/extension/mcp.js", "lib/extension/acp-worker.js", "resources/skills/provider-connections/SKILL.md"]) {
     await stat(resolve(packed, path));
   }
   const validation = JSON.parse(execFileSync(process.env.PBOT_CLAUDE_COMMAND ?? "claude",
@@ -79,10 +77,8 @@ try {
   const hook = hooks.hooks.SessionStart[0].hooks[0];
   const result = runPluginCommand(hook, workspace, { hook_event_name: "SessionStart", source: "startup", cwd: workspace });
   assert.deepEqual(result, {});
-  const expansion = hooks.hooks.UserPromptExpansion[0].hooks[0];
-  const blocked = runPluginCommand(expansion, workspace, { hook_event_name: "UserPromptExpansion", cwd: workspace,
-    expansion_type: "slash_command", command_name: "personal-bot:project-maintenance" });
-  assert.equal(blocked.decision, "block");
+  assert.equal(hooks.hooks.PreToolUse, undefined);
+  assert.equal(hooks.hooks.UserPromptExpansion, undefined);
   await mkdir(join(enabled, ".pbot"));
   await writeFile(join(enabled, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   const enabledPrompt = runPluginCommand(hook, enabled, { hook_event_name: "SessionStart", source: "startup", cwd: enabled });

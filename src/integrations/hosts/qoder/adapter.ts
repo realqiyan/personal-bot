@@ -8,7 +8,7 @@ export const qoderAdapter: PluginHostAdapter = {
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
   indexBundledSkills: true,
-  initCommandHint: "pbot plugin qoder init",
+  initCommandHint: "pbot init",
   usage: "用法：pbot plugin qoder init|status",
   boundWorkspaceRoot,
   resolveRoot(cwd) {

@@ -678,9 +678,10 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   const sourceConfig = join(source, ".pbot/config.json");
   const sourceSettings = await readFile(sourceConfig);
   await writeFile(sourceConfig, '{"enabled":false}');
-  assert.deepEqual((await hosted.request("tools/list")).result.tools.map(tool => tool.name), ["worker_close"]);
-  assert.equal((await hosted.call("worker_close", { workerId: plainId })).isError, false);
+  assert.deepEqual((await hosted.request("tools/list")).result.tools, []);
+  assert.equal((await hosted.call("worker_close", { workerId: plainId })).isError, true);
   await writeFile(sourceConfig, sourceSettings);
+  assert.equal((await hosted.call("worker_close", { workerId: plainId })).isError, false);
   await writeFile(join(disabledWorkspace, ".pbot/config.json"), '{"enabled":false}');
   for (let i = 0; i < 50; i++) {
     const check = await hosted.call("worker_discover", { target: "workers", workerId: plainId });
@@ -709,8 +710,12 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
 
   const owned = { workerId: nextWorker.data.workerId };
   const saved = join(workspace, ".pbot/worker/runtime", owned.workerId, "worker.json");
-  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false } }));
+  const workspaceConfig = join(workspace, ".pbot/config.json");
+  const workspaceSettings = await readFile(workspaceConfig);
+  await writeFile(workspaceConfig, JSON.stringify({ enabled: true, features: { workers: false } }));
   assert.equal((await hosted.call("worker_request", { ...owned, message: "REPORT_CWD" })).isError, true);
+  assert.equal((await hosted.call("worker_close", owned)).isError, true);
+  await writeFile(workspaceConfig, workspaceSettings);
   const otherSession = new McpWorkerRuntime(undefined, "another-session");
   try {
     await assert.rejects(otherSession.callTool("worker_close", owned, undefined, workspace), /当前会话/);
@@ -741,7 +746,7 @@ test("closing an MCP runtime stops calls still resolving their workspace", async
   await mkdir(join(root, ".pbot"));
   await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   const runtime = new McpWorkerRuntime(join(root, "workers"), "session");
-  const call = runtime.callTool("worker_discover", { workspace: root, target: "workers" });
+  const call = runtime.callTool("worker_discover", { workspace: root, target: "workers" }, undefined, root);
   await runtime.close();
   await assert.rejects(call, /关闭/);
 });

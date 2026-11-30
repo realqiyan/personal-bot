@@ -1,4 +1,4 @@
-import { CliFlags } from "../../common/cli-flags.js";
+import { CliFlags, type InstallScope } from "../../common/cli-flags.js";
 import { requireThat } from "../../common/validation.js";
 import type {
   HostInstallContext,
@@ -11,14 +11,15 @@ export interface InstallArgs {
   help: boolean;
   target?: string;
   workspace?: string;
+  scope?: InstallScope;
   dshProfile?: string;
   json: boolean;
 }
 
 export function formatInstallUsage(hosts: readonly string[]): string {
   return (
-    `用法：pbot install <${hosts.join("|")}|all> [--workspace <目录>] [--dsh-profile <名称>] [--json]\n` +
-    "为指定宿主安装 Personal Bot 插件；传入 all 时为本机已安装的各宿主统一安装。"
+    `用法：pbot install <${hosts.join("|")}|all> [--workspace <目录>] [--scope <project|local|user>] [--dsh-profile <名称>] [--json]\n` +
+    "为指定宿主安装 Personal Bot 插件；支持项目作用域的宿主默认使用 project 作用域，并卸载其他作用域的旧安装。"
   );
 }
 
@@ -32,6 +33,7 @@ export function parseInstallArgs(args: readonly string[], hosts: readonly string
       continue;
     }
     if (flags.profile(token)) continue;
+    if (flags.scopeFlag(token)) continue;
     if (token.startsWith("-")) {
       throw new Error(`不支持的参数：${token}\n${usage}`);
     }
@@ -44,6 +46,7 @@ export function parseInstallArgs(args: readonly string[], hosts: readonly string
     help: false,
     target,
     ...(flags.workspace !== undefined ? { workspace: flags.workspace } : {}),
+    ...(flags.scope !== undefined ? { scope: flags.scope } : {}),
     ...(flags.dshProfile !== undefined ? { dshProfile: flags.dshProfile } : {}),
     json: flags.json,
   };

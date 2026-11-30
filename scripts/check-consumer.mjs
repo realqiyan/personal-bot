@@ -58,7 +58,7 @@ try {
   assert.ok(loader.getSkills().skills.length > 0);
   assert.deepEqual(session.getAllTools().map(tool => tool.name).filter(name => name.startsWith("pbot_")).sort(),
     ["pbot_history"]);
-  assert.ok((await readdir(workspace)).includes("AGENTS.md"));
+  assert.ok((await readdir(join(workspace, ".pbot"))).includes("AGENTS.md"));
   assert.equal(session.messages.length, 0);
   assert.deepEqual(errors, []);
 } finally {

@@ -16,7 +16,9 @@ export interface QoderInstallation {
   version: string;
 }
 
-export async function findQoderPlugin(context: QoderContext, cli: string): Promise<QoderInstallation | undefined> {
+const scopeRank: Record<string, number> = { project: 0, local: 1, user: 2 };
+
+export async function listQoderPlugins(context: QoderContext, cli: string): Promise<QoderInstallation[]> {
   const raw = await context.run(cli, ["plugin", "list", "--json"], context.workspace);
   const list: unknown = JSON.parse(raw);
   if (!Array.isArray(list)) throw new Error("无法读取 Qoder 已安装插件列表。");
@@ -30,6 +32,23 @@ export async function findQoderPlugin(context: QoderContext, cli: string): Promi
     const scope = typeof item.scope === "string" && item.scope ? item.scope : "user";
     matches.push({ id: item.id, scope, version: item.version });
   }
+  return matches;
+}
+
+/** Prefer project scope over local, then user scope. */
+export async function findQoderPlugin(context: QoderContext, cli: string): Promise<QoderInstallation | undefined> {
+  const matches = await listQoderPlugins(context, cli);
   const market = matches.filter(entry => entry.id === qoderPluginId);
-  return market.find(entry => entry.scope === "user") ?? market[0] ?? matches[0];
+  const ordered = (market.length ? market : matches).slice().sort(
+    (a, b) => (scopeRank[a.scope] ?? 9) - (scopeRank[b.scope] ?? 9),
+  );
+  return ordered[0];
+}
+
+export async function uninstallOtherQoderScopes(context: QoderContext, cli: string, targetScope: string): Promise<void> {
+  const matches = await listQoderPlugins(context, cli);
+  for (const entry of matches) {
+    if (entry.id === qoderPluginId && entry.scope === targetScope) continue;
+    await context.run(cli, ["plugin", "uninstall", entry.id, "--scope", entry.scope, "--keep-data"], context.workspace);
+  }
 }

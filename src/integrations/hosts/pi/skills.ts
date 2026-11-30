@@ -12,7 +12,7 @@ export function workspaceSkillPaths(pi: ExtensionAPI, cwd: string): string[] {
   const matches = (file: string, pattern: string, exact = false) => {
     const target = posix(pattern), parent = dirname(file);
     // Existing Pi package filters can still refer to the previous bundled skill directory.
-    const previous = join(resourceRoot, "skills", relative(bundledSkillsRoot, file));
+    const previous = join(root, "plugin/skills/shared", relative(bundledSkillsRoot, file));
     const paths = [file, parent, previous, dirname(previous)].flatMap(path => [path, relative(root, path)]);
     if (!exact) paths.push(basename(file), basename(parent));
     return paths.some(path => exact ? posix(path) === target : matchesGlob(posix(path), target));
@@ -51,4 +51,10 @@ export function workspaceSkillPaths(pi: ExtensionAPI, cwd: string): string[] {
     }
   }
   return [...selected];
+}
+
+/** Return `<workspace>/.pbot/skills/<name>/SKILL.md` entries controlled by Personal Bot's skills toggle. */
+export function managedWorkspaceSkillPaths(root: string): string[] {
+  if (parseArgs(process.argv.slice(2)).noSkills) return [];
+  return loadSkillsFromDir({ dir: join(root, ".pbot", "skills"), source: "pbot" }).skills.map(skill => skill.filePath);
 }

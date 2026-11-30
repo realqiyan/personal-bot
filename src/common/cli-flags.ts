@@ -12,10 +12,14 @@ export interface ExtractedCommonFlags {
   rest: string[];
 }
 
+export const installScopes = ["project", "local", "user"] as const;
+export type InstallScope = typeof installScopes[number];
+
 /** Consume one option at a time so command values and the downstream `--` tail stay intact. */
 export class CliFlags {
   workspace?: string;
   dshProfile?: string;
+  scope?: InstallScope;
   json = false;
   help = false;
   readonly tokens: ArrayIterator<string>;
@@ -36,6 +40,16 @@ export class CliFlags {
   profile(token: string): boolean {
     if (token !== "--dsh-profile" && !token.startsWith("--dsh-profile=")) return false;
     this.dshProfile = this.value(token, "--dsh-profile", this.dshProfile, "需要 profile 名称");
+    return true;
+  }
+
+  scopeFlag(token: string): boolean {
+    if (token !== "--scope" && !token.startsWith("--scope=")) return false;
+    const raw = this.value(token, "--scope", this.scope, `需要 ${installScopes.join("、")} 之一`);
+    if (!(installScopes as readonly string[]).includes(raw)) {
+      throw new CliError(`--scope 仅支持 ${installScopes.join("、")}，收到：${raw}`, 2);
+    }
+    this.scope = raw as InstallScope;
     return true;
   }
 

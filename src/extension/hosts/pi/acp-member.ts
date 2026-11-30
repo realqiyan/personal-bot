@@ -29,9 +29,11 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   }
   pi.on("resources_discover", async () => {
     if (!member.features.skills || member.d.options.noSkills) return {};
-    const skillPaths: string[] = [], workspaceSkills = join(member.d.workspace, ".agents/skills");
-    try { if ((await stat(workspaceSkills)).isDirectory()) skillPaths.push(workspaceSkills); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    const skillPaths: string[] = [];
+    for (const dir of [join(member.d.workspace, ".pbot/skills"), join(member.d.workspace, ".agents/skills")]) {
+      try { if ((await stat(dir)).isDirectory()) skillPaths.push(dir); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    }
     return { skillPaths };
   });
   pi.on("session_start", (_event, ctx) => {

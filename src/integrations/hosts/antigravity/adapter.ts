@@ -1,12 +1,11 @@
 import { readFile, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { object } from "../../../common/json.js";
-import { resourceRoot } from "../../../common/paths.js";
 import { requireThat } from "../../../common/validation.js";
 import type { HistoryExchange, HistorySession } from "../../../model/history.js";
 import type { HostEvent, PluginHostAdapter } from "../../../model/plugin-host.js";
 
-const supportedEvents = ["SessionStart", "PreToolUse", "Stop"];
+const supportedEvents = ["SessionStart", "Stop"];
 
 function cleanUserRequest(content: string): string {
   const match = content.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
@@ -65,29 +64,19 @@ async function readAntigravityTranscript(transcriptPath: string): Promise<string
   return undefined;
 }
 
-function workspaceFromPayload(cwd: string, payload?: unknown): string {
+function workspaceFromPayload(cwd: string, payload?: unknown): string | undefined {
+  const bound = process.env.PBOT_WORKSPACE_ROOT;
+  if (bound) return bound;
   if (object(payload) && Array.isArray(payload.workspacePaths)) {
-    const first = payload.workspacePaths.find(value => typeof value === "string" && value.length > 0);
-    if (typeof first === "string") return first;
+    const paths = payload.workspacePaths.filter((value): value is string => typeof value === "string" && value.length > 0);
+    return paths.length === 1 ? paths[0] : undefined;
   }
-  return cwd;
+  return cwd || undefined;
 }
 
-function skillFromReadPath(targetPath: string, pluginRoot = process.env.PLUGIN_ROOT || resolve(resourceRoot, "..")): string | undefined {
-  const skillsRoot = resolve(pluginRoot, "skills");
-  const rel = relative(skillsRoot, resolve(targetPath));
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return undefined;
-  const skill = rel.split(sep)[0];
-  if (!skill || skill === "pbot") return undefined;
-  return skill;
-}
-
-function isPreToolUse(payload: unknown): boolean {
-  return object(payload) && payload.hookEventName === "PreToolUse";
-}
-
-export async function antigravityWorkspaceRoot(cwd: string, payload?: unknown): Promise<string> {
+export async function antigravityWorkspaceRoot(cwd: string, payload?: unknown): Promise<string | undefined> {
   const directory = workspaceFromPayload(cwd, payload);
+  if (!directory) return undefined;
   requireThat(isAbsolute(directory), "Antigravity 工作区需要绝对路径。");
   const root = await realpath(directory);
   requireThat((await stat(root)).isDirectory(), "Antigravity 工作区需要目录。");
@@ -99,7 +88,8 @@ export const antigravityAdapter: PluginHostAdapter = {
   mcpClientRoots: true,
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
-  initCommandHint: "/pbot init",
+  indexBundledSkills: true,
+  initCommandHint: "pbot init",
   usage: "用法：pbot plugin antigravity init|status",
   resolveRoot(cwd, rawPayload) {
     return antigravityWorkspaceRoot(cwd, rawPayload);
@@ -107,24 +97,12 @@ export const antigravityAdapter: PluginHostAdapter = {
   parseEvent(value): HostEvent {
     requireThat(object(value) && typeof value.hookEventName === "string", "Antigravity hook 输入无效。");
     const event = value.hookEventName;
-    requireThat(supportedEvents.includes(event), "Antigravity hook 事件未支持。");
-    const cwd = typeof value.cwd === "string" && value.cwd ? value.cwd : workspaceFromPayload("", value);
-    requireThat(cwd, "Antigravity hook 缺少工作目录。");
+    if (!supportedEvents.includes(event)) return { kind: "ignore" };
+    const cwd = typeof value.cwd === "string" ? value.cwd : "";
     if (event === "SessionStart") {
       return { kind: "inject-context", role: "coordinator", isSessionStart: true, cwd, raw: value };
     }
-    if (event === "Stop") {
-      return { kind: "record-history", cwd, raw: value };
-    }
-    if (!object(value.toolCall) || typeof value.toolCall.name !== "string" || !object(value.toolCall.args)) {
-      return { kind: "ignore" };
-    }
-    const { name, args } = value.toolCall;
-    if (name === "read_file" && typeof args.Path === "string") {
-      const skill = skillFromReadPath(args.Path);
-      if (skill) return { kind: "check-skill", skill, cwd, raw: value };
-    }
-    return { kind: "ignore" };
+    return { kind: "record-history", cwd, raw: value };
   },
   async extractHistory(event) {
     if (event.kind !== "record-history" || !object(event.raw)) return undefined;
@@ -143,8 +121,8 @@ export const antigravityAdapter: PluginHostAdapter = {
     if (lastUserInput) return { kind: "input", sessionId, text: lastUserInput };
     return undefined;
   },
-  formatPass(payload) {
-    return isPreToolUse(payload) ? { decision: "allow" } : {};
+  formatPass() {
+    return {};
   },
   formatContext(_event, context) {
     return {
@@ -153,9 +131,4 @@ export const antigravityAdapter: PluginHostAdapter = {
       ],
     };
   },
-  formatDeny(_event, reason) {
-    return { decision: "deny", reason };
-  },
 };
-
-export const antigravitySkillPath = (pluginRoot: string, skill: string) => join(pluginRoot, "skills", skill, "SKILL.md");

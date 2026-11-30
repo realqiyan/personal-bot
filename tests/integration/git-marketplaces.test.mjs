@@ -70,7 +70,7 @@ for (const host of ["claude", "codex", "qoder"]) {
     const installed = pbot(["install", host]);
     assert.equal(installed.state, "installed");
     if (host === "qoder") {
-      assert.equal(installed.scope, "user");
+      assert.equal(installed.scope, "project");
       assert.equal(installed.version, "0.1.0");
       const [market] = JSON.parse(nativePlugin("marketplace", "list", "--json"));
       assert.equal(market.name, "personal-bot");
@@ -153,29 +153,27 @@ for (const host of ["claude", "codex", "qoder"]) {
       nativePlugin("marketplace", "remove", "pbot-local");
       assert.equal(pbot(["install", host]).state, "installed");
       const reinstalled = JSON.parse(nativePlugin("list", "--json")).installed;
-      assert.deepEqual(reinstalled.map(p => [p.pluginId, p.enabled, p.marketplaceSource.sourceType]), [[id, true, "git"]]);
+      assert.deepEqual(reinstalled.map(p => [p.pluginId, p.enabled, p.marketplaceSource.sourceType]), [[id, false, "git"]]);
+      assert.match(await readFile(join(workspace, ".codex/config.toml"), "utf8"), /enabled = true/);
       return;
     }
 
     const plugin = JSON.parse(nativePlugin("list", "--json")).find(item => item.id === id);
     assert.equal(plugin.version, version);
-    assert.equal(plugin.scope, "user");
+    assert.equal(plugin.scope, "project");
     if (host === "qoder") {
       assert.equal(plugin.enabled, true);
       return;
     }
     assert.equal(plugin.enabled, true);
-    assert.deepEqual((await readdir(join(plugin.installPath, "skills/manage"))).sort(), ["pbot"]);
-    assert.deepEqual((await readdir(join(plugin.installPath, "skills/shared"))).sort(), ["project-maintenance", "provider-connections"]);
     const native = (command, input) => JSON.parse(run(command.command, command.args.map(arg => arg.replaceAll("${CLAUDE_PLUGIN_ROOT}", plugin.installPath)), {
       env: { ...env, ...command.env }, input: JSON.stringify(input) + "\n",
     }));
     const { hooks } = JSON.parse(await readFile(join(plugin.installPath, "hooks/hooks.json"), "utf8"));
+    assert.equal(hooks.PreToolUse, undefined);
+    assert.equal(hooks.UserPromptExpansion, undefined);
     const start = { hook_event_name: "SessionStart", source: "startup", cwd: workspace };
     assert.deepEqual(native(hooks.SessionStart[0].hooks[0], start), {});
-    const gate = hooks.UserPromptExpansion[0].hooks[0];
-    assert.equal(native(gate, { hook_event_name: "UserPromptExpansion", cwd: workspace,
-      expansion_type: "slash_command", command_name: "personal-bot:project-maintenance" }).decision, "block");
     run("sh", [join(plugin.installPath, "bin/pbot.sh"), "plugin", "claude", "init"]);
     assert.equal(native(hooks.SessionStart[0].hooks[0], start).hookSpecificOutput.hookEventName, "SessionStart");
     const tools = native(plugin.mcpServers.pbot, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }).result.tools;

@@ -9,27 +9,32 @@
 | 宿主 | 初始化 | 状态 |
 | --- | --- | --- |
 | 所有宿主 / 终端 | `pbot init [--workspace <目录>]` | `pbot status [--workspace <目录>]` |
-| Pi | `/pbot init` | `/pbot status` |
+| Pi | `/pbot init`（或 `pbot init`） | `/pbot status`（或 `pbot status`） |
 | dsh | `/pbot init` 或 Web 工作区页按钮 | `/pbot status` 或 Web 工作区页 |
-| Claude Code | `/personal-bot:pbot init`（或 `pbot init`） | `/personal-bot:pbot status` |
-| Codex / Qoder CLI | `pbot init`（或 `/pbot init`） | `pbot status` |
-| Antigravity | `/pbot init`（或 `pbot init`） | `/pbot status` |
+| Claude Code / Antigravity / Codex / Qoder | `pbot init` | `pbot status` |
 
-`init` 先补建资料目录（`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`）和缺失的根 `AGENTS.md`，再将 `.pbot/config.json` 中的 `enabled` 设为 `true` 并显式写入 `features`（`prompts`、`skills`、`mcp`、`history`，未设置项默认 `true`）与 `summary`（`backend: "pi"`、`concurrency: 3`），保留已有资料、宿主自有文件（如 `CLAUDE.md`）、已设置的开关/摘要配置及其他未知配置字段；配置文件损坏时先报错而不覆写。
+`init` 先补建资料目录（`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`）和 `.pbot/AGENTS.md`（不写入根目录 `AGENTS.md`），再将 `.pbot/config.json` 中的 `enabled` 设为 `true` 并显式写入 `features`（`prompts`、`skills`、`mcp`、`history`，未设置项默认 `true`）与 `summary`（`backend: "pi"`、`concurrency: 3`），保留已有资料、宿主自有文件（如 `AGENTS.md`、`CLAUDE.md`）、已设置的开关/摘要配置及其他未知配置字段；配置文件损坏时先报错而不覆写。
 
-## 统一升级多宿主插件
+## 安装与统一升级多宿主插件
 
-在工作区根目录（或通过 `--workspace <目录>` 指定）执行：
+在目标工作区根目录（或通过 `--workspace <目录>` 指定）执行：
 
 ```bash
-pbot upgrade [--workspace <目录>] [--version <版本>] [--hosts <h1,h2>] [--dsh-profile <名称>] [--json]
+pbot install <pi|dsh|claude|antigravity|codex|qoder|all> [--workspace <目录>] [--scope <project|local|user>] [--dsh-profile <名称>] [--json]
+pbot upgrade [--workspace <目录>] [--version <版本>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]
 # 等价别名
 pbot update [--workspace <目录>]
 ```
 
+- 支持项目作用域的宿主默认安装与升级到 `project` 作用域（便于 Git 管理），并在安装或更新前自动卸载其他作用域的旧安装：
+  - **Claude Code**：`.claude/settings.json`（`--scope project`）；
+  - **Qoder CLI**：`.qoder/settings.json`（`--scope project`）；
+  - **Codex**：全局 `~/.codex/config.toml` 关闭默认启用，在项目 `.codex/config.toml` 中启用；
+  - **Antigravity**：共享产物同步到 `~/.pbot/antigravity/plugins/personal-bot`，在项目 `.agents/plugins.json` 中引用并卸载用户级插件；
+  - **Pi**：项目级安装到 `.pi/settings.json`（`--local`）并移除用户级旧包；
+  - **dsh**：按 `--dsh-profile` 安装到指定 profile（默认 `pbot`），运行时按工作区目录动态启停。
 - 全局 CLI 和所有选定的宿主插件都以 npm 最新稳定版为目标。`--version` 可指定确切版本。Claude Code、Codex 和 Qoder CLI 从已登记的市场更新，`--force-plugins` 可刷新已达目标版本的市场插件。
 - 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或 npm 目标不可用时，命令以非零状态报告结果。本地开发或 `npm link` 安装保留原有来源。
-- Pi 默认安装到用户级。当前工作区已有项目级安装时，`doctor` 和 `upgrade` 使用该项目的作用域。dsh 更新 `--dsh-profile` 指定的 profile，默认为 `pbot`。
 
 ## 启用、模块开关（`features`）与停用规则
 

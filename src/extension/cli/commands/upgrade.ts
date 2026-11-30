@@ -112,7 +112,7 @@ export const upgradeCommand: CliCommand = {
             packageRoot,
             env: process.env,
             signal: controller.signal,
-            options: { dshProfile: parsed.dshProfile },
+            options: { dshProfile: parsed.dshProfile, scope: parsed.scope },
             run: (command, args, runCwd, runOptions) => processes.run(command, args, runCwd, runOptions),
             findExecutable: name => findExecutable(name, process.env),
           }),

@@ -4,19 +4,19 @@ Personal Bot 以 Pi 扩展形式接入 [Pi](https://pi.dev)，提供共享工作
 
 ## 安装与启用
 
-支持 Linux 和 macOS，使用最新版 Node.js、npm 和 Pi。默认安装到用户级（在任意目录执行）：
+支持 Linux 和 macOS，使用最新版 Node.js、npm 和 Pi。在目标工作区默认安装到项目级（写入 `.pi/settings.json`，并移除用户级旧安装）：
 
 ```bash
-# 通过 pbot CLI 安装
+# 通过 pbot CLI 安装（默认项目级）
 pbot install pi
 # 或使用 Pi 原生命令
-pi install npm:personal-bot
+pi install --local npm:personal-bot
 pi
 ```
 
-在 Pi 聊天框执行 `/pbot init` 补建缺失资料目录与根 `AGENTS.md`，并写入 `.pbot/config.json`（`{ "enabled": true }`）。首次从停用状态初始化后自动触发 `/reload` 使工具、技能和 MCP 服务一起生效。
+在 Pi 聊天框执行 `/pbot init`（或终端运行 `pbot init`）补建缺失资料目录与 `.pbot/AGENTS.md`，并写入 `.pbot/config.json`（`{ "enabled": true }`）。首次从停用状态初始化后自动触发 `/reload` 使工具、技能和 MCP 服务一起生效。
 
-在工作区运行 `pi list` 可检查 `personal-bot` 是否已登记。只在当前项目安装可运行 `pi install --local npm:personal-bot`。已有会话执行 `/reload` 后，用 `/pbot worker discover {"target":"templates"}` 查看可派发的具名 worker。
+在工作区运行 `pi list` 可检查 `personal-bot` 是否已登记。已有会话执行 `/reload` 后，用 `/pbot worker discover {"target":"templates"}` 查看可派发的具名 worker。
 
 ## 命令与工具
 
@@ -31,10 +31,10 @@ pi
 - **MCP 工具 `worker_*`**（`worker_create` / `worker_close` / `worker_request` / `worker_response` / `worker_output` / `worker_discover`，在 `features.workers` 开启时通过 `pbot` MCP 服务自动注册，直连共享 `lib/extension/mcp.js`）：用于调度其他 ACP Harness，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
 - **原生工具 `pbot_history`**：搜索与读取本工作区历史归档，详见[历史对话](../guides/history.md)。
 
-未启用或配置损坏时，Personal Bot 保持休眠，不注入提示词、不注册技能与工具，也不挂载 MCP 服务；状态栏提示 `/pbot init` 或配置错误。
+未启用或配置损坏时，Personal Bot 保持完全静默，不弹出启动通知、不注入提示词、不注册技能与工具，也不挂载 MCP 服务；需要核对状态时手动执行 `/pbot status` 或 `pbot status`。
 
 ## 原生 MCP、统一 MCP 与技能
 
 - 工作区共享 MCP 统一写入 `.pbot/mcp.json`（`pbot mcp add|remove|list`），Pi 启用 `features.mcp`（默认）时自动通过 `pi.registerMcpServer` 直接原生挂载（不再重复暴露 `workspace_mcp_*` 桥接工具）；全局工具、需交互式 OAuth 或宿主私有的 MCP 仍可用 `pi mcp add [--local] <server> ...`（写入 `~/.pi/agent/mcp.json` 或 `.pi/mcp.json`）并与之单点归属、互不重复注册，用 `/mcp` 查看状态。
-- 工作区自有技能统一放在 `.agents/skills/<name>/SKILL.md`；包内技能遵守 Pi 原生 `--no-skills`、包级过滤及 `.pbot/config.json` 的 `features.skills`。
+- Personal Bot 管理的工作区技能放在 `.pbot/skills/<name>/SKILL.md`（随 `features.skills` 开关生效）；包内技能遵守 Pi 原生 `--no-skills`、包级过滤及 `.pbot/config.json` 的 `features.skills`。用户维护的 `.agents/skills/` 由 Pi 原生发现。
 - 修改工作区外文件时，Pi 通过安全确认队列提示人工确认。

@@ -3,10 +3,6 @@
   "version": "0.4.9",
   "license": "MIT",
   "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
-  "skills": [
-    "./plugin/skills/manage",
-    "./plugin/skills/shared"
-  ],
   "engines": {
     "claude-code": ">=2.1.325"
   },

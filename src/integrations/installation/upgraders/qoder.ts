@@ -1,5 +1,11 @@
 import type { HostUpgrader } from "../../../model/installation.js";
-import { findQoderPlugin, localQoderDetail, qoderMarketplace, qoderPluginId } from "../qoder-plugin.js";
+import {
+  listQoderPlugins,
+  localQoderDetail,
+  qoderMarketplace,
+  qoderPluginId,
+  uninstallOtherQoderScopes,
+} from "../qoder-plugin.js";
 import { checkInstalledVersion, marketplaceUpdate } from "../upgrade-version.js";
 
 export const qoderUpgrader: HostUpgrader = {
@@ -8,20 +14,38 @@ export const qoderUpgrader: HostUpgrader = {
     const cli = context.env.PBOT_QODER_COMMAND || await context.findExecutable("qodercli") || await context.findExecutable("qoder");
     if (!cli) return { host: this.host, state: "skipped", detail: "未找到 Qoder CLI（qodercli），已跳过。" };
 
-    const installed = await findQoderPlugin(context, cli);
-    if (!installed) {
+    const matches = await listQoderPlugins(context, cli);
+    if (!matches.length) {
       return { host: this.host, state: "skipped", detail: `Qoder 尚未安装 ${qoderPluginId}。` };
     }
-    const { version, scope } = installed;
-    if (installed.id !== qoderPluginId) {
-      return { host: this.host, state: "skipped", version, scope, detail: localQoderDetail(scope) };
+    const marketEntries = matches.filter(entry => entry.id === qoderPluginId);
+    if (!marketEntries.length) {
+      const local = matches[0]!;
+      return { host: this.host, state: "skipped", version: local.version, scope: local.scope, detail: localQoderDetail(local.scope) };
     }
-    const current = checkInstalledVersion(this.host, scope, version, context.targetVersion, context.forcePlugins);
+    const targetScope = context.options.scope ?? "project";
+    const inTarget = marketEntries.find(entry => entry.scope === targetScope);
+    const hasOtherScopes = matches.some(entry => !(entry.id === qoderPluginId && entry.scope === targetScope));
+    const currentEntry = inTarget ?? marketEntries[0]!;
+    const scopeAligned = Boolean(inTarget) && !hasOtherScopes;
+    const current = checkInstalledVersion(this.host, targetScope, currentEntry.version, context.targetVersion, Boolean(context.forcePlugins) || !scopeAligned);
     if (current) return current;
+
     await context.run(cli, ["plugin", "marketplace", "update", qoderMarketplace], context.workspace);
-    await context.run(cli, ["plugin", "update", qoderPluginId, "--scope", scope], context.workspace);
-    const updated = await findQoderPlugin(context, cli);
-    if (updated?.id !== installed.id || updated.scope !== scope) throw new Error(`无法确认 ${qoderPluginId} 在 ${scope} 作用域的安装版本。`);
-    return marketplaceUpdate(this.host, scope, version, updated.version, context.targetVersion, "重启 Qoder CLI 会话使新版本生效。");
+    if (hasOtherScopes) {
+      await uninstallOtherQoderScopes(context, cli, targetScope);
+    }
+    if (inTarget) {
+      await context.run(cli, ["plugin", "update", qoderPluginId, "--scope", targetScope], context.workspace);
+    } else {
+      await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", targetScope, "--json"], context.workspace);
+    }
+    const updated = (await listQoderPlugins(context, cli)).find(entry => entry.id === qoderPluginId && entry.scope === targetScope);
+    if (!updated) throw new Error(`无法确认 ${qoderPluginId} 在 ${targetScope} 作用域的安装版本。`);
+    const result = marketplaceUpdate(this.host, targetScope, currentEntry.version, updated.version, context.targetVersion, "重启 Qoder CLI 会话使新版本生效。");
+    if (!scopeAligned && result.state === "up-to-date") {
+      return { ...result, state: "updated", detail: `已迁移到 ${targetScope} 作用域（${result.version}）。`, nextStep: "重启 Qoder CLI 会话使新版本生效。" };
+    }
+    return result;
   },
 };

@@ -49,6 +49,11 @@ export function parseSkillFrontmatter(content: string): { name?: string; descrip
   };
 }
 
+/** Scan `<workspace>/.pbot/skills/<dir>/SKILL.md` for Personal Bot-managed workspace skills. */
+export async function discoverManagedWorkspaceSkills(root: string): Promise<WorkspaceSkillMeta[]> {
+  return discoverSkills(join(root, ".pbot", "skills"), ".pbot/skills");
+}
+
 /** Scan `<workspace>/.agents/skills/<dir>/SKILL.md` for workspace-authored skills. */
 export async function discoverWorkspaceSkills(root: string): Promise<WorkspaceSkillMeta[]> {
   return discoverSkills(join(root, ".agents", "skills"), ".agents/skills");

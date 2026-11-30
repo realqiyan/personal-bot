@@ -4,31 +4,29 @@ Personal Bot 以标准原生插件接入 Claude Code，提供工作区资料、�
 
 ## 安装与启用
 
-支持 Linux 和 macOS，使用最新版 Node.js、npm 与 Claude Code。默认安装到用户级：
+支持 Linux 和 macOS，使用最新版 Node.js、npm 与 Claude Code。在目标工作区默认安装到 `project` 作用域（写入 `.claude/settings.json`，并在安装或更新前卸载其他作用域的旧安装）：
 
 ```sh
 pbot install claude
 # 或使用 Claude 原生命令
-claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope user
+claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope project
 ```
 
-市场 `personal-bot` 从同一 Git 仓库的 `plugin/` 安装技能、hooks 和 MCP 薄壳配置。本机 `pbot` 满足最低协议版本时直接执行本机 CLI；未安装或过旧时通过 `npx` 回退运行。启动 Claude 后在目标工作区执行原生管理技能
+市场 `personal-bot` 从同一 Git 仓库的 `plugin/` 安装 hooks 和 MCP 薄壳配置（不静态发布技能）。本机 `pbot` 满足最低协议版本时直接执行本机 CLI；未安装或过旧时通过 `npx` 回退运行。在工作区根目录执行：
 
-```text
-/personal-bot:pbot init
-/personal-bot:pbot status
+```sh
+pbot init
+pbot status
 ```
 
-也可直接从工作区根目录运行 `pbot init` / `pbot status`。
-
-`init` 补建资料目录与缺失的根 `AGENTS.md`，将 `.pbot/config.json` 的 `enabled` 设为 `true`，保留已有 `CLAUDE.md` 与其他配置字段。
+`init` 补建资料目录与 `.pbot/AGENTS.md`，将 `.pbot/config.json` 的 `enabled` 设为 `true`，保留已有 `AGENTS.md`、`CLAUDE.md` 与其他配置字段。
 
 运行 `pbot upgrade --hosts claude` 将全局 CLI 和 Claude 市场插件更新到同一版本，然后重启会话。加上 `--force-plugins` 可刷新已达目标版本的插件。
 
 ## 资料、技能与互补协作
 
-- 新主会话在 `SessionStart` 按 `features` 开关加载公共约定、协调者职责、根 `AGENTS.md`、工作区 `agents/coordinator.md`、工作区技能索引和环境路径。在已有会话中执行 `init` 或修改角色文件后，新开会话即可加载。
-- **技能门控与共享技能**：包内声明 `project-maintenance` 与 `provider-connections`；未启用工作区或 `features.skills: false` 时 `PreToolUse(Skill)` 与 `UserPromptExpansion` 拦截工作方法调用，始终放行 `/personal-bot:pbot`。工作区自有技能统一维护在 `.agents/skills/<name>/SKILL.md`（由上下文元数据索引按需加载，跨所有宿主通用）。
+- 新主会话在 `SessionStart` 按 `features` 开关加载公共约定、`.pbot/AGENTS.md`、协调者职责、已有根 `AGENTS.md`、工作区 `agents/coordinator.md`、技能索引和环境路径。停用时 hook 直接放行，MCP 返回空工具列表与空指令。
+- **按需技能索引**：插件不静态声明技能；仅在工作区启用且 `features.skills` 打开时，由 `SessionStart` 索引 `.pbot/skills/`、已有 `.agents/skills/` 及内置专业技能（`project-maintenance`、`provider-connections`）。
 - **工作区统一 MCP** 通过插件挂载的 `pbot` MCP（`workspace_mcp_discover` / `workspace_mcp_call`）调用 `.pbot/mcp.json` 注册的跨宿主服务，也可同时使用 Claude 原生 `.mcp.json`。[插件 MCP 配置](../../plugin/.mcp.json)
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主任务与团队协作直接使用 Claude 原生 `Agent` 及原生团队（用户自行管理 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`）；

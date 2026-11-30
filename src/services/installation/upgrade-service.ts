@@ -1,4 +1,4 @@
-import { CliFlags } from "../../common/cli-flags.js";
+import { CliFlags, type InstallScope } from "../../common/cli-flags.js";
 import { valid } from "semver";
 import { requireThat } from "../../common/validation.js";
 import type {
@@ -14,6 +14,7 @@ export interface UpgradeArgs {
   workspace?: string;
   version?: string;
   hosts?: string[];
+  scope?: InstallScope;
   dshProfile?: string;
   forcePlugins: boolean;
   json: boolean;
@@ -24,8 +25,8 @@ export interface WorkspaceUpgradeTarget {
 }
 
 export const upgradeUsage =
-  "用法：pbot upgrade|update [--workspace <目录>] [--version <MAJOR.MINOR.PATCH>] [--hosts <h1,h2>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
-  "将全局 pbot CLI 和已安装的宿主插件更新至同一版本。--force-plugins 可刷新已达目标版本的市场插件。";
+  "用法：pbot upgrade|update [--workspace <目录>] [--version <MAJOR.MINOR.PATCH>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
+  "将全局 pbot CLI 和已安装的宿主插件更新至同一版本，支持项目作用域的宿主默认对齐到 project 作用域并卸载其他作用域旧安装。--force-plugins 可刷新已达目标版本的市场插件。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
   let version: string | undefined;
@@ -38,6 +39,7 @@ export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
       continue;
     }
     if (flags.profile(token)) continue;
+    if (flags.scopeFlag(token)) continue;
     if (token === "--force-plugins") { forcePlugins = true; continue; }
     if (token === "--version" || token.startsWith("--version=")) {
       version = flags.value(token, "--version", version, "需要合法的 MAJOR.MINOR.PATCH 版本号");
@@ -58,6 +60,7 @@ export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
     ...(flags.workspace !== undefined ? { workspace: flags.workspace } : {}),
     ...(version !== undefined ? { version } : {}),
     ...(hosts !== undefined ? { hosts } : {}),
+    ...(flags.scope !== undefined ? { scope: flags.scope } : {}),
     ...(flags.dshProfile !== undefined ? { dshProfile: flags.dshProfile } : {}),
     forcePlugins,
     json: flags.json,

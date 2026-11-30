@@ -98,16 +98,20 @@ test("pbot update discovers installed hosts and reports versions that did not re
     await mkdir(join(workspace, ".pbot"), { recursive: true });
     await writeFile(join(workspace, ".pbot", "config.json"), JSON.stringify({ enabled: true }), "utf8");
 
-    // User-scoped Pi installation at older version
-    const piManifest = join(home, ".pi", "agent", "npm", "node_modules", "personal-bot", "package.json");
+    // Project-scoped Pi installation at older version + project Codex & Qoder at current version
+    const piManifest = join(workspace, ".pi", "npm", "node_modules", "personal-bot", "package.json");
     await mkdir(resolve(piManifest, ".."), { recursive: true });
     await writeFile(piManifest, JSON.stringify({ name: "personal-bot", version: "0.3.1" }), "utf8");
+    await mkdir(join(home, ".codex"), { recursive: true });
+    await writeFile(join(home, ".codex", "config.toml"), '[plugins."personal-bot@personal-bot"]\nenabled = false\n', "utf8");
+    await mkdir(join(workspace, ".codex"), { recursive: true });
+    await writeFile(join(workspace, ".codex", "config.toml"), '[plugins."personal-bot@personal-bot"]\nenabled = true\n', "utf8");
 
     const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
     await writeExecutable(binDir, "claude", `#!/bin/sh
 ${logger}
 if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
-  printf '[{"id":"personal-bot@personal-bot","version":"0.3.1","scope":"user"}]\\n'
+  printf '[{"id":"personal-bot@personal-bot","version":"0.3.1","scope":"project"}]\\n'
   exit 0
 fi
 exit 0
@@ -123,7 +127,7 @@ exit 0
     await writeExecutable(binDir, "codex", `#!/bin/sh
 ${logger}
 if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
-  printf '{"installed":[{"pluginId":"personal-bot@personal-bot","version":"%s","installed":true}]}\\n' ${JSON.stringify(currentVersion)}
+  printf '{"installed":[{"pluginId":"personal-bot@personal-bot","version":"%s","installed":true,"enabled":false}]}\\n' ${JSON.stringify(currentVersion)}
   exit 0
 fi
 exit 0
@@ -131,7 +135,7 @@ exit 0
     await writeExecutable(binDir, "qodercli", `#!/bin/sh
 ${logger}
 if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
-  printf '[{"id":"personal-bot@personal-bot","name":"personal-bot","version":"%s","scope":"user"}]\\n' ${JSON.stringify(currentVersion)}
+  printf '[{"id":"personal-bot@personal-bot","name":"personal-bot","version":"%s","scope":"project"}]\\n' ${JSON.stringify(currentVersion)}
   exit 0
 fi
 exit 0
@@ -167,26 +171,28 @@ exit 0
     const byHost = Object.fromEntries(summary.results.map(item => [item.host, item]));
     assert.equal(byHost.claude.state, "failed");
     assert.equal(byHost.claude.version, "0.3.1");
-    assert.equal(byHost.claude.scope, "user");
-    assert.equal(byHost.antigravity.state, "failed");
-    assert.equal(byHost.antigravity.version, "0.3.1");
+    assert.equal(byHost.claude.scope, "project");
+    assert.equal(byHost.antigravity.state, "updated");
+    assert.equal(byHost.antigravity.version, currentVersion);
+    assert.equal(byHost.antigravity.scope, "project");
     assert.equal(byHost.codex.state, "up-to-date");
+    assert.equal(byHost.codex.scope, "project");
     assert.equal(byHost.qoder.state, "up-to-date");
-    assert.equal(byHost.qoder.scope, "user");
+    assert.equal(byHost.qoder.scope, "project");
     assert.equal(byHost.pi.state, "failed");
     assert.equal(byHost.pi.version, "0.3.1");
-    assert.equal(byHost.pi.scope, "user");
+    assert.equal(byHost.pi.scope, "local");
     assert.equal(byHost.dsh.state, "failed");
     assert.equal(byHost.dsh.version, "0.3.1");
     assert.equal(byHost.dsh.scope, "profile:pbot");
 
     const log = await readFile(logFile, "utf8");
-    assert.match(log, /claude plugin update personal-bot@personal-bot --yes --scope user/);
-    assert.match(log, /agy plugin install .*lib\/antigravity-plugin/);
+    assert.match(log, /claude plugin update personal-bot@personal-bot --yes --scope project/);
+    assert.match(log, /agy plugin uninstall personal-bot/);
     assert.match(log, /codex plugin list --json --marketplace personal-bot/);
     assert.doesNotMatch(log, /codex plugin (add|marketplace)/);
     assert.doesNotMatch(log, /qodercli plugin (install|update|marketplace)/);
-    assert.match(log, new RegExp(`pi install npm:personal-bot@${currentVersion.replaceAll(".", "\\.")}`));
+    assert.match(log, new RegExp(`pi install --local npm:personal-bot@${currentVersion.replaceAll(".", "\\.")}`));
     assert.ok(log.includes(`dsh plugin --profile pbot update personal-bot@${currentVersion}`));
 
     // pbot doctor reports all hosts clearly in one pass
@@ -204,8 +210,12 @@ exit 0
     assert.equal(docByHost.dsh.state, "outdated");
     assert.equal(docByHost.dsh.version, "0.3.1");
     assert.equal(docByHost.claude.state, "outdated");
+    assert.equal(docByHost.antigravity.state, "ok");
+    assert.equal(docByHost.antigravity.scope, "project");
     assert.equal(docByHost.codex.state, "ok");
+    assert.equal(docByHost.codex.scope, "project");
     assert.equal(docByHost.qoder.state, "ok");
+    assert.equal(docByHost.qoder.scope, "project");
 
     const missingPi = spawnSync(process.execPath, [cliEntry, "update", "--workspace", workspace, "--hosts", "pi",
       "--version", currentVersion, "--json"], { env: { HOME: home, PATH: "" }, encoding: "utf8" });
@@ -221,10 +231,12 @@ exit 0
   }
 });
 
-test("pbot update refreshes a disabled Antigravity plugin in its user scope", async t => {
+test("pbot update migrates a user-scoped Antigravity plugin to project shared directory and uninstalls user scope", async t => {
   const home = await makeTempDir("pbot-upgrade-agy-");
   t.after(() => rm(home, { recursive: true, force: true }));
-  const options = { cwd: home, env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" };
+  const workspace = join(home, "workspace");
+  await mkdir(workspace);
+  const options = { cwd: workspace, env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" };
   const agy = (...args) => execFileSync("agy", args, options);
   try { agy("--version"); }
   catch (error) {
@@ -238,13 +250,15 @@ test("pbot update refreshes a disabled Antigravity plugin in its user scope", as
   agy("plugin", "install", source);
   agy("plugin", "disable", "personal-bot");
   const npmCli = await installPluginTestCli(home, "antigravity-plugin");
-  const { results: [result] } = JSON.parse(execFileSync(npmCli, ["update", "--hosts", "antigravity", "--version", currentVersion, "--json"], options));
+  const { results: [result] } = JSON.parse(execFileSync(npmCli, ["update", "--workspace", workspace, "--hosts", "antigravity", "--version", currentVersion, "--json"], options));
   assert.equal(result.state, "updated");
   assert.equal(result.previousVersion, "0.1.0");
-  assert.equal(result.scope, "user");
-  const [plugin] = JSON.parse(agy("plugin", "list", "--json"));
-  assert.equal(plugin.version, currentVersion);
-  assert.equal(plugin.enabled, false);
+  assert.equal(result.scope, "project");
+  assert.deepEqual(JSON.parse(agy("plugin", "list", "--json")), []);
+  const sharedManifest = JSON.parse(await readFile(join(home, ".pbot/antigravity/plugins/personal-bot/plugin.json"), "utf8"));
+  assert.equal(sharedManifest.version, currentVersion);
+  const projectConfig = JSON.parse(await readFile(join(workspace, ".agents/plugins.json"), "utf8"));
+  assert.deepEqual(projectConfig.entries, [{ path: "~/.pbot/antigravity/plugins", include_only: ["personal-bot"] }]);
 });
 
 test("upgraders skip hosts where personal-bot is not installed or uses non-npm custom source", async () => {

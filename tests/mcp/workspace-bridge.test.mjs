@@ -282,6 +282,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       PBOT_MCP_AGENT_DIR: controlDir,
+      PBOT_MCP_STANDALONE: "1",
       TEST_STDIO_SECRET: "stdio-secret-123",
       TEST_HTTP_TOKEN: "http-token-456",
     },
@@ -560,8 +561,12 @@ test("bound MCP discovery and direct calls honor each feature in both workspaces
     cwd: root, env: { PATH: process.env.PATH, PBOT_WORKSPACE_ROOT: root }, stdio: ["pipe", "pipe", "pipe"],
   }));
   t.after(() => client.close());
-  const standalone = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+  const unbound = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
     cwd: root, env: { PATH: process.env.PATH }, stdio: ["pipe", "pipe", "pipe"],
+  }));
+  t.after(() => unbound.close());
+  const standalone = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+    cwd: root, env: { PATH: process.env.PATH, PBOT_MCP_STANDALONE: "1" }, stdio: ["pipe", "pipe", "pipe"],
   }));
   t.after(() => standalone.close());
   for (const config of [undefined, '{"enabled":false}', "{invalid"]) {
@@ -569,6 +574,9 @@ test("bound MCP discovery and direct calls honor each feature in both workspaces
     assert.deepEqual((await client.request("tools/list")).result.tools, []);
     assert.equal((await client.request("initialize")).result.instructions, "");
     assert.equal((await client.call("worker_discover", { target: "templates", workspace: other })).isError, true);
+    assert.deepEqual((await unbound.request("tools/list")).result.tools, []);
+    assert.equal((await unbound.request("initialize")).result.instructions, "");
+    assert.equal((await unbound.call("worker_discover", { target: "templates", workspace: other })).isError, true);
     const available = (await standalone.request("tools/list")).result.tools;
     assert.ok(available.some(tool => tool.name === "worker_discover"));
     assert.equal((await standalone.call("worker_discover", { target: "templates", workspace: other })).isError, false);

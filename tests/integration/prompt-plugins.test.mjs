@@ -53,7 +53,7 @@ for (const host of ["codex", "qoder"]) {
     const environment = JSON.parse(context.additionalContext.split("\n\n").at(-1));
     assert.equal(environment.host, host);
     assert.equal(environment.workspaceRoot, workspace);
-    const skillPath = resolve(environment.resourceRoot, "../plugin/skills/shared/project-maintenance/SKILL.md");
+    const skillPath = resolve(environment.resourceRoot, "skills/project-maintenance/SKILL.md");
     assert.ok((await stat(skillPath)).isFile());
     assert.ok(context.additionalContext.includes(skillPath));
     assert.deepEqual(run("UserPromptSubmit", { cwd: hookCwd, prompt: "input" }), {});
@@ -156,7 +156,7 @@ test("Qoder's repository marketplace and desktop ZIP carry the same native plugi
   const market = JSON.parse(await readFile(".qoder-plugin/marketplace.json", "utf8"));
   const directory = resolve(market.plugins[0].source);
   const workspaceManifest = JSON.parse(await readFile(".qoder-plugin/plugin.json", "utf8"));
-  assert.equal(resolve(workspaceManifest.skills), join(directory, "skills/manage"));
+  assert.equal(workspaceManifest.skills, undefined);
   assert.equal(resolve(workspaceManifest.hooks), join(directory, "hooks/qoder.json"));
   assert.equal(resolve(workspaceManifest.mcpServers), join(directory, "mcp/qoder.json"));
   await cp("package.json", join(root, "package.json"));
@@ -177,7 +177,7 @@ test("Qoder's repository marketplace and desktop ZIP carry the same native plugi
   const manifest = JSON.parse(await readFile(join(extracted, ".qoder-plugin/plugin.json"), "utf8"));
   assert.equal(manifest.name, market.plugins[0].name);
   assert.equal(manifest.version, workspaceManifest.version);
-  assert.ok((await stat(join(extracted, manifest.skills, "pbot/SKILL.md"))).isFile());
+  assert.equal(manifest.skills, undefined);
   const { mcpServers } = JSON.parse(await readFile(join(extracted, manifest.mcpServers), "utf8"));
   assert.equal(mcpServers.pbot.env.PBOT_HOST, "qoder");
   const { hooks } = JSON.parse(await readFile(join(extracted, manifest.hooks), "utf8"));
@@ -244,8 +244,11 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       assert.equal(installed.pluginId, "personal-bot@personal-bot");
       assert.equal(installed.marketplaceSource.source, repo);
       assert.equal(installed.version, manifest.version);
-      const policy = await readFile(join(installed.source.path, "skills/manage/pbot/agents/openai.yaml"), "utf8");
-      assert.match(policy, /allow_implicit_invocation: false/);
+      assert.equal(installed.enabled, false);
+      assert.match(await readFile(join(workspace, ".codex/config.toml"), "utf8"), /enabled = true/);
+      // Trust workspace in temp CODEX_HOME so project config activates MCP only in this workspace.
+      const userConfigPath = join(env.CODEX_HOME, "config.toml");
+      await writeFile(userConfigPath, await readFile(userConfigPath, "utf8") + `\n[projects.${JSON.stringify(workspace)}]\ntrust_level = "trusted"\n`);
       const server = JSON.parse(run(["mcp", "list", "--json"])).find(item => item.name === "pbot");
       assert.equal(server.enabled, true);
       assert.equal(server.transport.env.PBOT_HOST, host);
@@ -261,14 +264,15 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       const { report } = JSON.parse(run([...args, "validate", "--strict", "--json", directory]));
       assert.equal(report.valid, true);
       assert.deepEqual(report.resources.agents, []);
+      assert.deepEqual(report.resources.skills, []);
       const repo = join(root, "repo");
       for (const path of [".claude-plugin", ".qoder-plugin", "plugin"]) {
         await cp(resolve(path), join(repo, path), { recursive: true });
       }
       const native = JSON.parse(run([...args, "validate", "--strict", "--json", repo])).report;
       assert.equal(native.target.manifestPath, ".qoder-plugin/plugin.json");
-      assert.deepEqual(native.resources.skills.map(skill => skill.name), ["pbot"]);
-      // Install an older catalog entry to exercise user-scope upgrades through the real CLI.
+      assert.deepEqual(native.resources.skills, []);
+      // Install an older catalog entry to exercise project-scope upgrades and cross-scope cleanup through the real CLI.
       const manifestPath = join(repo, "plugin/.qoder-plugin/plugin.json");
       const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
       await writeFile(manifestPath, JSON.stringify({ ...manifest, version: "0.1.0" }));
@@ -287,9 +291,11 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       assert.equal(unrelated.state, "skipped");
       assert.equal(unrelated.version, undefined);
       projectPlugin(["uninstall", id, "--scope", "project", "--keep-data"]);
+      // Pre-install at user scope to verify pbot install qoder uninstalls user scope and installs project scope.
+      run([...args, "install", id, "--scope", "user"]);
       const installed = pbot(["install", "qoder"]);
       assert.equal(installed.version, "0.1.0");
-      assert.equal(installed.scope, "user");
+      assert.equal(installed.scope, "project");
       const update = (status = 0) => pbot(["update", "--version", manifest.version, "--hosts", "qoder"], workspace, status);
       const list = () => JSON.parse(run([...args, "list", "--json"]));
       const pending = update(1);
@@ -302,9 +308,9 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       const [plugin, ...others] = list();
       assert.deepEqual(others, []);
       assert.equal(plugin.id, id);
-      assert.equal(plugin.scope, "user");
+      assert.equal(plugin.scope, "project");
       assert.equal(plugin.enabled, true);
-      assert.deepEqual(plugin.resources.skills.map(skill => skill.name), ["pbot"]);
+      assert.deepEqual(plugin.resources.skills, []);
       assert.deepEqual(plugin.resources.hooks.map(item => item.event).sort(), hookEvents);
       assert.ok(plugin.resources.mcpServers.some(item => item.name === "pbot" && item.type === "stdio"));
     }

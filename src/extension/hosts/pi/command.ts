@@ -36,7 +36,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
         await ctx.waitForIdle();
         const start = !lifecycle.active;
         await initializeWorkspace(lifecycle.root ?? ctx.cwd);
-        ctx.ui.notify(start ? "工作区已初始化并启用，正在加载 Personal Bot。" : "资料目录已准备；新建的 AGENTS.md 经 /reload 加载。", "info");
+        ctx.ui.notify(start ? "工作区已初始化并启用，正在加载 Personal Bot。" : "资料目录已准备；工作区导航已保存在 .pbot/AGENTS.md。", "info");
         if (start) await ctx.reload();
         return;
       }

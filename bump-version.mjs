@@ -44,7 +44,7 @@ async function releaseFiles(pkg, version) {
   const launch = (await read("plugin/bin/launch.sh")).trimEnd();
   const metadata = { name: pkg.name, version, description: pkg.description };
   const claudePath = ".claude-plugin/plugin.json";
-  const claude = { ...JSON.parse(await read(claudePath)), ...metadata };
+  const { skills: _claudeSkills, ...claude } = { ...JSON.parse(await read(claudePath)), ...metadata };
   claude.engines = { ...claude.engines, "claude-code": pkg.engines["claude-code"] };
   files.set(claudePath, json({ ...claude, hooks: "./plugin/hooks/hooks.json", mcpServers: { pbot: {
     command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/lib/extension/mcp.js"], env: { PBOT_HOST: "claude" },
@@ -54,12 +54,12 @@ async function releaseFiles(pkg, version) {
   Object.assign(market.plugins.find(entry => entry.name === pkg.name), { version, description: pkg.description });
   files.set(marketPath, json(market));
   const { mcpServers: _rootMcp, hooks: _rootHooks, ...gitClaude } = claude;
-  files.set("plugin/" + claudePath, json({ ...gitClaude, skills: ["./skills/manage/", "./skills/shared/"] }));
+  files.set("plugin/" + claudePath, json(gitClaude));
   files.set("plugin/min-cli-version", version + "\n");
   for (const host of ["codex", "qoder"]) {
     const manifest = `.${host}-plugin/plugin.json`;
-    files.set(manifest, json({ ...metadata, skills: "./plugin/skills/manage/", hooks: `./plugin/hooks/${host}.json`, mcpServers: `./plugin/mcp/${host}.json` }));
-    files.set(`plugin/${manifest}`, json({ ...metadata, skills: "./skills/manage/", hooks: `./hooks/${host}.json`, mcpServers: `./mcp/${host}.json` }));
+    files.set(manifest, json({ ...metadata, hooks: `./plugin/hooks/${host}.json`, mcpServers: `./plugin/mcp/${host}.json` }));
+    files.set(`plugin/${manifest}`, json({ ...metadata, hooks: `./hooks/${host}.json`, mcpServers: `./mcp/${host}.json` }));
     // Codex's legacy MCP args lack plugin-root expansion. Both hosts can launch from the workspace.
     files.set(`plugin/mcp/${host}.json`, json({ mcpServers: { pbot: {
       command: "sh", args: ["-c", launch, "pbot", "mcp"], env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: version },

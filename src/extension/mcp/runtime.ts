@@ -125,17 +125,8 @@ export class McpWorkerRuntime {
     const feature = mcpToolFeature(name);
     this.#lifetime.signal.throwIfAborted();
     const bound = defaultWorkspace ?? this.#workspaceRoot;
-    if (name === "worker_close") {
-      const workerId = stringArgument(rawArgs, "workerId", true);
-      const known = this.#workers.workspaceFor(workerId);
-      requireThat(known || bound !== null, "宿主尚未提供可绑定的工作区。");
-      const root = known ?? await this.resolveWorkspace(bound ?? undefined);
-      signal?.throwIfAborted();
-      this.#lifetime.signal.throwIfAborted();
-      return this.#workers.stop(root, workerId);
-    }
     requireThat(bound !== null, "宿主尚未提供可绑定的工作区。");
-    const isWorkerScoped = name === "worker_request" || name === "worker_response" || name === "worker_output";
+    const isWorkerScoped = name === "worker_close" || name === "worker_request" || name === "worker_response" || name === "worker_output";
     const isTemplateQuery = name === "worker_discover" && rawArgs.target === "templates";
     const workspace = isWorkerScoped
       ? (this.#workers.workspaceFor(stringArgument(rawArgs, "workerId", true)) ?? await this.resolveWorkspace(bound))
@@ -155,6 +146,10 @@ export class McpWorkerRuntime {
     signal?.throwIfAborted();
     this.#lifetime.signal.throwIfAborted();
     this.requireToolAccess(feature, configuration, root);
+
+    if (name === "worker_close") {
+      return this.#workers.stop(root, stringArgument(rawArgs, "workerId", true));
+    }
 
     switch (name) {
       case "workspace_mcp_discover":

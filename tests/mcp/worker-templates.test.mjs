@@ -40,7 +40,7 @@ test("template discovery resolves portable paths against the bound workspace and
   assert.equal(await readFile(file, "utf8"), JSON.stringify(entries));
   assert.deepEqual(await readdir(join(root, ".pbot/worker")), ["templates.json"]);
   const missing = catalog.templates[2].create;
-  await assert.rejects(runtime.callTool("worker_create", missing), { code: "ENOENT" });
+  await assert.rejects(runtime.callTool("worker_create", missing, undefined, root), { code: "ENOENT" });
   await mkdir(missing.workspace, { recursive: true });
   await assert.rejects(runtime.callTool("worker_create", missing, undefined, root), /target-only/);
   await mkdir(join(missing.workspace, ".pbot"));
@@ -58,7 +58,7 @@ test("template discovery reports unavailable entries without exposing storage an
   const root = await workspace(t);
   const runtime = new McpWorkerRuntime();
   t.after(() => runtime.close());
-  const discover = (fields = {}) => runtime.callTool("worker_discover", { workspace: root, target: "templates", ...fields });
+  const discover = (fields = {}) => runtime.callTool("worker_discover", { workspace: root, target: "templates", ...fields }, undefined, root);
   const valid = { name: "Reviewer", description: "Review", create: { backend: "Claude Code", workspace: "./repo", model: "sonnet", thinking: "high" } };
   const entries = {
     review: valid, "Bad ID": valid, array: [], "blank-name": { ...valid, name: " " }, "missing-role": { create: valid.create },
@@ -113,14 +113,14 @@ test("discovery leaves owned records alone and worker lifecycle only uses the ne
   const oldRecord = join(oldDirectory, "previous/worker.json");
   const original = await readFile(oldRecord);
   const reader = new McpWorkerRuntime(undefined, owner);
-  await reader.callTool("worker_discover", { workspace: root, target: "templates" });
+  await reader.callTool("worker_discover", { workspace: root, target: "templates" }, undefined, root);
   await reader.close();
   await access(join(newDirectory, "current/worker.json"));
 
   const runtime = new McpWorkerRuntime(undefined, owner, "pi");
   t.after(() => runtime.close());
   assert.equal(runtime.nativeServer(root).env.PBOT_MCP_AGENT_DIR, newDirectory);
-  const listed = await runtime.callTool("worker_discover", { target: "workers", workspace: root });
+  const listed = await runtime.callTool("worker_discover", { target: "workers", workspace: root }, undefined, root);
   assert.deepEqual(listed.workers.map(worker => worker.workerId), ["current"]);
   await assert.rejects(runtime.callTool("worker_request", { workerId: "previous", message: "resume" }, undefined, root), { code: "ENOENT" });
   await runtime.close();

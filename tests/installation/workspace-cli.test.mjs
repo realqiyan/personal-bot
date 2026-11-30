@@ -240,15 +240,18 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   });
   if (agyAvailable) {
     await exec("agy", ["plugin", "install", resolve("lib/antigravity-plugin")], { cwd, env });
-    await assert.rejects(run(["update", "--version", version, "--hosts", "antigravity", "--json"], { env: online }), error => {
+    await assert.rejects(run(["update", "--workspace", workspace, "--version", version, "--hosts", "antigravity", "--json"], { env: online }), error => {
       const summary = JSON.parse(error.stdout);
       assert.equal(summary.ok, false);
       assert.equal(summary.cli.state, "skipped");
       assert.equal(summary.results[0].state, "updated");
+      assert.equal(summary.results[0].scope, "project");
       assert.equal(summary.results[0].version, version);
       return error.code === 1;
     });
-    assert.equal(JSON.parse((await exec("agy", ["plugin", "list", "--json"], { cwd, env })).stdout)[0].version, version);
+    assert.deepEqual(JSON.parse((await exec("agy", ["plugin", "list", "--json"], { cwd, env })).stdout), []);
+    assert.equal(JSON.parse(await readFile(join(env.HOME, ".pbot/antigravity/plugins/personal-bot/plugin.json"), "utf8")).version, version);
+    assert.ok(JSON.parse(await readFile(join(workspace, ".agents/plugins.json"), "utf8")).entries.some(e => e.path === "~/.pbot/antigravity/plugins"));
   }
   const fresh = join(cwd, "untouched");
   await assert.rejects(run(["init", "--workspace", fresh], { env: { ...offline, PBOT_PLUGIN_VERSION: `${major}.${minor + 11}.0` } }));

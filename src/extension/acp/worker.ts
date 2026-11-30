@@ -14,7 +14,7 @@ import { resolveAcpHarness } from "../../integrations/acp/registry.js";
 import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
 import { readWorkspaceConfig, requireWorkspaceWorkers, workspaceFeatures } from "../../services/workspace/workspace-config.js";
 import { readWorkspaceMcpConfig, resolveWorkspaceMcpServers } from "../../services/workspace/workspace-mcp.js";
-import { discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
+import { discoverManagedWorkspaceSkills, discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
 import { object } from "../../common/json.js";
 import { resourceRoot } from "../../common/paths.js";
 import { requireThat } from "../../common/validation.js";
@@ -121,8 +121,11 @@ async function runWorker(args: string[]) {
 
     let prompt: string | undefined;
     if (!exactAnswer) {
-      const workspaceSkills = features.skills && !harness.nativeWorkspaceSkills && !d.options.noSkills
-        ? await discoverWorkspaceSkills(d.workspace)
+      const workspaceSkills = features.skills && !d.options.noSkills
+        ? [
+          ...await discoverManagedWorkspaceSkills(d.workspace),
+          ...(!harness.nativeWorkspaceSkills ? await discoverWorkspaceSkills(d.workspace) : []),
+        ]
         : [];
       if (features.prompts || workspaceSkills.length > 0) {
         prompt = (await loadWorkspaceContext({

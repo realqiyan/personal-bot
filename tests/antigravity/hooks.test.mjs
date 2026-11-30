@@ -117,8 +117,8 @@ test("installed Antigravity bundle loads its Pi and dsh members through each nat
   assert.equal(config.entries.find(entry => entry.id === "pbot-acp-member")?.status, "absent"); // Loaded without a Config export.
 });
 
-test("disabled Antigravity hooks gate bundled skills and leave workspace untouched", async t => {
-  const { root, pluginDir, workspace, run, hook } = await fixture(t);
+test("disabled Antigravity hooks pass through silently and multi-root sessions stay inactive", async t => {
+  const { root, pluginDir, workspace, nested, run, hook } = await fixture(t);
   await mkdir(join(root, ".pbot"));
   await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   const status = await run(["status"]);
@@ -126,16 +126,21 @@ test("disabled Antigravity hooks gate bundled skills and leave workspace untouch
   assert.equal(status.configuration.enabled, false);
   assert.equal(status.resourceRoot, join(pluginDir, "resources") + "/");
   assert.deepEqual(await hook("SessionStart"), {});
-  const skillRead = path => hook("PreToolUse", { toolCall: { id: "t1", name: "read_file", args: { Path: path } } });
-  assert.equal((await skillRead(join(pluginDir, "skills/project-maintenance/SKILL.md"))).decision, "deny");
-  assert.equal((await skillRead(join(pluginDir, "skills/provider-connections/SKILL.md"))).decision, "deny");
-  assert.deepEqual(await skillRead(join(pluginDir, "skills/pbot/SKILL.md")), { decision: "allow" });
-  assert.deepEqual(await skillRead(join(workspace, "README.md")), { decision: "allow" });
-  // Host-native subagent calls are never intercepted or modified.
-  assert.deepEqual(await hook("PreToolUse", {
-    toolCall: { id: "t2", name: "invoke_subagent", args: { TypeName: "research", Role: "Explorer", Prompt: "Check status" } },
-  }), { decision: "allow" });
+  assert.deepEqual(await hook("Stop"), {});
+  // No static skills/ directory or PreToolUse hook is shipped in the Antigravity bundle.
+  await assert.rejects(access(join(pluginDir, "skills")), { code: "ENOENT" });
+  const hooksManifest = JSON.parse(await readFile(join(pluginDir, "hooks.json"), "utf8"));
+  assert.equal(hooksManifest["personal-bot"].PreToolUse, undefined);
   await assert.rejects(access(join(workspace, ".pbot")), { code: "ENOENT" });
+
+  // Multi-root sessions pass through without injecting context from workspacePaths[0].
+  await mkdir(join(workspace, ".pbot"));
+  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
+  assert.deepEqual(await hook("SessionStart", { workspacePaths: [workspace, nested] }), {});
+  assert.deepEqual(await hook("SessionStart", { workspacePaths: [] }), {});
+  // Explicit PBOT_WORKSPACE_ROOT binds a multi-root session deterministically.
+  const bound = await hook("SessionStart", { workspacePaths: [workspace, nested] }, { PBOT_WORKSPACE_ROOT: workspace });
+  assert.equal(Array.isArray(bound.injectSteps), true);
 });
 
 test("enabled Antigravity workspace injects SessionStart context and never interferes with native subagents", async t => {
@@ -153,6 +158,7 @@ test("enabled Antigravity workspace injects SessionStart context and never inter
     summary: { backend: "pi", concurrency: 3 },
   });
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "UNIQUE_NATIVE_AGENTS_MARKER\n");
+  await access(join(workspace, ".pbot/AGENTS.md"));
   for (const directory of ["areas", "projects", "knowledge", "providers", "scratch", "agents"]) {
     await access(join(workspace, directory));
   }
@@ -162,18 +168,10 @@ test("enabled Antigravity workspace injects SessionStart context and never inter
   assert.equal(Array.isArray(started.injectSteps), true);
   const message = started.injectSteps[0].systemMessage.systemMessage;
   assert.equal(message.includes("UNIQUE_NATIVE_AGENTS_MARKER"), false);
+  assert.ok(message.includes(join(pluginDir, "resources/skills/project-maintenance/SKILL.md")));
   const environment = JSON.parse(message.slice(message.lastIndexOf("\n\n") + 2));
   assert.deepEqual(environment, { host: "antigravity", workspaceRoot: workspace, resourceRoot: join(pluginDir, "resources") + "/" });
-
-  assert.deepEqual(await hook("PreToolUse", {
-    toolCall: { id: "t3", name: "read_file", args: { Path: join(pluginDir, "skills/project-maintenance/SKILL.md") } },
-  }), { decision: "allow" });
-
-  // Native invoke_subagent passes through without any overwrite.
-  assert.deepEqual(await hook("PreToolUse", {
-    toolCall: { id: "t4", name: "invoke_subagent", args: { TypeName: "self", Role: "Analyst", Prompt: "Run analysis" } },
-  }), { decision: "allow" });
-  assert.deepEqual(await readdir(join(workspace, ".pbot")), ["config.json"]);
+  assert.deepEqual((await readdir(join(workspace, ".pbot"))).sort(), ["AGENTS.md", "config.json"]);
 });
 
 test("invalid config stays read-only and managed subagents pass through cleanly", async t => {
@@ -185,9 +183,7 @@ test("invalid config stays read-only and managed subagents pass through cleanly"
   await assert.rejects(run(["init"]));
   assert.equal(await readFile(join(workspace, ".pbot/config.json"), "utf8"), invalid);
   assert.deepEqual(await hook("SessionStart", {}, { PBOT_SUBAGENT_RUN_ID: "managed" }), {});
-  assert.deepEqual(await hook("PreToolUse", {
-    toolCall: { id: "t6", name: "read_file", args: { Path: "/tmp/file" } },
-  }, { PBOT_SUBAGENT_RUN_ID: "managed" }), { decision: "allow" });
+  assert.deepEqual(await hook("Stop", {}, { PBOT_SUBAGENT_RUN_ID: "managed" }), {});
 });
 
 test("plugin host registry supports registering new hosts without modifying runtime code", async t => {
@@ -249,12 +245,15 @@ test("Antigravity skips duplicate .agents/skills injection and honors optional f
 
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { prompts: false, skills: false, mcp: false } }));
   assert.deepEqual(await hook("SessionStart"), {});
-  assert.equal((await hook("PreToolUse", {
-    toolCall: { id: "t-skill", name: "read_file", args: { Path: join(pluginDir, "skills/project-maintenance/SKILL.md") } },
-  })).decision, "deny");
-  assert.deepEqual(await hook("PreToolUse", {
-    toolCall: { id: "t-pbot", name: "read_file", args: { Path: join(pluginDir, "skills/pbot/SKILL.md") } },
-  }), { decision: "allow" });
+  // Managed .pbot/skills/ is indexed only when features.skills is true.
+  await mkdir(join(workspace, ".pbot/skills/managed-skill"), { recursive: true });
+  await writeFile(join(workspace, ".pbot/skills/managed-skill/SKILL.md"), "---\nname: managed-skill\ndescription: Managed pbot skill\n---\nBody\n");
+  assert.deepEqual(await hook("SessionStart"), {});
+  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { prompts: false, skills: true } }));
+  const skillsOnly = (await hook("SessionStart")).injectSteps[0].systemMessage.systemMessage;
+  assert.ok(skillsOnly.includes(".pbot/skills/managed-skill/SKILL.md"));
+  assert.ok(skillsOnly.includes("project-maintenance"));
+  assert.equal(skillsOnly.includes("native-skill"), false);
 });
 
 test("Antigravity SessionStart injects a summary reminder when raw history is 7+ days old and unsummarized", async t => {

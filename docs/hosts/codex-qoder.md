@@ -4,20 +4,15 @@
 
 ## 安装 Codex 插件
 
-在目标工作区运行以下命令。也可以运行 `pbot install codex` 完成注册和安装。
+在目标工作区运行 `pbot install codex`。安装器登记市场与插件缓存后，会将 `~/.codex/config.toml` 中的全局启用设为 `false`，并在当前项目的 `.codex/config.toml` 中写入 `enabled = true`（便于 Git 管理）。
+
+安装后，确认目标项目在 Codex 中为 trusted，并在 `/hooks` 中检查并信任 Personal Bot 的 `SessionStart`、`UserPromptSubmit` 和 `Stop` 命令。更新后若 hook 定义变化，需要重新检查。[Codex 插件 hook 说明](https://developers.openai.com/plugins/build/plugins)
 
 ```sh
-codex plugin marketplace add realqiyan/personal-bot
-codex plugin add personal-bot@personal-bot
+pbot upgrade --hosts codex
 ```
 
-市场从仓库的 `plugin/` 加载插件。管理技能只接受显式调用。安装后，在 Codex 的 `/hooks` 中检查并信任 Personal Bot 的 `SessionStart`、`UserPromptSubmit` 和 `Stop` 命令。更新后若 hook 定义变化，需要重新检查。[Codex 插件 hook 说明](https://developers.openai.com/plugins/build/plugins)
-
-```sh
-codex plugin marketplace upgrade personal-bot
-```
-
-本地开发可把安装命令中的 GitHub 仓库名换成仓库根目录的绝对路径。`pbot install codex` 和 `pbot upgrade --hosts codex` 都使用已登记的市场来源。
+本地开发可先用 `codex plugin marketplace add <本地仓库绝对路径>` 登记本地市场。`pbot install codex` 和 `pbot upgrade --hosts codex` 都沿用已登记的市场来源并保持项目级启用。
 
 从旧本地市场 `pbot-local` 重新安装时，依次卸载旧插件、注销旧市场，再安装当前插件。旧市场目录已经删除时也可以执行这组命令。
 
@@ -29,20 +24,20 @@ pbot install codex
 
 ## 安装 Qoder 插件
 
-默认安装到用户级（在任意目录执行）：
+在目标工作区默认安装到 `project` 作用域（写入 `.qoder/settings.json`，并在安装或更新前卸载其他作用域的旧安装）：
 
 ```sh
 pbot install qoder
 pbot update --hosts qoder
 ```
 
-首次安装会登记 Git 仓库 `realqiyan/personal-bot` 的市场，并以 `user` 作用域安装 `personal-bot@personal-bot`。`pbot update --hosts qoder` 将全局 CLI 和 Qoder 市场插件更新到同一版本。可用 `qodercli plugin list --json` 查看插件来源、技能和钩子。[Qoder CLI 插件参考](https://docs.qoder.com/cli/plugins-reference)
+首次安装会在 `project` 作用域登记 Git 仓库 `realqiyan/personal-bot` 并安装 `personal-bot@personal-bot`。`pbot update --hosts qoder` 将全局 CLI 和 Qoder 市场插件更新到同一版本。可用 `qodercli plugin list --json` 查看插件来源和钩子。[Qoder CLI 插件参考](https://docs.qoder.com/cli/plugins-reference)
 
 也可以用 Qoder 原生命令完成同一项市场安装：
 
 ```sh
-qodercli plugin marketplace add realqiyan/personal-bot --scope user
-qodercli plugin install personal-bot@personal-bot --scope user
+qodercli plugin marketplace add realqiyan/personal-bot --scope project
+qodercli plugin install personal-bot@personal-bot --scope project
 ```
 
 从按目录安装的插件切换时，在原工作区用 `qodercli plugin list --json` 核对旧插件 ID 和作用域，执行 `qodercli plugin uninstall <旧插件ID> --scope <原作用域> --keep-data` 后运行 `pbot install qoder`。
@@ -51,23 +46,20 @@ qodercli plugin install personal-bot@personal-bot --scope user
 
 ### Qoder 桌面应用与 IDE
 
-在本仓库运行 `npm run pack:qoder`（需要 `zip`），然后在 Qoder 的「扩展 → 插件 → 添加插件 → 导入插件」选择 `lib/personal-bot-qoder.zip`。Qoder IDE 的「设置 → 插件 → 导入」支持直接选择本仓库的 `plugin` 目录。两种方式使用与 CLI 市场相同的技能、钩子和 MCP 配置。公开市场通过 Qoder 发布中心提交 ZIP 并审核。[桌面导入](https://docs.qoder.com/zh/qoder/plugins) · [IDE 导入](https://docs.qoder.com/zh/extensions/plugins) · [插件发布](https://docs.qoder.com/developers/publishing/overview)
+在本仓库运行 `npm run pack:qoder`（需要 `zip`），然后在 Qoder 的「扩展 → 插件 → 添加插件 → 导入插件」选择 `lib/personal-bot-qoder.zip`。Qoder IDE 的「设置 → 插件 → 导入」选择 **Project** 作用域并导入本仓库的 `plugin` 目录。若在桌面应用 UI 中添加用户级 `pbot mcp`，仅在宿主经环境变量或 MCP `roots/list` 绑定唯一已启用根目录时暴露工具，否则返回空工具列表。
 
 ## 工作区与工具
 
-在目标工作区根目录执行下列命令，或在宿主中调用插件的 `pbot` 管理技能，传入 `init`、`status` 或 `history` 子命令。
+在目标工作区根目录执行：
 
 ```sh
-pbot plugin codex init
-pbot plugin codex status
-# Qoder CLI
-pbot plugin qoder init
-pbot plugin qoder status
+pbot init
+pbot status
 ```
 
 两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook、管理命令和 MCP 共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录。
 
-新主会话在 `SessionStart` 按配置加载协调者上下文和包内方法技能索引。在已有会话中执行 `init` 或修改角色文件后，新开会话即可加载。
+新主会话在 `SessionStart` 按配置加载协调者上下文、`.pbot/AGENTS.md`、`.pbot/skills/` 和内置专业技能索引；插件不静态声明任何技能。在已有会话中执行 `init` 或修改角色文件后，新开会话即可加载。
 
 启用历史后，启动时还会提示旧布局或待更新的摘要。可在工作区执行 `pbot history migrate --dry-run` 预览迁移，或用 `pbot history summary` 生成摘要。`UserPromptSubmit` 和 `Stop` 记录主会话问答。Codex 按会话和回合 ID 关联追加输入及回复。原始记录的来源分别为 `codex` 和 `qoder`。
 

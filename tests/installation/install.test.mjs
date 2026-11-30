@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -26,13 +26,14 @@ test("parseInstallArgs parses host/all targets and rejects invalid inputs", () =
   const hosts = ["pi", "dsh", "claude", "antigravity", "codex", "qoder"];
   assert.deepEqual(parseInstallArgs(["all"], hosts), { help: false, target: "all", json: false });
   assert.deepEqual(
-    parseInstallArgs(["dsh", "--workspace", "/tmp/ws", "--dsh-profile", "custom", "--json"], hosts),
-    { help: false, target: "dsh", workspace: "/tmp/ws", dshProfile: "custom", json: true },
+    parseInstallArgs(["dsh", "--workspace", "/tmp/ws", "--scope", "local", "--dsh-profile", "custom", "--json"], hosts),
+    { help: false, target: "dsh", workspace: "/tmp/ws", scope: "local", dshProfile: "custom", json: true },
   );
   assert.deepEqual(parseInstallArgs(["--help"], hosts), { help: true, json: false });
   assert.throws(() => parseInstallArgs([], hosts));
   assert.throws(() => parseInstallArgs(["unknown"], hosts));
   assert.throws(() => parseInstallArgs(["pi", "codex"], hosts));
+  assert.throws(() => parseInstallArgs(["pi", "--scope", "global"], hosts));
   assert.throws(() => parseInstallArgs(["pi", "--unknown"], hosts));
 });
 
@@ -82,18 +83,35 @@ test("HostInstallerRegistry registers built-in hosts and supports custom install
   assert.equal(summary.results[2].state, "skipped");
 });
 
-test("pbot install <host> and pbot install all invoke native host CLIs", async () => {
+test("pbot install <host> and pbot install all install at project scope and uninstall other scopes first", async () => {
   const home = await makeTempDir("pbot-install-home-");
   const workspace = await makeTempDir("pbot-install-ws-");
   const binDir = await makeTempDir("pbot-install-bin-");
   const logFile = join(home, "invocations.log");
 
   try {
+    // Seed a legacy user-scoped Pi install to verify it gets removed before project install.
+    const userPiManifest = join(home, ".pi", "agent", "npm", "node_modules", "personal-bot", "package.json");
+    await mkdir(resolve(userPiManifest, ".."), { recursive: true });
+    await writeFile(userPiManifest, JSON.stringify({ name: "personal-bot", version: "0.3.0" }), "utf8");
+
     const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
     await writeExecutable(binDir, "pi", `#!/bin/sh\n${logger}\nexit 0\n`);
     await writeExecutable(binDir, "dsh", `#!/bin/sh\n${logger}\nexit 0\n`);
-    await writeExecutable(binDir, "claude", `#!/bin/sh\n${logger}\nexit 0\n`);
-    await writeExecutable(binDir, "agy", `#!/bin/sh\n${logger}\nexit 0\n`);
+    await writeExecutable(binDir, "claude", `#!/bin/sh
+${logger}
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '[{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"user"}]\\n'
+fi
+exit 0
+`);
+    await writeExecutable(binDir, "agy", `#!/bin/sh
+${logger}
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '[{"name":"personal-bot","version":"0.3.0","enabled":true}]\\n'
+fi
+exit 0
+`);
     await writeExecutable(binDir, "codex", `#!/bin/sh
 ${logger}
 case "$1 $2 $3" in
@@ -104,7 +122,8 @@ esac
     await writeExecutable(binDir, "qodercli", `#!/bin/sh
 ${logger}
 case "$1 $2 $3" in
-  'plugin list --json'|'plugin marketplace list') echo '[]' ;;
+  'plugin marketplace list') echo '[]' ;;
+  'plugin list --json') echo '[{"id":"personal-bot@personal-bot","version":"0.3.0","scope":"user"}]' ;;
   'plugin install personal-bot@personal-bot') echo '{"ok":true,"pluginId":"personal-bot@personal-bot","version":"0.3.1"}' ;;
 esac
 `);
@@ -129,19 +148,34 @@ esac
       assert.equal(byHost[host].state, "installed", `expected ${host} installed`);
     }
     assert.equal(byHost.dsh.scope, "profile:myprof");
-    assert.equal(byHost.claude.scope, "user");
-    assert.equal(byHost.qoder.scope, "user");
-    assert.equal(byHost.pi.scope, "user");
+    assert.equal(byHost.claude.scope, "project");
+    assert.equal(byHost.qoder.scope, "project");
+    assert.equal(byHost.pi.scope, "local");
+    assert.equal(byHost.codex.scope, "project");
+    assert.equal(byHost.antigravity.scope, "project");
+
+    // Verify Antigravity shared bundle & project .agents/plugins.json
+    const agyPluginsJson = JSON.parse(await readFile(join(workspace, ".agents", "plugins.json"), "utf8"));
+    assert.deepEqual(agyPluginsJson.entries, [{ path: "~/.pbot/antigravity/plugins", include_only: ["personal-bot"] }]);
+    const sharedManifest = JSON.parse(await readFile(join(home, ".pbot", "antigravity", "plugins", "personal-bot", "plugin.json"), "utf8"));
+    assert.equal(sharedManifest.name, "personal-bot");
+
+    // Verify Codex user config disabled and project .codex/config.toml enabled
+    assert.match(await readFile(join(home, ".codex", "config.toml"), "utf8"), /enabled = false/);
+    assert.match(await readFile(join(workspace, ".codex", "config.toml"), "utf8"), /enabled = true/);
 
     const log = await readFile(logFile, "utf8");
-    assert.match(log, /pi install npm:personal-bot/);
+    assert.match(log, /pi remove npm:personal-bot/);
+    assert.match(log, /pi install --local npm:personal-bot/);
     assert.match(log, /dsh plugin --profile myprof add personal-bot@latest/);
-    assert.match(log, /claude plugin install personal-bot --marketplace realqiyan\/personal-bot --scope user --yes/);
-    assert.match(log, /agy plugin install .*lib\/antigravity-plugin/);
+    assert.match(log, /claude plugin uninstall personal-bot@personal-bot --scope user --keep-data/);
+    assert.match(log, /claude plugin install personal-bot --marketplace realqiyan\/personal-bot --scope project --yes/);
+    assert.match(log, /agy plugin uninstall personal-bot/);
     assert.match(log, /codex plugin marketplace add realqiyan\/personal-bot/);
     assert.match(log, /codex plugin add personal-bot@personal-bot/);
-    assert.match(log, /qodercli plugin marketplace add realqiyan\/personal-bot --scope user/);
-    assert.match(log, /qodercli plugin install personal-bot@personal-bot --scope user --json/);
+    assert.match(log, /qodercli plugin marketplace add realqiyan\/personal-bot --scope project/);
+    assert.match(log, /qodercli plugin uninstall personal-bot@personal-bot --scope user --keep-data/);
+    assert.match(log, /qodercli plugin install personal-bot@personal-bot --scope project --json/);
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(workspace, { recursive: true, force: true });
@@ -155,7 +189,12 @@ test("pbot install all skips missing CLIs while explicit host install fails when
   const binDir = await makeTempDir("pbot-install-miss-bin-");
 
   try {
-    await writeExecutable(binDir, "agy", "#!/bin/sh\nexit 0\n");
+    await writeExecutable(binDir, "agy", `#!/bin/sh
+if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
+  printf '[]\\n'
+fi
+exit 0
+`);
     const env = { ...process.env, HOME: home, PATH: binDir };
 
     // install all: agy installs, others skip, overall ok

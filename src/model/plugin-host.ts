@@ -46,7 +46,6 @@ export type HistoryCapture =
 export type HostEvent =
   | { kind: "ignore" }
   | { kind: "inject-context"; role: WorkspaceRole; localRoleOnly?: boolean; isSessionStart?: boolean; noticesOnly?: boolean; cwd: string; raw: unknown }
-  | { kind: "check-skill"; skill: string; cwd: string; raw: unknown }
   | { kind: "record-history"; cwd: string; raw: unknown };
 
 export interface PluginHostAdapter {
@@ -59,10 +58,9 @@ export interface PluginHostAdapter {
   readonly usage: string;
   readonly mcpClientRoots?: boolean;
   boundWorkspaceRoot?(): string | undefined;
-  resolveRoot(cwd: string, rawPayload?: unknown): Promise<string>;
+  resolveRoot(cwd: string, rawPayload?: unknown): Promise<string | undefined>;
   parseEvent(payload: unknown): HostEvent;
   extractHistory?(event: Extract<HostEvent, { kind: "inject-context" | "record-history" }>): Promise<HistoryCapture | undefined>;
   formatPass(payload: unknown): Record<string, unknown>;
   formatContext(event: Extract<HostEvent, { kind: "inject-context" }>, context: WorkspaceContext): Record<string, unknown>;
-  formatDeny(event: Extract<HostEvent, { kind: "check-skill" }>, reason: string): Record<string, unknown>;
 }

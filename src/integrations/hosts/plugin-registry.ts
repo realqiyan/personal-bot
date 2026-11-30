@@ -24,12 +24,14 @@ export const registerPluginHost = (adapter: PluginHostAdapter) => pluginHosts.re
 export const getPluginHost = (host: PluginHostId) => pluginHosts.get(host);
 export const listPluginHosts = () => pluginHosts.list();
 
-/** A path binds a host mount, null requires MCP client roots, and undefined allows standalone targeting. */
+/** A path binds a host mount, null requires MCP client roots, and undefined allows explicit standalone targeting. */
 export function pluginMcpWorkspaceRoot(): string | null | undefined {
   // Older standalone Claude mounts supply the project directory without PBOT_HOST.
   const host = process.env.PBOT_HOST;
   const adapter = host ? pluginHosts.get(host) : claudeAdapter;
   const root = adapter?.boundWorkspaceRoot?.() || process.env.PBOT_WORKSPACE_ROOT;
-  if (root || !host || !adapter) return root;
+  if (root) return root;
+  if (!host) return /^(1|true)$/i.test(process.env.PBOT_MCP_STANDALONE ?? "") ? undefined : null;
+  if (!adapter) return process.cwd();
   return adapter.mcpClientRoots ? null : process.cwd();
 }

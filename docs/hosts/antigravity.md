@@ -4,7 +4,7 @@ Personal Bot 以自包含原生插件（`lib/antigravity-plugin/`）接入 Googl
 
 ## 安装与启用
 
-支持 Linux 和 macOS，安装最新版 Node.js 与 Antigravity CLI（`agy`）：
+支持 Linux 和 macOS，安装最新版 Node.js 与 Antigravity CLI（`agy`）。在目标工作区运行：
 
 ```sh
 npx personal-bot@latest install antigravity
@@ -12,23 +12,9 @@ npx personal-bot@latest install antigravity
 pbot install antigravity
 ```
 
-从源码本地构建安装：
+安装器会卸载用户级 `~/.gemini/config/plugins/personal-bot`，将插件同步到本机共享目录 `~/.pbot/antigravity/plugins/personal-bot`，并在项目根目录写入 `.agents/plugins.json`（适合纳入 Git 管理）。
 
-```sh
-npm run build
-node bin/pbot.mjs install antigravity
-# 或直接调用原生命令
-agy plugin install ./lib/antigravity-plugin
-```
-
-在目标工作区启动 Antigravity 后执行原生管理技能：
-
-```text
-/pbot init
-/pbot status
-```
-
-需要确定性执行时，可在工作区根目录直接运行 CLI：
+在目标工作区根目录执行 CLI 启用工作区：
 
 ```sh
 pbot init
@@ -37,8 +23,7 @@ pbot status
 
 ## 资料、技能与互补协作
 
-- **上下文注入**：Antigravity 原生发现并去重工作区 `AGENTS.md` / `GEMINI.md`；已启用工作区在 `SessionStart` 一次性通过 `injectSteps` 注入公共工作约定、协调者职责、工作区 `agents/coordinator.md` 补充及 `workspaceRoot`/`resourceRoot`。
-- **技能门控**：插件提供 `project-maintenance` 与 `provider-connections`；未启用工作区时 `PreToolUse(read_file)` 拦截插件工作方法技能读取并放行 `pbot`，其余工具调用统一返回 `{ decision: "allow" }`。工作区自有技能放在 `.agents/skills/<name>/SKILL.md`。
+- **上下文与技能注入**：插件不声明静态 `skills/` 目录；已启用工作区在 `SessionStart` 一次性通过 `injectSteps` 注入公共工作约定、`.pbot/AGENTS.md`、协调者职责、工作区 `agents/coordinator.md`、`.pbot/skills/` 及内置专业技能（`project-maintenance`、`provider-connections`）索引和 `workspaceRoot`/`resourceRoot`。未启用或多目录会话无法确定唯一根目录时，hook 静默放行，MCP 返回空工具列表与空指令。
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主子任务与多成员协作直接使用 Antigravity 原生 `invoke_subagent`（`self`、`research` 等）与 `/swarm`，Personal Bot 不注入自定义静态 agent 也不改写 `invoke_subagent` 参数；
   - 跨 Harness 调度（调用 `claude`、`codex`、`pi`、`dsh` 或自定义 ACP 目标）通过插件内置 `mcp_config.json` 挂载的 `pbot` stdio MCP 服务（`worker_*` 工具集）完成，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
