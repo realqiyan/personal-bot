@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.12",
+  "version": "0.4.13",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -85,8 +85,8 @@
   "config": {
     "ciNode": "24.x",
     "ciPnpm": "12.18.0",
-    "pluginVersion": "0.4.12",
-    "pluginMinCliVersion": "0.4.12"
+    "pluginVersion": "0.4.13",
+    "pluginMinCliVersion": "0.4.13"
   },
   "scripts": {
     "pack:dev": "node scripts/pack-dev.mjs",

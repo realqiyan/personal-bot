@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { valid } from "semver";
+import { gt, prerelease, valid } from "semver";
 import { checkStableVersion } from "../../../common/package-source.js";
 import { packageRoot } from "../../../common/paths.js";
 import { packageVersion } from "../../../common/version.js";
@@ -16,14 +16,23 @@ import {
 import { CliError, resolveCliWorkspace, withSignals } from "../args.js";
 import type { CliCommand } from "../types.js";
 
-async function latestStableVersion(processes: SetupProcesses, cwd: string): Promise<string> {
-  const npm = await findExecutable("npm", processes.env);
-  if (!npm) throw new Error("未找到 npm，无法查询 personal-bot 最新稳定版。");
-  const text = await processes.run(npm, ["view", "personal-bot@latest", "version", "engines", "--json",
-    "--fetch-retries=0", "--fetch-timeout=15000"], cwd);
+async function defaultUpgradeVersion(processes: SetupProcesses, cwd: string, developmentVersion?: string): Promise<string> {
+  let text: string;
+  try {
+    const npm = await findExecutable("npm", processes.env);
+    if (!npm) throw new Error("未找到 npm，无法查询 personal-bot 最新稳定版。");
+    text = await processes.run(npm, ["view", "personal-bot@latest", "version", "engines", "--json",
+      "--fetch-retries=0", "--fetch-timeout=15000"], cwd);
+  } catch (error) {
+    processes.signal.throwIfAborted();
+    if (!developmentVersion) throw error;
+    console.error(`无法查询 npm 最新稳定版，本次使用本机开发包 ${developmentVersion}。\n${error instanceof Error ? error.message : String(error)}`);
+    return developmentVersion;
+  }
   const value = JSON.parse(text) as { version?: string; engines?: { node?: string } };
   if (typeof value.version !== "string") throw new Error("无法取得 personal-bot 的最新版本。");
-  return checkStableVersion(value.version, value.engines?.node);
+  const stable = checkStableVersion(value.version, value.engines?.node);
+  return developmentVersion && gt(developmentVersion, stable) ? developmentVersion : stable;
 }
 
 function resolveUpgradeTargets(requestedHosts?: readonly string[]): WorkspaceUpgradeTarget[] {
@@ -76,11 +85,11 @@ export const upgradeCommand: CliCommand = {
         const previousVersion = process.env.PBOT_UPGRADING_PREVIOUS_VERSION;
         const parentTarget = process.env.PBOT_UPGRADING_CLI;
         const resumed = previousVersion && parentTarget && valid(parentTarget);
-        const developmentVersion = packageVersion.endsWith("-dev") ? packageVersion : undefined;
-        let targetVersion = parsed.version ?? (resumed ? parentTarget : developmentVersion) ?? null;
+        const developmentVersion = prerelease(packageVersion)?.[0] === "dev" ? packageVersion : undefined;
+        let targetVersion = parsed.version ?? (resumed ? parentTarget : null);
         let cli: CliUpgradeSummary;
         try {
-          targetVersion ??= await latestStableVersion(processes, ctx.cwd);
+          targetVersion ??= await defaultUpgradeVersion(processes, ctx.cwd, developmentVersion);
           if (resumed && parentTarget === targetVersion) {
             if (packageVersion !== targetVersion) throw new Error(`实际 CLI 版本为 ${packageVersion}，目标版本为 ${targetVersion}。`);
             cli = { state: "updated", previousVersion, version: packageVersion, detail: `已将全局 CLI 更新到 ${packageVersion}。` };

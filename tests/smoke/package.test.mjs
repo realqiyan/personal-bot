@@ -3,26 +3,51 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { lt } from "semver";
 import { packageRoot, rpcWorkspace } from "../helpers/pi-rpc.mjs";
 
 const exec = promisify(execFile);
 
-test("the development tarball labels its CLI and bundled plugins without changing the checkout version", async t => {
+test("each development build gives its CLI and bundled plugins the same timestamped version", async t => {
   const { temp, root: workspace } = await rpcWorkspace(t);
   const manifestAt = async path => JSON.parse(await readFile(path, "utf8"));
   const base = (await manifestAt(join(packageRoot, "package.json"))).version;
-  const version = base + "-dev";
   // The suite already built lib. Run the actual packer offline against those artifacts.
   const env = { HOME: temp, PATH: [join(packageRoot, "node_modules/.bin"), process.env.PATH].join(delimiter),
     npm_config_offline: "true", npm_config_ignore_scripts: "true" };
-  await exec(process.execPath, [join(packageRoot, "scripts/pack-dev.mjs"), temp], { env });
-  await exec("tar", ["-xzf", join(temp, `personal-bot-${version}.tgz`), "-C", temp]);
-  const packed = join(temp, "package");
-  for (const path of ["package.json", "lib/antigravity-plugin/plugin.json", "lib/antigravity-plugin/package.json",
+  const pack = async destination => {
+    await mkdir(destination);
+    const { stdout } = await exec(process.execPath, [join(packageRoot, "scripts/pack-dev.mjs"), destination], { env });
+    const filename = stdout.trim();
+    await exec("tar", ["-xzf", join(destination, filename), "-C", destination]);
+    const packed = join(destination, "package");
+    const { version, config } = await manifestAt(join(packed, "package.json"));
+    assert.equal(filename, `personal-bot-${version}.tgz`);
+    assert.equal(version.split("-")[0], base);
+    assert.match(version, /-dev\.\d{8}T\d{6}$/);
+    assert.equal(config.pluginVersion, version);
+    assert.equal(config.pluginMinCliVersion, version);
+    return { packed, version };
+  };
+  const previous = await pack(join(temp, "first"));
+  // Compare builds from different UTC seconds.
+  await delay(1000);
+  const { packed, version } = await pack(join(temp, "second"));
+  assert.ok(lt(base + "-dev", previous.version));
+  assert.ok(lt(previous.version, version));
+  assert.ok(lt(version, base));
+  for (const path of ["lib/antigravity-plugin/plugin.json", "lib/antigravity-plugin/package.json",
+    ".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".qoder-plugin/plugin.json",
     "plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json", "plugin/.qoder-plugin/plugin.json"]) {
     assert.equal((await manifestAt(join(packed, path))).version, version);
+  }
+  assert.equal((await manifestAt(join(packed, ".claude-plugin/marketplace.json"))).plugins[0].version, version);
+  for (const host of ["codex", "qoder"]) {
+    const mcp = await manifestAt(join(packed, `plugin/mcp/${host}.json`));
+    assert.equal(mcp.mcpServers.pbot.env.PBOT_PLUGIN_VERSION, version);
   }
   assert.equal((await readFile(join(packed, "plugin/min-cli-version"), "utf8")).trim(), version);
   const cli = join(packed, "bin/pbot.mjs");
@@ -34,7 +59,11 @@ test("the development tarball labels its CLI and bundled plugins without changin
   assert.equal(development.cli.state, "up-to-date");
   assert.equal(development.results[0].state, "skipped");
   assert.equal(development.ok, true);
-  await exec("pi", ["install", "npm:personal-bot@" + pathToFileURL(packed).href], { cwd: workspace, env });
+  await exec("pi", ["install", "npm:personal-bot@" + pathToFileURL(previous.packed).href], { cwd: workspace, env });
+  const upgraded = await update(["--scope", "user", "--version", version]);
+  assert.equal(upgraded.results[0].state, "updated");
+  assert.equal(upgraded.results[0].previousVersion, previous.version);
+  assert.equal(upgraded.results[0].version, version);
   const refreshed = await update(["--scope", "user", "--force-plugins"]);
   assert.equal(refreshed.ok, true);
   assert.equal(refreshed.results[0].state, "updated");

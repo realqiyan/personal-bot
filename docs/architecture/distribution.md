@@ -25,4 +25,4 @@
 
 `bump-version.mjs` 从包清单同步版本、锁文件、宿主清单、`plugin/min-cli-version` 及 Codex/Qoder MCP 环境中的最低版本。Claude 市场插件从安装目录读取最低版本。Codex 与 Qoder 的 MCP 配置嵌入相同的 shell 启动逻辑。启动器先以 `pbot --at-least` 探测当前 PATH，版本满足要求就执行该 CLI，否则通过 npx 查找满足范围的包并再次检查版本。
 
-正式 tarball 保留仓库版本。`pack:dev` 先生成并解开正式包，在临时目录中给 CLI、插件及其最低版本加上 `-dev`，再打包开发版。Qoder ZIP 按需独立生成。CI 使用同一候选 tarball 验证各宿主，发布任务消费已验证的归档。[发布与验收](../maintainers/release.md)
+正式 tarball 保留仓库版本。`pack:dev` 在临时目录中为开发包生成 `<仓库版本>-dev.YYYYMMDDTHHmmss`，时间取打包时的 UTC。CLI、插件清单、最低 CLI 版本和 tarball 文件名使用同一版本。`dev:install` 安装本次打包返回的文件，并核对已安装 CLI 的版本。Qoder ZIP 按需独立生成。CI 使用同一候选 tarball 验证各宿主，发布任务消费已验证的归档。[发布与验收](../maintainers/release.md)

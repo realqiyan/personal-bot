@@ -27,9 +27,12 @@ try {
   }
   const version = execFileSync(process.execPath, [join(packed, "bin/pbot.mjs"), "--version"],
     { cwd: workspace, env, encoding: "utf8" }).trim();
-  const devVersion = source.version + "-dev";
-  const devTarball = `${source.name}-${devVersion}.tgz`;
-  assert.equal(version, basename(installation) === devTarball ? devVersion : source.version);
+  const filename = basename(installation);
+  if (filename.startsWith(`${source.name}-${source.version}-dev.`) && filename.endsWith(".tgz")) {
+    assert.equal(filename, `${source.name}-${version}.tgz`);
+  } else {
+    assert.equal(version, source.version);
+  }
 
   npm(["install", "--ignore-scripts", "--no-audit", "--no-fund",
     `@earendil-works/pi-coding-agent@${source.devDependencies["@earendil-works/pi-coding-agent"]}`]);

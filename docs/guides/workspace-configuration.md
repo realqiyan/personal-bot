@@ -50,8 +50,8 @@ pbot update [--workspace <目录>]
   - **Antigravity**：插件安装到项目 `.agents/plugins/personal-bot/`，同时卸载用户级插件并清理旧版 `.agents/plugins.json` 外部引用；
   - **Pi**：项目级安装到 `.pi/settings.json`（`--local`）并移除用户级旧包；
   - **dsh**：按 `--dsh-profile` 安装到指定 profile（默认 `pbot`），运行时按工作区目录动态启停。
-- 正式版 CLI 默认以 npm 最新稳定版为目标，开发版 CLI 默认使用本机开发包升级已安装的插件。`--version` 可指定确切版本。`--force-plugins` 可刷新已达目标版本的市场插件和本地开发插件。
-- 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或 npm 目标不可用时，命令以非零状态报告结果。项目依赖和 `npm link` 的 CLI 保留原有来源。Pi 的本地目录扩展由该目录的维护者更新。[命令与版本选择](../architecture/cli.md)
+- `pbot update` 默认查询 npm 最新稳定版。例如，发布 `0.4.13` 后，`0.4.13-dev.20261201T083045` 会升级到 `0.4.13`。开发版领先于 npm 稳定版或无法查询 npm 时，使用本机开发包。`--version` 可指定确切版本。`--force-plugins` 可刷新已达目标版本的市场插件和本地开发插件。
+- 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或选定的 npm 版本无法安装时，命令以非零状态报告结果。项目依赖和 `npm link` 的 CLI 保留原有来源。Pi 的本地目录扩展由该目录的维护者更新。[命令与版本选择](../architecture/cli.md)
 
 ## 启用、模块开关（`features`）与停用规则
 

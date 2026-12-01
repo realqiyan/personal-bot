@@ -7,6 +7,7 @@ import { access, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
 
 const exec = promisify(execFile);
@@ -152,9 +153,14 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
     await writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), version }));
   }
   const pkg = { name: "personal-bot", version, type: "module", bin: manifest.bin, engines: manifest.engines };
-  await writeFile(join(source, "package.json"), JSON.stringify(pkg));
-  await exec("npm", ["pack", "--silent", "--ignore-scripts", "--pack-destination", cwd], { cwd: source, env: { ...env, npm_config_cache: join(cwd, "pack-cache") } });
-  const tarball = await readFile(join(cwd, `personal-bot-${version}.tgz`));
+  const packCli = async release => {
+    await writeFile(join(source, "package.json"), JSON.stringify({ ...pkg, version: release }));
+    await exec("npm", ["pack", "--silent", "--ignore-scripts", "--pack-destination", cwd], {
+      cwd: source, env: { ...env, npm_config_cache: join(cwd, "pack-cache") },
+    });
+    return join(cwd, `personal-bot-${release}.tgz`);
+  };
+  const tarball = await readFile(await packCli(version));
   let downloads = 0;
   let latest = version, moveTagAfterRead = false;
   const registry = createServer((request, response) => {
@@ -196,9 +202,7 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   assert.equal(context.workspaceRoot, workspace);
   assert.equal(JSON.parse(await readFile(join(context.resourceRoot, "../package.json"), "utf8")).version, version);
   assert.equal(downloads, 1);
-  await writeFile(join(source, "package.json"), JSON.stringify({ ...pkg, version: manifest.version }));
-  await exec("npm", ["pack", "--silent", "--ignore-scripts", "--pack-destination", cwd], { cwd: source, env });
-  const oldArchive = join(cwd, `personal-bot-${manifest.version}.tgz`);
+  const oldArchive = await packCli(manifest.version);
   const install = ["install", "--ignore-scripts", "--no-audit", "--no-fund"];
   // An actual project dependency stays pinned even when a newer host plugin is bound to the same root.
   await writeFile(join(workspace, "package.json"), JSON.stringify({ private: true }));
@@ -233,6 +237,36 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   assert.equal((await exec(globalCli, ["--version"], { cwd, env: globalEnv })).stdout.trim(), version);
   const repeat = await exec(globalCli, ["upgrade", "--version", version, ...hostArgs], { cwd, env: offline });
   assert.equal(JSON.parse(repeat.stdout).cli.state, "up-to-date");
+  for (const development of [version + "-dev", version + "-dev.20261201T083045"]) {
+    await t.test(`the managed CLI and Pi plugin upgrade from ${development} to the matching stable release`, async () => {
+      const archive = await packCli(development);
+      const project = join(cwd, "project-" + development);
+      await mkdir(project);
+      new ProjectTrustStore(join(cwd, ".pi/agent")).set(project, true);
+      const pi = resolve("node_modules/.bin/pi");
+      const options = { cwd: project, env: { ...globalEnv, PBOT_PI_COMMAND: pi } };
+      await exec("npm", [...install, "--global", archive], options);
+      await exec(pi, ["install", "--local", "npm:personal-bot@file:" + archive], options);
+      const update = async (...args) => JSON.parse((await exec(globalCli, ["update", "--hosts", "pi", "--json", ...args], options)).stdout);
+
+      latest = manifest.version;
+      moveTagAfterRead = false;
+      assert.equal((await update()).targetVersion, development);
+      latest = version;
+      assert.equal((await update("--version", development)).targetVersion, development);
+      moveTagAfterRead = true;
+      const release = await update();
+      assert.equal(release.targetVersion, version);
+      for (const result of [release.cli, ...release.results]) {
+        assert.equal(result.previousVersion, development);
+        assert.equal(result.version, version);
+        assert.equal(result.state, "updated");
+      }
+      assert.equal((await exec(globalCli, ["--version"], options)).stdout.trim(), version);
+      const plugin = JSON.parse(await readFile(join(project, ".pi/npm/node_modules/personal-bot/package.json"), "utf8"));
+      assert.equal(plugin.version, version);
+    });
+  }
   // A development CLI must fetch the target npm bundle even when that version is newer than itself.
   const agyAvailable = await exec("agy", ["--version"], { cwd, env }).then(() => true, error => {
     if (error.code === "ENOENT") return false;
