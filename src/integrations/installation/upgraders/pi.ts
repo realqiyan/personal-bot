@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
 import { inspectPiPackages, readPiVersion } from "../pi-package.js";
 import { checkInstalledVersion } from "../upgrade-version.js";
@@ -29,7 +30,8 @@ export const piUpgrader: HostUpgrader = {
       };
     }
     const scopeAligned = Boolean(target.version) && !hasOther;
-    const checked = checkInstalledVersion(this.host, targetScope, current, context.targetVersion, !scopeAligned);
+    const checked = checkInstalledVersion(this.host, targetScope, current, context.targetVersion,
+      !scopeAligned || Boolean(context.developmentPackage && context.forcePlugins));
     if (checked) return checked;
 
     const pi = context.env.PBOT_PI_COMMAND || await context.findExecutable("pi");
@@ -43,12 +45,20 @@ export const piUpgrader: HostUpgrader = {
         detail: `已安装 ${current}，需要 Pi CLI（pi）才能升级到 ${context.targetVersion}。`,
       };
     }
-    for (const entry of [packages.user, packages.local]) {
+    const scopeArgs = targetScope === "local" ? ["--local"] : [];
+    if (context.developmentPackage) {
+      // Pi replaces the npm source by package name and preserves resource filters in settings.
+      const source = "npm:personal-bot@" + pathToFileURL(context.developmentPackage).href;
+      await context.run(pi, ["install", ...scopeArgs, source], context.workspace);
+    }
+    for (const entry of context.developmentPackage ? [other] : [packages.user, packages.local]) {
       if ((entry.version || entry.npmConfigured) && !entry.customSource) {
         await context.run(pi, ["remove", ...(entry.scope === "local" ? ["--local"] : []), "npm:personal-bot"], context.workspace);
       }
     }
-    await context.run(pi, ["install", ...(targetScope === "local" ? ["--local"] : []), `npm:personal-bot@${context.targetVersion}`], context.workspace);
+    if (!context.developmentPackage) {
+      await context.run(pi, ["install", ...scopeArgs, `npm:personal-bot@${context.targetVersion}`], context.workspace);
+    }
     const installed = await readPiVersion(target.directory);
     if (installed !== context.targetVersion) {
       return {

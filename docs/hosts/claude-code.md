@@ -12,7 +12,7 @@ pbot install claude
 claude plugin install personal-bot --marketplace realqiyan/personal-bot --scope project
 ```
 
-市场 `personal-bot` 从同一 Git 仓库的 `plugin/` 安装 hooks 和 MCP 薄壳配置（不静态发布技能）。本机 `pbot` 满足最低协议版本时直接执行本机 CLI；未安装或过旧时通过 `npx` 回退运行。在工作区根目录执行：
+市场 `personal-bot` 从同一 Git 仓库的 `plugin/` 安装 hooks、MCP 配置和原生技能入口。本机 `pbot` 满足最低协议版本时直接执行本机 CLI；未安装或过旧时通过 `npx` 回退运行。在工作区根目录执行：
 
 ```sh
 pbot init
@@ -26,7 +26,7 @@ pbot status
 ## 资料、技能与互补协作
 
 - 新主会话在 `SessionStart` 按 `features` 开关加载公共约定、`.pbot/AGENTS.md`、协调者职责、已有根 `AGENTS.md`、工作区 `agents/coordinator.md`、技能索引和环境路径。停用时 hook 直接放行，MCP 返回空工具列表与空指令。
-- **按需技能索引**：插件不静态声明技能；仅在工作区启用且 `features.skills` 打开时，由 `SessionStart` 索引 `.pbot/skills/`、已有 `.agents/skills/` 及内置专业技能（`project-maintenance`、`provider-connections`）。
+- **按需技能索引**：使用 `/personal-bot:project-maintenance` 或 `/personal-bot:provider-connections` 调用插件技能。命令随插件加载。仅在工作区启用且 `features.skills` 打开时，由 `SessionStart` 索引 `.pbot/skills/`、已有 `.agents/skills/` 及内置专业技能（`project-maintenance`、`provider-connections`）。
 - **工作区统一 MCP** 通过插件挂载的 `pbot` MCP（`workspace_mcp_discover` / `workspace_mcp_call`）调用 `.pbot/mcp.json` 注册的跨宿主服务，也可同时使用 Claude 原生 `.mcp.json`。[插件 MCP 配置](../../plugin/.mcp.json)
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主任务与团队协作直接使用 Claude 原生 `Agent` 及原生团队（用户自行管理 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`）；

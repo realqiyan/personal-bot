@@ -17,10 +17,11 @@ export async function installNpmPlugin(context: HostUpgradeContext, version: str
     }
   };
   const local = join(context.packageRoot, "lib", bundle);
-  if (basename(dirname(context.packageRoot)) === "node_modules" && await matches(local)) {
+  if ((context.developmentPackage || basename(dirname(context.packageRoot)) === "node_modules") && await matches(local)) {
     await install(local);
     return;
   }
+  if (context.developmentPackage) throw new Error(`开发包缺少匹配 ${version} 的 ${bundle}。`);
   const temp = await mkdtemp(join(tmpdir(), "pbot-npm-plugin-"));
   try {
     const raw = await context.run("npm", ["pack", `personal-bot@${version}`, "--ignore-scripts", "--prefer-offline",

@@ -161,8 +161,11 @@ export async function installedCodexPlugin(context: CodexContext, codex: string)
   };
 }
 
-export async function addCodexPlugin(context: CodexContext, codex: string): Promise<string> {
-  const raw = await context.run(codex, ["plugin", "add", codexPluginId, "--json"], context.workspace);
+export async function addCodexPlugin(context: CodexContext, codex: string, developmentPackage?: string): Promise<string> {
+  // Override the marketplace for this invocation and retain the user's registered source.
+  const overrides = developmentPackage ? ["-c", 'marketplaces.personal-bot.source_type="local"',
+    "-c", "marketplaces.personal-bot.source=" + JSON.stringify(developmentPackage)] : [];
+  const raw = await context.run(codex, [...overrides, "plugin", "add", codexPluginId, "--json"], context.workspace);
   const result: unknown = JSON.parse(raw);
   if (!object(result) || result.pluginId !== codexPluginId || typeof result.version !== "string" || !valid(result.version)) {
     throw new Error(`Codex 未返回 ${codexPluginId} 的安装版本。`);

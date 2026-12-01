@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +7,9 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
+import { McpClient } from "../helpers/mcp-client.mjs";
 
 const id = "personal-bot@personal-bot";
 const cli = resolve("bin/pbot.mjs");
@@ -163,6 +166,40 @@ for (const host of ["claude", "codex", "qoder"]) {
     assert.equal(plugin.scope, "project");
     if (host === "qoder") {
       assert.equal(plugin.enabled, true);
+      const names = ["project-maintenance", "provider-connections"];
+      assert.deepEqual(plugin.resources.skills.map(skill => skill.name).sort(), names);
+
+      const nativeSkill = join(workspace, ".agents/skills/local-check/SKILL.md");
+      await mkdir(join(nativeSkill, ".."), { recursive: true });
+      await writeFile(nativeSkill, "---\nname: local-check\ndescription: Inspect local files\n---\nInspect this project.\n");
+      const catalog = run(executable, ["skills", "list"]);
+      assert.ok(catalog.includes(nativeSkill));
+      for (const name of names) assert.ok(catalog.includes("personal-bot:" + name), name);
+      run(cli, ["init"]);
+      const template = "installed-qoder-" + version;
+      await writeWorkerTemplates(workspace, { reviewer: { description: template, create: { backend: "pi" } } });
+      const hookEnv = { ...env, QODER_PROJECT_DIR: workspace, QODER_PLUGIN_ROOT: plugin.installPath };
+      const installedManifest = JSON.parse(await readFile(join(plugin.installPath, ".qoder-plugin/plugin.json"), "utf8"));
+      const { hooks } = JSON.parse(await readFile(join(plugin.installPath, installedManifest.hooks), "utf8"));
+      for (const skills of [true, false]) {
+        await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { skills } }));
+        const start = JSON.parse(run("sh", ["-c", hooks.SessionStart[0].hooks[0].command], { cwd: root, env: hookEnv,
+          input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: workspace }) }));
+        const text = start.hookSpecificOutput.additionalContext;
+        assert.ok(text.includes(template));
+        for (const name of names) {
+          assert.equal(text.includes(resolve("resources/skills", name, "SKILL.md")), skills);
+        }
+      }
+      const { mcpServers: { pbot: server } } = JSON.parse(await readFile(join(plugin.installPath, installedManifest.mcpServers), "utf8"));
+      const client = new McpClient(spawn(server.command, server.args, { cwd: root, env: { ...hookEnv, ...server.env } }));
+      try {
+        const hello = await client.request("initialize", { capabilities: {} });
+        assert.equal(hello.result.serverInfo.version, version);
+        const { data, isError } = await client.call("worker_discover", { target: "templates" });
+        assert.equal(isError, false);
+        assert.equal(data.templates[0].description, template);
+      } finally { await client.close(); }
       return;
     }
     assert.equal(plugin.enabled, true);

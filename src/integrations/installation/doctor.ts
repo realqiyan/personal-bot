@@ -18,7 +18,7 @@ import {
 } from "./codex-plugin.js";
 import { installedPiPackage } from "./pi-package.js";
 import { findQoderPlugin, localQoderDetail, qoderPluginId } from "./qoder-plugin.js";
-import { parseDshVersion } from "./upgraders/dsh.js";
+import { readDshVersion } from "./upgraders/dsh.js";
 
 export interface HostDoctorContext {
   workspace: string;
@@ -48,7 +48,7 @@ async function inspectDsh(context: HostDoctorContext): Promise<HostDoctorResult>
   const dsh = context.env.PBOT_DSH_COMMAND || await context.findExecutable("dsh");
   if (!dsh) return { host: "dsh", mode: "npm", state: "missing-cli", scope, detail: "未找到 dsh 命令。" };
   const raw = await context.run(dsh, ["plugin", "--profile", profile, "list", "personal-bot", "--json"], context.workspace);
-  return checkVersion("dsh", "npm", scope, parseDshVersion(raw));
+  return checkVersion("dsh", "npm", scope, await readDshVersion(raw));
 }
 
 async function inspectAntigravity(context: HostDoctorContext): Promise<HostDoctorResult> {

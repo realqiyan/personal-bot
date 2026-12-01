@@ -61,6 +61,18 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
       assert.equal(context.sections.some(section => section.name === "pbot:workspace"), enabled);
       assert.equal(agent.session.snapshotEvents().some(event => event.type === "turn/start"), false);
     }
+    const agent = handles[0].agent;
+    for (const name of ["project-maintenance", "provider-connections"]) {
+      const skill = await host.ctx.skills.get(name, { scope: agent, cwd: onebase });
+      assert.equal(skill.provider, "pbot");
+      assert.ok(skill.content.trim());
+      assert.ok((await readFile(skill.path, "utf8")).includes(skill.content.trim()));
+    }
+    const { results: [{ result }] } = await host.ctx.tools.execute({
+      agent, signal, calls: [{ type: "tool-call", id: randomUUID(), name: "mcp__pbot__worker_discover",
+        arguments: JSON.stringify({ target: "templates" }) }],
+    });
+    assert.ok(JSON.stringify(result).includes(duty), JSON.stringify(result));
     const nextDuty = randomUUID();
     await writeWorkerTemplates(onebase, { review: { description: nextDuty, create: { backend: "pi" } } });
     const updated = await host.ctx.systemPrompt.assemble(assembleContextFor(handles[0].agent, signal));
@@ -88,6 +100,14 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
     });
     await assert.rejects(host.ctx.commands.execute(handles[3].agent, "/pbot init", [], signal));
     assert.equal(await readFile(workspaceConfigPath(invalid), "utf8"), '{"enabled":"true"}');
+    await writeFile(workspaceConfigPath(onebase), '{"enabled":true,"features":{"skills":false}}');
+    await extension.dispose();
+    extension = await host.ctx.plugin(pbot);
+    const catalog = await host.ctx.skills.list({ scope: agent, cwd: onebase });
+    assert.ok(catalog.every(skill => skill.provider !== "pbot"));
+    assert.ok(host.ctx.tools.definitions(agent).some(tool => tool.name === "mcp__pbot__worker_discover"));
+    const withoutSkills = await host.ctx.systemPrompt.assemble(assembleContextFor(agent, signal));
+    assert.ok(withoutSkills.sections.some(section => section.text.includes(nextDuty)));
     await writeFile(workspaceConfigPath(onebase), '{"enabled":false}');
     await initializeWorkspaceConfig(other);
     // Current instances keep their captured configuration until the native component is reloaded.

@@ -13,7 +13,7 @@ Top-level layers are strictly unidirectional and enforced by `dependency-cruiser
 - `src/model/` & `src/common/`: plain data types and narrow capability contracts (no business logic or host SDK types in `model/`), plus shared helpers.
 - `src/tools/` & `src/ui/`: `pbot_history` contracts/registrations and host-specific UI (`pi/`, `dsh/`).
 - `resources/`: model-facing prompts, roles, bundled skills (`resources/skills/`), and templates.
-- `plugin/`: tracked unified Git marketplace package shared by Claude Code, Codex, and Qoder (hooks, MCP configs, launchers, and manifests live here without static skills; `npm run build:plugins` refreshes generated assets in `plugin/` and builds `lib/antigravity-plugin/`). Commit `plugin/` updates with the source changes that require them.
+- `plugin/`: tracked unified Git marketplace package shared by Claude Code, Codex, and Qoder (hooks, MCP configs, launchers, manifests, and generated native skill entries live here; `npm run build:plugins` refreshes generated assets in `plugin/` and builds `lib/antigravity-plugin/`). Commit `plugin/` updates with the source changes that require them.
 - `lib/` and `dist/`: generated outputs (`npm run build` / `npm run build:plugins`). Do not edit them directly.
 - Documentation index: [docs/README.md](docs/README.md).
 

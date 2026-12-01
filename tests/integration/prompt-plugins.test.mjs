@@ -11,6 +11,7 @@ import { checkHistorySummaryReminder } from "../../dist/services/history/summary
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const bundle = "plugin";
+const bundledSkills = ["project-maintenance", "provider-connections"];
 const hookEvents = ["SessionStart", "Stop", "UserPromptSubmit"];
 for (const host of ["codex", "qoder"]) {
   test(host + " installed hooks honor root opt-in, feature flags and main-session history", async t => {
@@ -176,7 +177,7 @@ test("Qoder's repository marketplace and desktop ZIP carry the same native plugi
   const market = JSON.parse(await readFile(".qoder-plugin/marketplace.json", "utf8"));
   const directory = resolve(market.plugins[0].source);
   const workspaceManifest = JSON.parse(await readFile(".qoder-plugin/plugin.json", "utf8"));
-  assert.equal(workspaceManifest.skills, undefined);
+  assert.equal(resolve(workspaceManifest.skills), join(directory, "skills"));
   assert.equal(resolve(workspaceManifest.hooks), join(directory, "hooks/qoder.json"));
   assert.equal(resolve(workspaceManifest.mcpServers), join(directory, "mcp/qoder.json"));
   await cp("package.json", join(root, "package.json"));
@@ -197,7 +198,10 @@ test("Qoder's repository marketplace and desktop ZIP carry the same native plugi
   const manifest = JSON.parse(await readFile(join(extracted, ".qoder-plugin/plugin.json"), "utf8"));
   assert.equal(manifest.name, market.plugins[0].name);
   assert.equal(manifest.version, workspaceManifest.version);
-  assert.equal(manifest.skills, undefined);
+  for (const name of bundledSkills) {
+    const entry = join(manifest.skills, name, "SKILL.md");
+    assert.equal(await readFile(join(extracted, entry), "utf8"), await readFile(join(directory, entry), "utf8"));
+  }
   const { mcpServers } = JSON.parse(await readFile(join(extracted, manifest.mcpServers), "utf8"));
   assert.equal(mcpServers.pbot.env.PBOT_HOST, "qoder");
   const { hooks } = JSON.parse(await readFile(join(extracted, manifest.hooks), "utf8"));
@@ -230,7 +234,8 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
     t.after(() => rm(root, { recursive: true, force: true }));
     const workspace = join(root, "workspace");
     await mkdir(workspace);
-    const env = { PATH: process.env.PATH, HOME: root, CODEX_HOME: join(root, "codex") };
+    await symlink(resolve("bin/pbot.mjs"), join(root, "pbot"));
+    const env = { PATH: root + ":" + process.env.PATH, npm_config_offline: "true", HOME: root, CODEX_HOME: join(root, "codex") };
     const run = args => execFileSync(executable, args, { env, cwd: workspace, encoding: "utf8", timeout: 30000 });
     if (host === "codex") await mkdir(env.CODEX_HOME);
     try { run(["--version"]); }
@@ -285,14 +290,14 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       const { report } = JSON.parse(run([...args, "validate", "--strict", "--json", directory]));
       assert.equal(report.valid, true);
       assert.deepEqual(report.resources.agents, []);
-      assert.deepEqual(report.resources.skills, []);
+      assert.deepEqual(report.resources.skills.map(skill => skill.name).sort(), bundledSkills);
       const repo = join(root, "repo");
       for (const path of [".claude-plugin", ".qoder-plugin", "plugin"]) {
         await cp(resolve(path), join(repo, path), { recursive: true });
       }
       const native = JSON.parse(run([...args, "validate", "--strict", "--json", repo])).report;
       assert.equal(native.target.manifestPath, ".qoder-plugin/plugin.json");
-      assert.deepEqual(native.resources.skills, []);
+      assert.deepEqual(native.resources.skills.map(skill => skill.name).sort(), bundledSkills);
       // Install an older catalog entry to exercise project-scope upgrades and cross-scope cleanup through the real CLI.
       const manifestPath = join(repo, "plugin/.qoder-plugin/plugin.json");
       const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
@@ -331,7 +336,7 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       assert.equal(plugin.id, id);
       assert.equal(plugin.scope, "project");
       assert.equal(plugin.enabled, true);
-      assert.deepEqual(plugin.resources.skills, []);
+      assert.deepEqual(plugin.resources.skills.map(skill => skill.name).sort(), bundledSkills);
       assert.deepEqual(plugin.resources.hooks.map(item => item.event).sort(), hookEvents);
       assert.ok(plugin.resources.mcpServers.some(item => item.name === "pbot" && item.type === "stdio"));
     }

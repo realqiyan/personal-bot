@@ -40,7 +40,12 @@ export const codexUpgrader: HostUpgrader = {
 
     let version = plugin.version;
     if (plugin.version !== context.targetVersion || context.forcePlugins) {
-      if (plugin.sourceType === "git") {
+      if (context.developmentPackage) {
+        await addCodexPlugin(context, codex, context.developmentPackage);
+        const updated = await installedCodexPlugin(context, codex);
+        if (!updated) throw new Error(`无法确认已安装的 ${codexPluginId}。`);
+        version = updated.version;
+      } else if (plugin.sourceType === "git") {
         const raw = await context.run(codex, ["plugin", "marketplace", "upgrade", codexMarketplace, "--json"], context.workspace);
         const result: unknown = JSON.parse(raw);
         if (!object(result) || !Array.isArray(result.errors)) throw new Error("无法读取 Codex 市场更新结果。");
@@ -71,7 +76,8 @@ export const codexUpgrader: HostUpgrader = {
     }
 
     const nextStep = "重启 Codex 会话。若 hooks 有变化，请在 /hooks 中重新核对信任。";
-    const result = marketplaceUpdate(this.host, targetScope, plugin.version, version, context.targetVersion, nextStep);
+    const result = marketplaceUpdate(this.host, targetScope, plugin.version, version, context.targetVersion, nextStep,
+      Boolean(context.developmentPackage && context.forcePlugins));
     if (!scopeAligned && result.state === "up-to-date") {
       return { ...result, state: "updated", detail: `已对齐到 ${targetScope} 作用域（${result.version}）。`, nextStep };
     }

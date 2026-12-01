@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -17,6 +17,22 @@ async function copyLicenseAndDisclaimer(directory) {
 async function buildMarketplacePlugin() {
   const directory = resolve(root, "plugin");
   await copyLicenseAndDisclaimer(directory);
+  const skills = resolve(root, "resources/skills");
+  const entryBody = await readFile(resolve(root, "resources/prompts/plugin-skill-entry.md"), "utf8");
+  const entries = resolve(directory, "skills");
+  await rm(entries, { recursive: true, force: true });
+  for (const dir of await readdir(skills, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const source = await readFile(resolve(skills, dir.name, "SKILL.md"), "utf8");
+    const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    if (!frontmatter) throw new Error(`Missing skill frontmatter in ${dir.name}/SKILL.md`);
+    const destination = resolve(entries, dir.name);
+    await mkdir(resolve(destination, "agents"), { recursive: true });
+    await writeFile(resolve(destination, "agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n");
+    // Automatic discovery uses the gated SessionStart index. These entries add slash commands.
+    const body = entryBody.replaceAll("{{skill}}", dir.name);
+    await writeFile(resolve(destination, "SKILL.md"), `---\n${frontmatter[1]}\ndisable-model-invocation: true\n---\n\n${body}`);
+  }
 }
 
 /** Assemble a self-contained Antigravity plugin bundle in lib/antigravity-plugin/. */
@@ -71,8 +87,8 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
     },
   }, null, 2) + "\n");
 
-  // Keep bundled business skills outside host-scanned skills/ so they only load via SessionStart when enabled.
   await cp(resolve(root, "resources/skills"), resolve(agyRoot, "resources/skills"), { recursive: true });
+  await cp(resolve(root, "plugin/skills"), resolve(agyRoot, "skills"), { recursive: true });
 
   await cp(resolve(root, "resources/agents"), resolve(agyRoot, "resources/agents"), { recursive: true });
   await cp(resolve(root, "resources/templates"), resolve(agyRoot, "resources/templates"), { recursive: true });

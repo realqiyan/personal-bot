@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -84,10 +84,12 @@
   "config": {
     "ciNode": "24.x",
     "ciPnpm": "12.18.0",
-    "pluginVersion": "0.4.11",
-    "pluginMinCliVersion": "0.4.11"
+    "pluginVersion": "0.4.12",
+    "pluginMinCliVersion": "0.4.12"
   },
   "scripts": {
+    "pack:dev": "node scripts/pack-dev.mjs",
+    "dev:install": "sh scripts/install-dev.sh",
     "check": "node bump-version.mjs --check && tsc --noEmit && npm run check:dependencies",
     "check:dependencies": "depcruise --config .dependency-cruiser.cjs src",
     "build": "node scripts/clean-build.mjs dist && tsc && npm run build:lib",

@@ -16,6 +16,7 @@ import { runWorkspaceSummaries } from "../../dist/services/history/summary-runne
 import { AgentFiles } from "../../dist/storage/agent-files.js";
 import { dshAcpHarness } from "../../dist/integrations/acp/harnesses/dsh.js";
 import { piAcpHarness } from "../../dist/integrations/acp/harnesses/pi.js";
+import { parseSkillFrontmatter } from "../../dist/services/workspace/workspace-skills.js";
 
 const exec = promisify(execFile);
 const builtBundle = resolve("lib/antigravity-plugin");
@@ -117,6 +118,34 @@ test("installed Antigravity bundle loads its Pi and dsh members through each nat
   assert.equal(config.entries.find(entry => entry.id === "pbot-acp-member")?.status, "absent"); // Loaded without a Config export.
 });
 
+test("Antigravity native skill entries resolve through the enabled workspace index", async t => {
+  const { pluginDir, workspace, run, hook } = await fixture(t);
+  await run(["init"]);
+  const names = (await readdir(join(pluginDir, "skills"))).sort();
+  assert.deepEqual(names, ["project-maintenance", "provider-connections"]);
+  const context = async () => (await hook("SessionStart")).injectSteps?.[0].systemMessage.systemMessage ?? "";
+  const enabled = await context();
+  for (const name of names) {
+    const entry = await readFile(join(pluginDir, "skills", name, "SKILL.md"), "utf8");
+    const method = join(pluginDir, "resources/skills", name, "SKILL.md");
+    const source = await readFile(method, "utf8");
+    assert.deepEqual(parseSkillFrontmatter(entry), parseSkillFrontmatter(source));
+    assert.match(entry, /^disable-model-invocation: true$/m);
+    assert.notEqual(entry.trim(), source.trim());
+    assert.ok(enabled.includes(method));
+  }
+  const managed = ".pbot/skills/project-maintenance";
+  await mkdir(join(workspace, managed), { recursive: true });
+  await writeFile(join(workspace, managed, "SKILL.md"), "---\nname: project-maintenance\ndescription: Workspace method\n---\n");
+  const overridden = await context();
+  assert.ok(overridden.includes(managed + "/SKILL.md"));
+  assert.equal(overridden.includes(join(pluginDir, "resources/skills/project-maintenance/SKILL.md")), false);
+  await writeFile(join(workspace, ".pbot/config.json"), '{"enabled":true,"features":{"skills":false}}');
+  const disabled = await context();
+  assert.equal(disabled.includes(managed + "/SKILL.md"), false);
+  assert.equal(disabled.includes(join(pluginDir, "resources/skills/")), false);
+});
+
 test("disabled Antigravity hooks pass through silently and multi-root sessions stay inactive", async t => {
   const { root, pluginDir, workspace, nested, run, hook } = await fixture(t);
   await mkdir(join(root, ".pbot"));
@@ -127,8 +156,6 @@ test("disabled Antigravity hooks pass through silently and multi-root sessions s
   assert.equal(status.resourceRoot, join(pluginDir, "resources") + "/");
   assert.deepEqual(await hook("SessionStart"), {});
   assert.deepEqual(await hook("Stop"), {});
-  // No static skills/ directory or PreToolUse hook is shipped in the Antigravity bundle.
-  await assert.rejects(access(join(pluginDir, "skills")), { code: "ENOENT" });
   const hooksManifest = JSON.parse(await readFile(join(pluginDir, "hooks.json"), "utf8"));
   assert.equal(hooksManifest["personal-bot"].PreToolUse, undefined);
   await assert.rejects(access(join(workspace, ".pbot")), { code: "ENOENT" });

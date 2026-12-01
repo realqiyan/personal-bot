@@ -21,6 +21,36 @@ for (const [filter, expected] of [
   });
 }
 
+test("Pi prepares managed and bundled skill paths in the model context only when enabled", async t => {
+  const method = randomUUID(), role = randomUUID();
+  const managed = ".pbot/skills/local-check";
+  const pi = await host(t, { prepare: async root => {
+    await mkdir(join(root, "agents"));
+    await writeFile(join(root, "agents/coordinator.md"), role);
+    await mkdir(join(root, managed), { recursive: true });
+    await writeFile(join(root, managed, "SKILL.md"), `---\nname: local-check\ndescription: Local fixture\n---\n${method}\n`);
+  } });
+  const { root, loader, session } = pi;
+  const paths = [join(root, managed, "SKILL.md"), ...["project-maintenance", "provider-connections"]
+    .map(name => join(resourceRoot, "skills", name, "SKILL.md"))];
+  for (const enabled of [true, false]) {
+    if (!enabled) {
+      await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { skills: false } }));
+      await session.reload();
+    }
+    await session._prepareRun({ messageType: "user", prompt: "Inspect available skills" });
+    const files = loader.getSkills().skills.map(skill => skill.filePath);
+    for (const path of paths) {
+      assert.equal(files.includes(path), enabled, path);
+      assert.equal(session.systemPrompt.includes(path), enabled, path);
+    }
+    assert.ok(pi.api.getMcpServers().some(server => server.name === "pbot"));
+    assert.ok(session.systemPrompt.includes(role));
+    assert.equal(session.systemPrompt.includes(method), false);
+    assert.equal(session._expandSkillCommand("/skill:local-check").includes(method), enabled);
+  }
+});
+
 test("Pi first run includes native workspace files and local role, then emits only changed sections", async t => {
   const native = randomUUID(), local = randomUUID(), duty = randomUUID();
   const template = { name: "Review", description: duty, create: { backend: "codex", workspace: "../code", model: "review-model", thinking: "high" } };

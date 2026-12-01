@@ -1,6 +1,6 @@
 {
   "name": "personal-bot",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "license": "MIT",
   "description": "Organize workspace files, search past conversations, use shared MCP tools, and delegate tasks to other assistants.",
   "engines": {
@@ -17,5 +17,8 @@
       }
     }
   },
-  "hooks": "./plugin/hooks/hooks.json"
+  "hooks": "./plugin/hooks/hooks.json",
+  "skills": [
+    "./plugin/skills/"
+  ]
 }

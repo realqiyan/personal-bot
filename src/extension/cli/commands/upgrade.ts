@@ -76,7 +76,8 @@ export const upgradeCommand: CliCommand = {
         const previousVersion = process.env.PBOT_UPGRADING_PREVIOUS_VERSION;
         const parentTarget = process.env.PBOT_UPGRADING_CLI;
         const resumed = previousVersion && parentTarget && valid(parentTarget);
-        let targetVersion = parsed.version ?? (resumed ? parentTarget : null);
+        const developmentVersion = packageVersion.endsWith("-dev") ? packageVersion : undefined;
+        let targetVersion = parsed.version ?? (resumed ? parentTarget : developmentVersion) ?? null;
         let cli: CliUpgradeSummary;
         try {
           targetVersion ??= await latestStableVersion(processes, ctx.cwd);
@@ -110,6 +111,7 @@ export const upgradeCommand: CliCommand = {
             ...(parsed.version ? { requestedVersion: parsed.version } : {}),
             ...(parsed.forcePlugins ? { forcePlugins: true } : {}),
             packageRoot,
+            ...(targetVersion === developmentVersion ? { developmentPackage: packageRoot } : {}),
             env: process.env,
             signal: controller.signal,
             options: { dshProfile: parsed.dshProfile, scope: parsed.scope },

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 if (!process.argv[2]) throw new Error("Pass a package tarball or npm:personal-bot@<version>.");
 const installation = process.argv[2].startsWith("npm:") ? process.argv[2].slice(4) : resolve(process.argv[2]);
@@ -27,7 +27,9 @@ try {
   }
   const version = execFileSync(process.execPath, [join(packed, "bin/pbot.mjs"), "--version"],
     { cwd: workspace, env, encoding: "utf8" }).trim();
-  assert.equal(version, source.version);
+  const devVersion = source.version + "-dev";
+  const devTarball = `${source.name}-${devVersion}.tgz`;
+  assert.equal(version, basename(installation) === devTarball ? devVersion : source.version);
 
   npm(["install", "--ignore-scripts", "--no-audit", "--no-fund",
     `@earendil-works/pi-coding-agent@${source.devDependencies["@earendil-works/pi-coding-agent"]}`]);

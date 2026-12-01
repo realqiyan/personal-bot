@@ -23,7 +23,7 @@ src/extension/hosts/plugin-runtime.ts (唯一核心逻辑：init/status/hook 引
 - `host: string`：任意宿主标识符，运行时不做联合类型限制。
 - `nativeRootAgents: boolean`：宿主是否原生加载工作区根 `AGENTS.md`（为 `false` 时由上下文拼装附带）。
 - `nativeWorkspaceSkills?: boolean`：宿主是否原生扫描 `.agents/skills/`（为 `false` 或省略时，在 `features.skills` 开启下由上下文拼装附带技能元数据索引）。
-- `indexBundledSkills?: boolean`：宿主只注册管理技能时，通过 hook 按工作区的 `features.skills` 提供包内方法索引。Codex 与 Qoder CLI 使用此方式，其原生技能发现负责工作区自有技能。
+- `indexBundledSkills?: boolean`：宿主通过 hook 按工作区的 `features.skills` 提供包内方法索引。内置插件宿主的原生技能入口通过该索引选择同名方法。
 - `coordinatorPrompt?: string` 可指定主会话协调者的补充提示。省略时，仅在历史功能开启时加载 `plugin-coordinator.md` 中的摘要命令。
 - `resolveRoot(cwd, rawPayload)`：从宿主环境变量或 hook 载荷解析绑定工作区根目录。
 - 宿主通过环境变量绑定工作区时，`boundWorkspaceRoot?()` 向命令、hook 与 stdio MCP 提供同一根目录。Qoder CLI 优先使用 `QODER_PROJECT_DIR`。Codex 的 stdio MCP 使用会话工作目录。设置 `mcpClientRoots: true` 的宿主（如 Antigravity）通过 MCP 的 `roots/list` 提供当前工作区。
@@ -37,7 +37,6 @@ src/extension/hosts/plugin-runtime.ts (唯一核心逻辑：init/status/hook 引
 | 工作区根目录 | `CLAUDE_PROJECT_DIR`（回退 `cwd`） | `workspacePaths[0]`（回退 `cwd`） |
 | 根 `AGENTS.md` | 拼装附带（`nativeRootAgents: false`） | 宿主原生加载（`nativeRootAgents: true`） |
 | 协调者上下文 | 新主会话的 `SessionStart` → `hookSpecificOutput.additionalContext` | `SessionStart` → `injectSteps[].systemMessage` |
-| 未启用技能门控 | `PreToolUse(Skill)` 与 `UserPromptExpansion` 拦截工作方法，放行 `pbot` | `PreToolUse(read_file)` 拦截插件工作方法技能，放行 `pbot`；其余返回 `{ decision: "allow" }` |
 | 原生 subagent | 完全不拦截、不提供覆盖性静态 agent | 完全不拦截、不提供覆盖性静态 agent |
 
 Claude Code、Codex 与 Qoder CLI 共用启动、提交和结束事件的解析。新主会话在 `SessionStart` 接收上下文和适用的历史提醒。`UserPromptSubmit` 和 `Stop` 归档问答。Codex 通过回合 ID 关联同一回合的追加输入与最终回复。安装与工作区配置见[宿主指南](../hosts/codex-qoder.md)。
@@ -104,5 +103,5 @@ HostUpgraderRegistry (src/integrations/installation/upgraders/registry.ts)
 ```
 
 - `HostUpgrader` 契约定义在 `src/model/installation.ts`（`host: string` + `upgrade(context): Promise<HostUpgradeResult>`）。
-- 升级编排在确定目标版本后遍历注册表或 `--hosts` 指定的宿主。上下文中的 `targetVersion` 是 CLI 和所有宿主的确切目标版本，`requestedVersion` 记录用户显式传入的 `--version`。市场适配器从已登记的来源更新，npm 适配器安装指定版本。适配器回读实际安装版本，只有版本一致才报告成功。单个宿主失败后继续处理其他宿主。
+- 升级编排在确定目标版本后遍历注册表或 `--hosts` 指定的宿主。`targetVersion` 是统一目标，`requestedVersion` 记录显式指定的版本。目标为当前开发版时，`developmentPackage` 提供本地包目录，适配器通过各宿主的原生安装接口加载该包。正式版沿用市场和 npm 来源。适配器回读实际安装版本，只有版本一致才报告成功。单个宿主失败后继续处理其他宿主。
 - 接入新宿主升级能力只需新增 `src/integrations/installation/upgraders/<host>.ts` 并在 `registry.ts` 注册，无需修改 `upgrade-service.ts` 或 `upgrade.ts`。

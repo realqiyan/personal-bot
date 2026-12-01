@@ -51,22 +51,24 @@ export const claudeUpgrader: HostUpgrader = {
     const targetEntry = inTarget ?? entry;
     const atIndex = targetEntry.id.indexOf("@");
     const marketplace = atIndex > 0 ? targetEntry.id.slice(atIndex + 1) : undefined;
-    if (marketplace) {
+    if (context.developmentPackage) {
+      await context.run(claude, ["plugin", "marketplace", "add", context.developmentPackage, "--scope",
+        targetScope === "project" ? "local" : targetScope], context.workspace);
+    } else if (marketplace) {
       await context.run(claude, ["plugin", "marketplace", "update", marketplace], context.workspace);
     }
-    await uninstallAllClaudeScopes(context, claude);
-    if (marketplace) {
-      await context.run(claude, ["plugin", "install", targetEntry.id, "--scope", targetScope, "--yes"], context.workspace);
+    if (context.developmentPackage && scopeAligned && targetEntry.id === "personal-bot@personal-bot" && !context.forcePlugins) {
+      await context.run(claude, ["plugin", "update", targetEntry.id, "--scope", targetScope, "--yes"], context.workspace);
     } else {
-      await context.run(
-        claude,
-        ["plugin", "install", "personal-bot", "--marketplace", claudeMarketplace, "--scope", targetScope, "--yes"],
-        context.workspace,
-      );
+      await uninstallAllClaudeScopes(context, claude);
+      const selector = context.developmentPackage ? ["personal-bot@personal-bot"] :
+        marketplace ? [targetEntry.id] : ["personal-bot", "--marketplace", claudeMarketplace];
+      await context.run(claude, ["plugin", "install", ...selector, "--scope", targetScope, "--yes"], context.workspace);
     }
     const refreshed = await listClaudePlugins(context, claude);
     const updated = refreshed.find(item => (item.scope ?? "user") === targetScope);
-    const result = marketplaceUpdate(this.host, targetScope, installedVersion, updated?.version, context.targetVersion, "重启 Claude Code 会话使新版本生效。");
+    const result = marketplaceUpdate(this.host, targetScope, installedVersion, updated?.version, context.targetVersion,
+      "重启 Claude Code 会话使新版本生效。", Boolean(context.developmentPackage && context.forcePlugins));
     if (!scopeAligned && result.state === "up-to-date") {
       return { ...result, state: "updated", detail: `已迁移到 ${targetScope} 作用域（${result.version}）。`, nextStep: "重启 Claude Code 会话使新版本生效。" };
     }

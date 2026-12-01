@@ -26,7 +26,7 @@ export interface WorkspaceUpgradeTarget {
 
 export const upgradeUsage =
   "用法：pbot upgrade|update [--workspace <目录>] [--version <MAJOR.MINOR.PATCH>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
-  "将全局 pbot CLI 和已安装的宿主插件更新至同一版本，支持项目作用域的宿主默认对齐到 project 作用域并卸载其他作用域旧安装。--force-plugins 可刷新已达目标版本的市场插件。";
+  "将全局 CLI 和已安装的宿主插件更新至同一版本。正式版默认使用 npm 最新稳定版，开发版默认使用本机开发包。支持项目作用域的宿主默认对齐到 project 作用域并卸载其他作用域旧安装。--force-plugins 可刷新同版本的市场插件和开发插件。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
   let version: string | undefined;

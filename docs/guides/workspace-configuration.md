@@ -33,7 +33,7 @@ pbot update [--workspace <目录>]
   - **Antigravity**：插件安装到项目 `.agents/plugins/personal-bot/`，同时卸载用户级插件并清理旧版 `.agents/plugins.json` 外部引用；
   - **Pi**：项目级安装到 `.pi/settings.json`（`--local`）并移除用户级旧包；
   - **dsh**：按 `--dsh-profile` 安装到指定 profile（默认 `pbot`），运行时按工作区目录动态启停。
-- 全局 CLI 和所有选定的宿主插件都以 npm 最新稳定版为目标。`--version` 可指定确切版本。Claude Code、Codex 和 Qoder CLI 从已登记的市场更新，`--force-plugins` 可刷新已达目标版本的市场插件。
+- 正式版 CLI 默认以 npm 最新稳定版为目标，开发版 CLI 默认使用本机开发包升级已安装的插件。`--version` 可指定确切版本。`--force-plugins` 可刷新已达目标版本的市场插件和本地开发插件。
 - 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或 npm 目标不可用时，命令以非零状态报告结果。本地开发或 `npm link` 安装保留原有来源。
 
 ## 启用、模块开关（`features`）与停用规则
@@ -55,11 +55,11 @@ pbot update [--workspace <目录>]
 | --- | --- |
 | `enabled: true` | 启用工作区，各模块开关省略时默认为 `true` |
 | `features.prompts: false` | 关闭工作区提示词与角色上下文注入 |
-| `features.skills: false` | 关闭工作区与内置技能注册、技能门控及 `.agents/skills/` 索引注入 |
+| `features.skills: false` | 关闭 Personal Bot 的工作区与内置方法索引及 Pi/dsh 技能注册。插件宿主仍可显示原生入口 |
 | `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`workspace_mcp_*` 桥接与 ACP `mcpServers` 透传 |
 | `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板。历史摘要仍可使用配置的 ACP 后端 |
 | `features.history: false` | 关闭跨宿主历史归档采集、摘要生成及历史查询工具（`pbot_history` / `history_search` / `history_read`） |
-| 文件不存在、缺少 `enabled` 或 `enabled: false` | 保持未启用，仅保留状态与初始化入口，宿主原生能力不受影响 |
+| 文件不存在、缺少 `enabled` 或 `enabled: false` | 工作区保持停用。CLI 可查询状态和初始化。已安装的插件可显示技能入口，新会话的 Personal Bot 方法索引为空 |
 | JSON 损坏、字段类型错误或不可读 | 保持未启用并报告具体错误，修复后重新启用 |
 
 仅使用委派时，将 `prompts`、`skills`、`mcp`、`history` 设为 `false` 并保留 `workers` 的默认值。为兼容严格校验开关的旧客户端，`init` 仅在配置中已有 `workers` 时写回此项。显式使用新开关的工作区需要支持它的客户端。
@@ -154,4 +154,4 @@ pbot update [--workspace <目录>]
 | Pi | 执行 `/reload` 或重启 Pi |
 | dsh | 重启 dsh 服务或桌面应用 |
 | Claude Code、Codex、Qoder CLI | 新主会话在 `SessionStart` 加载角色提示和技能索引。历史 hook 与 CLI/MCP 调用各自读取当前配置 |
-| Antigravity | 新会话 `SessionStart`、后续 `PreToolUse` 及 CLI/MCP 调用直接读取当前文件 |
+| Antigravity | 原生技能入口随插件加载。新会话 `SessionStart` 按当前配置提供可调用的方法，CLI/MCP 调用各自读取配置 |

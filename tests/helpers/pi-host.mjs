@@ -39,5 +39,5 @@ export async function host(t, { prepare, enabled = true, workspaceEnabled = true
     await rm(temp, { recursive: true, force: true });
   });
   assert.deepEqual(errors, []);
-  return { root, loader, session, errors, api };
+  return { root, loader, session, errors, get api() { return api; } };
 }

@@ -6,4 +6,6 @@ Personal Bot connects Claude Code, Codex, and Qoder to shared workspace instruct
 - Upgrade with `pbot upgrade`, and inspect all hosts with `pbot doctor`.
 - In Qoder desktop, import the ZIP from `npm run pack:qoder` under **Extensions → Plugins → Add Plugins**; in Qoder IDE, import this `plugin/` directory under **Settings → Plugins** with **Project** scope.
 
+The plugin provides native entries for `project-maintenance` and `provider-connections`. Each entry uses the matching method from the current session when workspace skills are enabled.
+
 Open a workspace and run `pbot init` to create `.pbot/config.json`.

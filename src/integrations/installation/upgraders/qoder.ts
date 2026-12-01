@@ -32,13 +32,20 @@ export const qoderUpgrader: HostUpgrader = {
     const current = checkInstalledVersion(this.host, targetScope, currentEntry.version, context.targetVersion, Boolean(context.forcePlugins) || !scopeAligned);
     if (current) return current;
 
-    await ensureQoderScopedMarketplace(context, cli, targetScope);
+    if (context.developmentPackage) {
+      await context.run(cli, ["plugin", "marketplace", "add", context.developmentPackage, "--scope",
+        targetScope === "project" ? "local" : targetScope], context.workspace);
+    } else {
+      await ensureQoderScopedMarketplace(context, cli, targetScope);
+    }
+    // Qoder keeps a snapshot even for a directory marketplace.
     await context.run(cli, ["plugin", "marketplace", "update", qoderMarketplace], context.workspace);
-    await uninstallAllQoderScopes(context, cli);
+    if (!context.developmentPackage || !scopeAligned || context.forcePlugins) await uninstallAllQoderScopes(context, cli);
     await context.run(cli, ["plugin", "install", qoderPluginId, "--scope", targetScope, "--json"], context.workspace);
     const updated = (await listQoderPlugins(context, cli)).find(entry => entry.id === qoderPluginId && entry.scope === targetScope);
     if (!updated) throw new Error(`无法确认 ${qoderPluginId} 在 ${targetScope} 作用域的安装版本。`);
-    const result = marketplaceUpdate(this.host, targetScope, currentEntry.version, updated.version, context.targetVersion, "重启 Qoder CLI 会话使新版本生效。");
+    const result = marketplaceUpdate(this.host, targetScope, currentEntry.version, updated.version, context.targetVersion,
+      "重启 Qoder CLI 会话使新版本生效。", Boolean(context.developmentPackage && context.forcePlugins));
     if (!scopeAligned && result.state === "up-to-date") {
       return { ...result, state: "updated", detail: `已迁移到 ${targetScope} 作用域（${result.version}）。`, nextStep: "重启 Qoder CLI 会话使新版本生效。" };
     }

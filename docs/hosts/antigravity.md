@@ -23,7 +23,8 @@ pbot status
 
 ## 资料、技能与互补协作
 
-- **上下文与技能注入**：插件不声明静态 `skills/` 目录；已启用工作区在 `SessionStart` 一次性通过 `injectSteps` 注入公共工作约定、`.pbot/AGENTS.md`、协调者职责、工作区 `agents/coordinator.md`、`.pbot/skills/` 及内置专业技能（`project-maintenance`、`provider-connections`）索引和 `workspaceRoot`/`resourceRoot`。未启用或多目录会话无法确定唯一根目录时，hook 静默放行，MCP 返回空工具列表与空指令。
+- **原生技能**：安装插件后，agy 会列出 `project-maintenance` 和 `provider-connections`。在新会话中输入 `/project-maintenance` 或 `/provider-connections` 即可调用。技能入口读取当前会话索引中的同名方法，优先使用工作区 `.pbot/skills/` 中的定义。
+- **会话索引**：`SessionStart` 在工作区启用且 `features.skills` 打开时提供技能正文的路径。关闭技能后，新会话仍能看到插件入口，但没有可调用的方法。工作区配置变更后请打开新会话。
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主子任务与多成员协作直接使用 Antigravity 原生 `invoke_subagent`（`self`、`research` 等）与 `/swarm`，Personal Bot 不注入自定义静态 agent 也不改写 `invoke_subagent` 参数；
   - 跨 Harness 调度（调用 `claude`、`codex`、`pi`、`dsh` 或自定义 ACP 目标）通过插件内置 `mcp_config.json` 挂载的 `pbot` stdio MCP 服务（`worker_*` 工具集）完成，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。

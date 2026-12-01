@@ -15,6 +15,18 @@
 
 完整构建与 `prepack` 共用 `build:lib`。宿主 SDK 保持 optional peer，Pi 直接加载 `src`。在 Linux 或 macOS 上使用最新版 Node.js 和宿主 CLI。
 
+## 安装本地开发版 CLI
+
+在仓库根目录运行 `npm run dev:install`。脚本打包当前工作树，然后用 npm 将开发包安装为全局 `pbot`。例如，仓库版本为 `0.4.12` 时，开发包、包内插件和最低 CLI 版本均为 `0.4.12-dev`。后缀只写入临时打包目录。普通 `npm pack` 使用仓库版本。同一工作树修改后可再次运行安装脚本。
+
+要单独生成 tarball，运行 `npm run pack:dev`，默认输出到当前仓库目录。SemVer 将 `0.4.12-dev` 排在 `0.4.12` 之前。调试要求同号正式版的宿主启动器时，加载开发包内匹配的插件。例如 Claude 可用 `claude --plugin-dir "$(npm root -g)/personal-bot/plugin"`。
+
+用 `command -v pbot` 确认终端使用脚本输出的路径。使用同一全局 CLI 的宿主在下次启动时会用到开发包。要切回 npm 发布版，运行 `npm install -g personal-bot@latest`。测试宿主安装和升级时，使用独立的宿主配置和工作区。
+
+- `install pi` 和 `install dsh` 从 npm 安装。Claude、Codex、Qoder 使用宿主市场。Antigravity 使用当前 CLI 包内的 `lib/antigravity-plugin/`。部分宿主在项目级安装时也会移除其他作用域的旧安装或调整用户配置。
+- 在目标工作区运行 `pbot update`，开发版 CLI 会用自身携带的包升级已安装的宿主插件。Pi 和 dsh 记录本机 npm 包路径，Antigravity 安装包内插件，Codex 在本次安装中使用本地市场。Claude 和 Qoder 登记本地市场，项目安装将该来源写入个人的 `local` 设置。同版本重新打包后，可用 `--force-plugins` 刷新插件。正式版 CLI 的默认目标是 npm 的 `latest`，两种 CLI 均支持 `--version` 显式指定目标。
+- 要把项目插件也切回官方来源，在原工作区用 `claude plugin marketplace add realqiyan/personal-bot --scope local` 和 `qodercli plugin marketplace add realqiyan/personal-bot --scope local` 切回 Git 市场，再用官方 CLI 对需要恢复的宿主运行 `pbot install <宿主>`。用户级市场安装使用 `--scope user`。
+
 ## 插件校验与安装包检查
 
 先 `npm pack`，使用生成的实际 tarball 检查交付路径；开发用 `npm-shrinkwrap.json` 不进入发布包。

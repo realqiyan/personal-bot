@@ -14,11 +14,14 @@ export function checkInstalledVersion(host: string, scope: string, version: stri
 }
 
 export function marketplaceUpdate(host: string, scope: string, previousVersion: string | undefined,
-  version: string | undefined, targetVersion: string, nextStep: string): HostUpgradeResult {
+  version: string | undefined, targetVersion: string, nextStep: string, refreshed = false): HostUpgradeResult {
   if (!version || !valid(version)) throw new Error(`无法确认 ${host} 在 ${scope} 作用域的市场安装版本。`);
   const result = { host, scope, version, ...(previousVersion ? { previousVersion } : {}) };
   if (version !== targetVersion) {
     return { ...result, state: "failed", detail: `市场更新后安装的是 ${version}，目标版本为 ${targetVersion}。` };
+  }
+  if (version === previousVersion && refreshed) {
+    return { ...result, state: "updated", detail: `已刷新本地开发插件 ${version}。`, nextStep };
   }
   return version === previousVersion
     ? { ...result, state: "up-to-date", detail: `已是市场版本 ${version}。` }

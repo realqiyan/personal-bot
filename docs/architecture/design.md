@@ -52,7 +52,7 @@
 
 - **Pi**：`session_start` 读取配置，按 `features.history` 注册 `pbot_history`，按 `features.workers` 通过 `pi.registerMcpServer("pbot", ...)` 挂载 `lib/extension/mcp.js`（注入 `PBOT_WORKSPACE_ROOT`、`PBOT_MCP_AGENT_DIR` 与当前 `PBOT_MCP_SESSION_ID`），并在 `before_agent_start` 刷新工作区上下文。`/pbot` 保留 `init`、`status`、`history` 与 `worker`（共享同一会话归属），工作区外写入触发安全确认队列。关闭或重载时自动注销 MCP 服务并清理资源。
 - **dsh**：按根 Agent 的原始 `cwd` 读取配置。根会话与 ACP 成员按开关挂载角色和技能。技能提供者在独立 Cordis 作用域等待 `skills` 服务，其他功能可先启动。工作区外写保护绑定实例，历史开启时注册 `pbot_history` 并采集根会话问答。委派开启时通过 `@deepseek-ai/dsh-mcp-client` 挂载同一 `lib/extension/mcp.js`（暴露 `mcp__pbot__worker_*`）。Web 工作台仅保留**工作区**与**历史**两页，经原生 Typert Remote（`snapshot`、`history`）查询，不增设 HTTP 服务；聊天命令为 `/pbot`、`status`、`init`、`history`、`worker`。
-- **轻插件宿主（Claude Code、Antigravity、Codex、Qoder CLI 及后续扩展）**：由 `plugin-runtime.ts` 通过 `PluginHostAdapter` 处理无状态 command hook（上下文与技能索引注入、`raw` 历史采集）及 `init`/`status` CLI，不静态声明包内技能，停用或无法确定唯一根目录时直接放行。跨 Harness 调度与只读跨宿主历史查询由宿主挂载 `lib/extension/mcp.js` 完成（未绑定或停用时返回空工具列表与空指令）。不设自定义面板，也不拦截宿主原生 subagent。
+- **轻插件宿主（Claude Code、Antigravity、Codex、Qoder CLI 及后续扩展）**：由 `plugin-runtime.ts` 通过 `PluginHostAdapter` 处理无状态 command hook（上下文与技能索引注入、`raw` 历史采集）及 `init`/`status` CLI。四个内置插件宿主的原生技能入口通过会话索引定位正文。工作区停用或无法确定唯一根目录时直接放行。跨 Harness 调度与只读跨宿主历史查询由宿主挂载 `lib/extension/mcp.js` 完成（未绑定或停用时返回空工具列表与空指令）。不设自定义面板，也不拦截宿主原生 subagent。
 
 ## 工作区 worker 模板
 
@@ -113,7 +113,7 @@ Pi 和 dsh 将主工作区的运行根和会话 ID 传给挂载的 MCP，聊天�
 
 `bin/pbot.mjs` 直接委派给独立打包的 `lib/extension/cli.js`，由 `src/extension/cli/index.ts` 统一负责参数提取（`--workspace`、`--json`、`--help`）、本地探针（`--version`、`--at-least`）、工作区版本自动更新中间件与声明式命令分发：
 - `pbot init|status` 初始化或查看工作区。`pbot doctor` 列出本机宿主的安装作用域和版本。`pbot history status|list|summary|migrate|search|read` 与 Pi/dsh 共用 `src/extension/history/command.ts`。根目录、精确版本和输出契约见[历史与 CLI 指南](../guides/history.md)。
-- `pbot upgrade|update [--workspace <dir>] [--version <ver>] [--hosts <h1,h2>] [--dsh-profile <name>] [--force-plugins] [--json]` 使用同一目标版本更新全局 CLI 与所有选定宿主。Pi、dsh、Antigravity 从 npm 安装，Claude、Codex、Qoder 从已登记的市场更新。命令回读并核对实际安装版本。
+- `pbot upgrade|update [--workspace <dir>] [--version <ver>] [--hosts <h1,h2>] [--dsh-profile <name>] [--force-plugins] [--json]` 使用同一目标版本更新全局 CLI 与所有选定宿主。正式版从 npm 和宿主市场更新，开发版默认将已安装的 CLI 包作为各宿主的安装来源。命令回读并核对实际安装版本。
 - `pbot mcp [list|add|remove ...]`：无参数时运行独立打包的 `lib/extension/mcp.js` 供任意 MCP 客户端连接；带子命令时管理工作区 `.pbot/mcp.json`。
 - `pbot plugin <host> hook|init|status`：经 `PluginHostRegistry` 运行轻插件宿主的无状态 hook 或工作区命令。
 - `pbot install <host|all> [--workspace <dir>] [--dsh-profile <name>] [--json]`：经 `HostInstallerRegistry` 为指定宿主或本机已安装的各宿主统一安装插件。

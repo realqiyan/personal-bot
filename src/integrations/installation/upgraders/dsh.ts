@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { valid } from "semver";
 import { object } from "../../../common/json.js";
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
 import { checkInstalledVersion } from "../upgrade-version.js";
 
-export function parseDshVersion(raw: string): string | undefined {
+export async function readDshVersion(raw: string): Promise<string | undefined> {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   const parsed: unknown = JSON.parse(trimmed);
@@ -14,6 +16,14 @@ export function parseDshVersion(raw: string): string | undefined {
     if (!object(deps)) continue;
     const pkg = deps["personal-bot"];
     if (object(pkg) && typeof pkg.version === "string" && valid(pkg.version)) return pkg.version;
+    if (object(pkg) && typeof pkg.version === "string" && pkg.version.startsWith("file:") &&
+      typeof pkg.path === "string" && isAbsolute(pkg.path)) {
+      const installed: unknown = JSON.parse(await readFile(join(pkg.path, "package.json"), "utf8"));
+      if (object(installed) && installed.name === "personal-bot" && typeof installed.version === "string" && valid(installed.version)) {
+        return installed.version;
+      }
+      throw new Error("无法确认 dsh 本地 personal-bot 包的版本。");
+    }
   }
   return undefined;
 }
@@ -32,7 +42,7 @@ export const dshUpgrader: HostUpgrader = {
         detail: "未找到 dsh CLI（dsh），已跳过。",
       };
     }
-    const readVersion = async () => parseDshVersion(await context.run(dsh,
+    const readVersion = async () => readDshVersion(await context.run(dsh,
       ["plugin", "--profile", profile, "list", "personal-bot", "--json"], context.workspace));
     let installedVersion: string | undefined;
     try {
@@ -53,10 +63,12 @@ export const dshUpgrader: HostUpgrader = {
         detail: `dsh profile "${profile}" 中未安装 personal-bot，已跳过。`,
       };
     }
-    const current = checkInstalledVersion(this.host, scope, installedVersion, context.targetVersion);
+    const current = checkInstalledVersion(this.host, scope, installedVersion, context.targetVersion,
+      Boolean(context.developmentPackage && context.forcePlugins));
     if (current) return current;
     try {
-      await context.run(dsh, ["plugin", "--profile", profile, "update", `personal-bot@${context.targetVersion}`], context.workspace);
+      const operation = context.developmentPackage ? ["add", "file:" + context.developmentPackage] : ["update", `personal-bot@${context.targetVersion}`];
+      await context.run(dsh, ["plugin", "--profile", profile, ...operation], context.workspace);
     } catch (error) {
       return {
         host: this.host,

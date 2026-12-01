@@ -2,11 +2,48 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { packageRoot, rpcWorkspace } from "../helpers/pi-rpc.mjs";
 
 const exec = promisify(execFile);
+
+test("the development tarball labels its CLI and bundled plugins without changing the checkout version", async t => {
+  const { temp, root: workspace } = await rpcWorkspace(t);
+  const manifestAt = async path => JSON.parse(await readFile(path, "utf8"));
+  const base = (await manifestAt(join(packageRoot, "package.json"))).version;
+  const version = base + "-dev";
+  // The suite already built lib. Run the actual packer offline against those artifacts.
+  const env = { HOME: temp, PATH: [join(packageRoot, "node_modules/.bin"), process.env.PATH].join(delimiter),
+    npm_config_offline: "true", npm_config_ignore_scripts: "true" };
+  await exec(process.execPath, [join(packageRoot, "scripts/pack-dev.mjs"), temp], { env });
+  await exec("tar", ["-xzf", join(temp, `personal-bot-${version}.tgz`), "-C", temp]);
+  const packed = join(temp, "package");
+  for (const path of ["package.json", "lib/antigravity-plugin/plugin.json", "lib/antigravity-plugin/package.json",
+    "plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json", "plugin/.qoder-plugin/plugin.json"]) {
+    assert.equal((await manifestAt(join(packed, path))).version, version);
+  }
+  assert.equal((await readFile(join(packed, "plugin/min-cli-version"), "utf8")).trim(), version);
+  const cli = join(packed, "bin/pbot.mjs");
+  assert.equal((await exec(process.execPath, [cli, "--version"])).stdout.trim(), version);
+  const update = async args => JSON.parse((await exec(process.execPath, [cli, "update", "--hosts", "pi", "--json", ...args],
+    { cwd: workspace, env })).stdout);
+  const development = await update([]);
+  assert.equal(development.targetVersion, version);
+  assert.equal(development.cli.state, "up-to-date");
+  assert.equal(development.results[0].state, "skipped");
+  assert.equal(development.ok, true);
+  await exec("pi", ["install", "npm:personal-bot@" + pathToFileURL(packed).href], { cwd: workspace, env });
+  const refreshed = await update(["--scope", "user", "--force-plugins"]);
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.results[0].state, "updated");
+  assert.equal(refreshed.results[0].version, version);
+  await exec(process.execPath, [cli, "--at-least", version]);
+  await assert.rejects(exec(process.execPath, [cli, "--at-least", base]), { code: 1 });
+  assert.equal((await manifestAt(join(packageRoot, "package.json"))).version, base);
+  await exec(process.execPath, [join(packageRoot, "bump-version.mjs"), "--check"]);
+});
 
 test("smoke: loading the source package enables Personal Bot without creating workspace files", { timeout: 30_000 }, async t => {
   const workspace = await rpcWorkspace(t);

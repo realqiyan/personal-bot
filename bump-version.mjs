@@ -32,21 +32,16 @@ function nextRelease(current, arg) {
   return arg;
 }
 
-async function releaseFiles(pkg, version) {
+export async function packageReleaseFiles(directory, pkg, version) {
+  const read = path => readFile(join(directory, path), "utf8");
   const files = new Map();
-  const lock = JSON.parse(await read("npm-shrinkwrap.json"));
-  if (lock.name !== pkg.name || lock.packages[""].name !== pkg.name) throw new Error("锁文件的包名不匹配");
-  lock.version = lock.packages[""].version = version;
-  lock.packages[""].engines = pkg.engines;
-  files.set("npm-shrinkwrap.json", json(lock));
-
   const config = { ...pkg.config, pluginVersion: version, pluginMinCliVersion: version };
   const launch = (await read("plugin/bin/launch.sh")).trimEnd();
   const metadata = { name: pkg.name, version, description: pkg.description };
   const claudePath = ".claude-plugin/plugin.json";
   const { skills: _claudeSkills, ...claude } = { ...JSON.parse(await read(claudePath)), ...metadata };
   claude.engines = { ...claude.engines, "claude-code": pkg.engines["claude-code"] };
-  files.set(claudePath, json({ ...claude, hooks: "./plugin/hooks/hooks.json", mcpServers: { pbot: {
+  files.set(claudePath, json({ ...claude, skills: ["./plugin/skills/"], hooks: "./plugin/hooks/hooks.json", mcpServers: { pbot: {
     command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/lib/extension/mcp.js"], env: { PBOT_HOST: "claude" },
   } } }));
   const marketPath = ".claude-plugin/marketplace.json";
@@ -58,8 +53,8 @@ async function releaseFiles(pkg, version) {
   files.set("plugin/min-cli-version", version + "\n");
   for (const host of ["codex", "qoder"]) {
     const manifest = `.${host}-plugin/plugin.json`;
-    files.set(manifest, json({ ...metadata, hooks: `./plugin/hooks/${host}.json`, mcpServers: `./plugin/mcp/${host}.json` }));
-    files.set(`plugin/${manifest}`, json({ ...metadata, hooks: `./hooks/${host}.json`, mcpServers: `./mcp/${host}.json` }));
+    files.set(manifest, json({ ...metadata, skills: "./plugin/skills/", hooks: `./plugin/hooks/${host}.json`, mcpServers: `./plugin/mcp/${host}.json` }));
+    files.set(`plugin/${manifest}`, json({ ...metadata, skills: "./skills/", hooks: `./hooks/${host}.json`, mcpServers: `./mcp/${host}.json` }));
     // Codex's legacy MCP args lack plugin-root expansion. Both hosts can launch from the workspace.
     files.set(`plugin/mcp/${host}.json`, json({ mcpServers: { pbot: {
       command: "sh", args: ["-c", launch, "pbot", "mcp"], env: { PBOT_HOST: host, PBOT_PLUGIN_VERSION: version },
@@ -74,8 +69,13 @@ async function releaseFiles(pkg, version) {
 async function synchronize(arg) {
   const pkg = JSON.parse(await read("package.json"));
   const version = nextRelease(pkg.version, arg);
+  const lock = JSON.parse(await read("npm-shrinkwrap.json"));
+  if (lock.name !== pkg.name || lock.packages[""].name !== pkg.name) throw new Error("锁文件的包名不匹配");
+  lock.version = lock.packages[""].version = version;
+  lock.packages[""].engines = pkg.engines;
+  const files = new Map([["npm-shrinkwrap.json", json(lock)], ...await packageReleaseFiles(root, pkg, version)]);
   const changes = new Map();
-  for (const [path, content] of await releaseFiles(pkg, version)) {
+  for (const [path, content] of files) {
     const previous = await read(path).catch(error => { if (error.code !== "ENOENT") throw error; });
     if (content !== previous) changes.set(path, content);
   }
@@ -103,10 +103,10 @@ async function synchronize(arg) {
   console.log(`Personal Bot ${version} (${changes.size} files updated)`);
 }
 
-const [arg, ...extra] = process.argv.slice(2);
-if (arg === "--help" && !extra.length) console.log(usage);
-else if (!arg || extra.length) { console.error(usage); process.exitCode = 2; }
-else {
+if (import.meta.main) {
+  const [arg, ...extra] = process.argv.slice(2);
+  if (arg === "--help" && !extra.length) { console.log(usage); process.exit(0); }
+  if (!arg || extra.length) { console.error(usage); process.exit(2); }
   try {
     if (arg === "--check") await synchronize(arg);
     else {

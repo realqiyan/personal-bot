@@ -33,7 +33,9 @@ try {
   const { mcpServers } = JSON.parse(await readFile(join(gitPlugin, ".mcp.json"), "utf8"));
   assert.equal(plugin.version, manifest.version);
   await stat(join(gitPlugin, "bin/pbot.sh"));
-  assert.equal(plugin.skills, undefined);
+  for (const name of ["project-maintenance", "provider-connections"]) {
+    await stat(join(gitPlugin, "skills", name, "SKILL.md"));
+  }
   assert.equal(plugin.types, undefined);
   assert.equal(hooks.modules, undefined);
   for (const path of ["lib/claude.js", "lib/extension/mcp.js", "lib/extension/acp-worker.js", "resources/skills/provider-connections/SKILL.md"]) {

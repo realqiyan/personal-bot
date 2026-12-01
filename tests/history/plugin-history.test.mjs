@@ -105,6 +105,8 @@ test("Claude and Antigravity hooks record raw history, Pi summarizes cross-host 
   // 2. Antigravity Stop hook reads transcript_full.jsonl (falling back from truncated transcript.jsonl).
   const transcriptPath = join(logsDir, "transcript.jsonl");
   const fullPath = join(logsDir, "transcript_full.jsonl");
+  // Both sessions contribute to the same UTC monthly summary.
+  const sessionDay = searchWorkspaceHistory(workspace, { host: "claude" }).matches[0].from.slice(0, 10);
   const transcriptLines = [];
   for (let i = 1; i <= 4; i++) {
     const base = (i - 1) * 3;
@@ -112,14 +114,14 @@ test("Claude and Antigravity hooks record raw history, Pi summarizes cross-host 
       step_index: base,
       source: "USER_EXPLICIT",
       type: "USER_INPUT",
-      created_at: `2026-11-27T10:0${i}:00Z`,
+      created_at: `${sessionDay}T10:0${i}:00Z`,
       content: `<USER_REQUEST>\nAntigravity 问题 ${i}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>ignored</ADDITIONAL_METADATA>`,
     }));
     transcriptLines.push(JSON.stringify({
       step_index: base + 1,
       source: "MODEL",
       type: "PLANNER_RESPONSE",
-      created_at: `2026-11-27T10:0${i}:05Z`,
+      created_at: `${sessionDay}T10:0${i}:05Z`,
       content: "中间思考调用工具",
       tool_calls: [{ name: "read_file", args: { Path: "a.txt" } }],
     }));
@@ -127,7 +129,7 @@ test("Claude and Antigravity hooks record raw history, Pi summarizes cross-host 
       step_index: base + 2,
       source: "MODEL",
       type: "PLANNER_RESPONSE",
-      created_at: `2026-11-27T10:0${i}:10Z`,
+      created_at: `${sessionDay}T10:0${i}:10Z`,
       content: `Antigravity 完整答复 ${i}`,
     }));
   }
