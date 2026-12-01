@@ -254,9 +254,11 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pbot native plugin ")));
     t.after(() => rm(root, { recursive: true, force: true }));
     const workspace = join(root, "workspace");
+    const cliBin = join(root, "bin");
     await mkdir(workspace);
-    await symlink(resolve("bin/pbot.mjs"), join(root, "pbot"));
-    const env = { PATH: root + ":" + process.env.PATH, npm_config_offline: "true", HOME: root, CODEX_HOME: join(root, "codex") };
+    await mkdir(cliBin);
+    await symlink(resolve("bin/pbot.mjs"), join(cliBin, "pbot"));
+    const env = { PATH: cliBin + ":" + process.env.PATH, npm_config_offline: "true", HOME: root, CODEX_HOME: join(root, "codex") };
     const run = args => execFileSync(executable, args, { env, cwd: workspace, encoding: "utf8", timeout: 30000 });
     if (host === "codex") await mkdir(env.CODEX_HOME);
     try { run(["--version"]); }
