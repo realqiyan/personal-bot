@@ -1,4 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
+import type { ReadableStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
@@ -23,6 +26,18 @@ interface JsonRpcResponse {
   id?: string | number | null;
   result?: unknown;
   error?: { code?: number; message?: string; data?: unknown };
+}
+
+function serverRequestReply(message: Record<string, unknown>) {
+  if (typeof message.method !== "string" || (typeof message.id !== "number" && typeof message.id !== "string")) return;
+  const reply = message.method === "ping"
+    ? { result: {} }
+    : { error: { code: -32601, message: "Method not found" } };
+  return { jsonrpc: "2.0", id: message.id, ...reply };
+}
+
+function isResponse(value: unknown, expectedId: number): value is JsonRpcResponse {
+  return object(value) && value.id === expectedId && value.method === undefined && ("result" in value || "error" in value);
 }
 
 interface DownstreamClient {
@@ -115,7 +130,13 @@ class StdioMcpClient implements DownstreamClient {
       if (!line) continue;
       let parsed: unknown;
       try { parsed = JSON.parse(line); } catch { continue; }
-      if (!object(parsed) || typeof parsed.id !== "number") continue;
+      if (!object(parsed)) continue;
+      if (typeof parsed.method === "string") {
+        const reply = serverRequestReply(parsed);
+        if (reply) this.#child.stdin.write(JSON.stringify(reply) + "\n");
+        continue;
+      }
+      if (typeof parsed.id !== "number" || !("result" in parsed || "error" in parsed)) continue;
       const entry = this.#pending.get(parsed.id);
       if (!entry) continue;
       this.#pending.delete(parsed.id);
@@ -174,24 +195,26 @@ class StdioMcpClient implements DownstreamClient {
   }
 }
 
-function parseSseJsonRpc(body: string, expectedId: number): JsonRpcResponse | undefined {
-  const blocks = body.split(/\r?\n\r?\n/);
-  let fallback: JsonRpcResponse | undefined;
-  for (const block of blocks) {
-    const dataLines = block.split(/\r?\n/)
-      .filter(line => line.startsWith("data:"))
-      .map(line => line.slice(5).trimStart());
-    if (!dataLines.length) continue;
-    const payload = dataLines.join("\n").trim();
-    if (!payload || payload === "[DONE]") continue;
-    let parsed: unknown;
-    try { parsed = JSON.parse(payload); } catch { continue; }
-    if (!object(parsed)) continue;
-    const message = parsed as JsonRpcResponse;
-    if (message.id === expectedId) return message;
-    if (message.result !== undefined || message.error !== undefined) fallback = message;
+/** Consume events as they arrive, since the peer can wait for a client response before sending its result. */
+async function* sseMessages(response: Response): AsyncGenerator<unknown> {
+  if (!response.body) return;
+  const stream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+  const lines = createInterface({ input: stream, crlfDelay: Infinity });
+  let data: string[] = [];
+  try {
+    for await (const line of lines) {
+      if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+      else if (line === "" && data.length) {
+        const event = data.join("\n");
+        data = [];
+        if (!event || event === "[DONE]") continue;
+        yield JSON.parse(event);
+      }
+    }
+  } finally {
+    lines.close();
+    stream.destroy();
   }
-  return fallback;
 }
 
 class HttpMcpClient implements DownstreamClient {
@@ -199,6 +222,7 @@ class HttpMcpClient implements DownstreamClient {
   readonly #server: ResolvedWorkspaceMcpHttpServer;
   #nextId = 1;
   #sessionId: string | undefined;
+  #expired = false;
   readonly #lifetime = new AbortController();
 
   constructor(server: ResolvedWorkspaceMcpHttpServer, fingerprint: string) {
@@ -207,7 +231,7 @@ class HttpMcpClient implements DownstreamClient {
   }
 
   get alive(): boolean {
-    return !this.#lifetime.signal.aborted;
+    return !this.#expired && !this.#lifetime.signal.aborted;
   }
 
   #headers(): Record<string, string> {
@@ -219,54 +243,58 @@ class HttpMcpClient implements DownstreamClient {
     };
   }
 
+  async #post(message: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
+    const session = this.#sessionId;
+    const response = await fetch(this.#server.url, {
+      method: "POST", headers: this.#headers(), body: JSON.stringify(message), signal,
+    });
+    if (session && response.status === 404) this.#expired = true;
+    const assigned = response.headers.get("mcp-session-id");
+    if (response.ok && assigned) this.#sessionId = assigned;
+    return response;
+  }
+
   async notifyInitialized(): Promise<void> {
     // Streamable HTTP servers may reply 202/204/405 to notifications.
     try {
-      await fetch(this.#server.url, {
-        method: "POST",
-        headers: this.#headers(),
-        body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
-        signal: AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(Math.min(this.#server.timeout * 1000, 10_000))]),
-      });
+      await this.#post({ jsonrpc: "2.0", method: "notifications/initialized" },
+        AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(Math.min(this.#server.timeout * 1000, 10_000))]));
     } catch { /* Non-fatal per Streamable HTTP compatibility. */ }
   }
 
   async request(method: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
     requireThat(this.alive, `MCP 服务 "${this.#server.name}" 连接已关闭。`);
     const id = this.#nextId++;
-    const response = await fetch(this.#server.url, {
-      method: "POST",
-      headers: this.#headers(),
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-      signal: AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(this.#server.timeout * 1000), ...(signal ? [signal] : [])]),
-    });
-    const session = response.headers.get("mcp-session-id");
-    if (session) this.#sessionId = session;
-    const text = await response.text();
+    const deadline = AbortSignal.any([this.#lifetime.signal, AbortSignal.timeout(this.#server.timeout * 1000), ...(signal ? [signal] : [])]);
+    const response = await this.#post({ jsonrpc: "2.0", id, method, params }, deadline);
     if (!response.ok) {
-      throw new Error(`MCP 服务 "${this.#server.name}" HTTP ${response.status}：${text.slice(0, 500)}`);
+      throw new Error(`MCP 服务 "${this.#server.name}" HTTP ${response.status}：${(await response.text()).slice(0, 500)}`);
     }
     const contentType = response.headers.get("content-type") ?? "";
     let parsed: JsonRpcResponse | undefined;
     if (contentType.includes("text/event-stream")) {
-      parsed = parseSseJsonRpc(text, id);
-    } else if (text.trim()) {
-      const raw: unknown = JSON.parse(text);
-      if (Array.isArray(raw)) {
-        parsed = raw.find(item => object(item) && item.id === id) as JsonRpcResponse | undefined;
-      } else if (object(raw)) {
-        parsed = raw as JsonRpcResponse;
+      for await (const message of sseMessages(response)) {
+        if (isResponse(message, id)) { parsed = message; break; }
+        const reply = object(message) && serverRequestReply(message);
+        if (reply) {
+          const accepted = await this.#post(reply, deadline);
+          await accepted.body?.cancel();
+          requireThat(accepted.ok, `MCP 服务 "${this.#server.name}" 未接受客户端响应（HTTP ${accepted.status}）。`);
+        }
       }
+    } else {
+      const raw: unknown = await response.json();
+      parsed = (Array.isArray(raw) ? raw : [raw]).find(item => isResponse(item, id));
     }
-    requireThat(parsed !== undefined, `MCP 服务 "${this.#server.name}" 返回空响应（${method}）。`);
+    requireThat(parsed !== undefined, `MCP 服务 "${this.#server.name}" 没有返回该请求的响应（${method}）。`);
     if (parsed.error) throw rpcError(this.#server.name, method, parsed.error);
     return parsed.result;
   }
 
   async close(): Promise<void> {
-    if (!this.alive) return;
+    if (this.#lifetime.signal.aborted) return;
     this.#lifetime.abort();
-    if (this.#sessionId) {
+    if (this.#sessionId && !this.#expired) {
       try {
         await fetch(this.#server.url, {
           method: "DELETE",

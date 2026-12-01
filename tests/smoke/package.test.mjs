@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -90,6 +90,7 @@ test("smoke: packed sources load tools and the standalone CLI without dist or in
   assert.deepEqual(await readdir(workspace.root), [".pbot"]);
   await assert.rejects(readdir(join(packed, "node_modules")), { code: "ENOENT" });
   const manifest = JSON.parse(await readFile(join(packed, "package.json"), "utf8"));
+  await access(join(packed, "AGENTS.md"));
   const cli = (...args) => exec(process.execPath, [join(packed, "bin/pbot.mjs"), ...args], {
     cwd: workspace.root, env: { HOME: temp, PATH: "/usr/bin:/bin", npm_config_offline: "true" },
   });

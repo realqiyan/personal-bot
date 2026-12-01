@@ -144,6 +144,8 @@ test("workspace MCP config validates reserved names, env templates, and skills d
   await mkdir(join(root, ".agents/skills/beta"), { recursive: true });
   await writeFile(join(root, ".agents/skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: >-\n  Multi-line\n  description\n---\nBody\n");
   await writeFile(join(root, ".agents/skills/beta/SKILL.md"), '---\nname: "beta"\ndescription: "Single line"\n---\nBody\n');
+  await mkdir(join(root, ".agents/skills/broken"), { recursive: true });
+  await writeFile(join(root, ".agents/skills/broken/SKILL.md"), "---\nname: broken\ndescription: [unterminated\n---\n");
   const skills = await discoverWorkspaceSkills(root);
   assert.deepEqual(skills, [
     { name: "alpha", description: "Multi-line description", path: ".agents/skills/alpha/SKILL.md" },

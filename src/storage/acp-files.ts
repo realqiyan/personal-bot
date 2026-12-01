@@ -45,7 +45,7 @@ export function acpAnswer(value: unknown): AcpAnswer {
 
 export function acpInteraction(value: unknown): AcpInteraction {
   acpInput(value);
-  requireThat(object(value), "ACP 交互请求无效。");
+  requireThat(object(value) && (value.cycleId === undefined || text(value.cycleId)), "ACP 交互请求无效。");
   if (value.kind === "permission") {
     requireThat(typeof value.description === "string" && Array.isArray(value.options) && value.options.every(option =>
       object(option) && text(option.optionId) && text(option.name) && isOneOf(option.kind, ["allow_once", "allow_always", "reject_once", "reject_always"])), "ACP 确认请求无效。");

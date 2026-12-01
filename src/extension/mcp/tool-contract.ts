@@ -163,6 +163,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
         required: ["workerId"],
         properties: {
           workerId,
+          cycleId: { type: "string", description: "长报告续读时，传上页的 cycleId 和 nextOffset。省略 cycleId 时读取最近一轮。" },
           offset: {
             type: "integer",
             minimum: 0,

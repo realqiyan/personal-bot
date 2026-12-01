@@ -115,6 +115,8 @@ const runtime = await mkdtemp(resolve(tmpdir(), "pbot-plugin-runtime-"));
 try {
   compileProject("tsconfig.claude.json", runtime);
   await buildCli(runtime);
+  await bundleNode("src/services/workspace/workspace-skills.ts", resolve(runtime, "services/workspace/workspace-skills.js"));
+  await cp(resolve(root, "node_modules/js-yaml/LICENSE"), resolve(runtime, "services/workspace/js-yaml.LICENSE"));
   await bundleNode("src/mcp.ts", resolve(runtime, "extension/mcp.js"));
   await bundleNode("src/extension/acp/worker.ts", resolve(runtime, "extension/acp-worker.js"));
   await cp(runtime, resolve(root, "lib"), { recursive: true });

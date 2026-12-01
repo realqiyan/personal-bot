@@ -8,15 +8,15 @@
 
 **专业方法**：按任务选择的研究、计算、分析或复核方法，包含适用条件与判断依据。
 
-**Personal Bot 宿主**：用户直接与 Personal Bot 主会话交互的 AI 助手环境（如 Pi、dsh、Claude Code、Antigravity 或自定义插件宿主）。
+**Personal Bot 宿主**：用户直接与 Personal Bot 主会话交互的 AI 助手环境（如 Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 或自定义插件宿主）。
 
-**工作区**：组织资料和开展工作的目录范围。所有宿主共享业务资料与 `.pbot/config.json` 启用配置，各自管理原生会话和运行状态；Pi/dsh 维护工作区历史归档。
+**工作区**：组织资料和开展工作的目录范围。所有宿主共享业务资料与 `.pbot/config.json` 启用配置，各自管理原生会话和运行状态；已启用历史的宿主将主会话问答写入工作区归档。
 
-**原始问答归档**：Pi/dsh 保存的原始问答与已知原生分支顺序（`.pbot/history/raw/`），不含工具调用、推理与中间过程。
+**原始问答归档**：宿主保存的原始问答与已知原生分支顺序（`.pbot/history/raw/`），不含工具调用、推理与中间过程。
 
-**派生摘要归档**：从原始问答归档生成的分层摘要（`.pbot/history/summary/`），可失效重建，不修改原始问答归档。
+**派生摘要归档**：从原始问答归档生成的分层摘要（`.pbot/history/summaries/`），可失效重建，不修改原始问答归档。
 
-**历史消息树（history）**：Pi/dsh 通过 `pbot_history` 查询的原始问答归档、派生摘要归档与父子关系，只读兼容既有 Claude 归档。
+**历史消息树（history）**：由原始会话、问答与派生摘要组成。原生历史工具、MCP 和终端历史命令使用同一组节点 ID 检索与回读。
 
 **能力提供方（provider）**：通过宿主原生 CLI 或 MCP 提供查询、计算或业务操作的外部系统；代码中的 `src/services/` 则是插件自身的业务服务。
 
@@ -30,7 +30,7 @@
 
 **跨 Harness worker（`worker_*`）**：由统一 stdio MCP 服务（`lib/extension/mcp.js` / `pbot mcp`）经 ACP v1 启动与管理的独立对端 Harness 会话，以 `workerId` 标识，通过 `worker_create` / `worker_close` / `worker_request` / `worker_response` / `worker_output` / `worker_discover` 操作；Pi/dsh 另提供 `/pbot worker` 命令入口。
 
-**工作周期（cycle）**：worker 一次受管工作，以 `cycleId` 标识；结果保存为固定周期报告，通过 `worker_output` 获取与翻页。
+**工作周期（cycle）**：worker 一次受管工作，以 `cycleId` 标识。用 `worker_output` 读取最近一轮结果，长报告用返回的 `cycleId` 续读同一轮。
 
 **消息请求（request）**：以 `requestId` 标识的一条输入，按接纳、消费和完成记录状态。
 

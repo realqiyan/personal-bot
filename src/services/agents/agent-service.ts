@@ -12,6 +12,7 @@ import type {
   AgentMessage,
   AgentOptions,
   AgentOwner,
+  AgentOutput,
   AgentPendingRequest,
   AgentResponseInput,
   AgentStartOptions,
@@ -21,6 +22,21 @@ import type {
 import { acpInteractionReply } from "../../storage/acp-files.js";
 
 export type { AgentHost } from "../../model/agent.js";
+
+export function reportPage(report: string, offset: number, limit: number) {
+  requireThat(offset <= report.length, "分页位置超出报告。");
+  const end = offset + limit;
+  return { report: report.slice(offset, end), totalLength: report.length, nextOffset: end < report.length ? end : null };
+}
+
+/** Recover control roots for one native session from its shared control directory. */
+export function workerControlRoots(directory: string, sessionId: string, id?: string): string[] {
+  const files = new AgentFiles(directory);
+  const record = id ? files.optional(id, "worker.json", workerRecord) : undefined;
+  const records = id ? (record ? [record] : []) : files.list();
+  return [...new Set(records.filter(w => w.parentSessionId === sessionId &&
+    releaseLine(w.release) === releaseLine(packageVersion)).map(w => w.ownerWorkspace ?? w.workspace))];
+}
 
 /** Host-neutral lifecycle manager for cross-harness ACP workers. */
 export class AgentService {
@@ -73,7 +89,8 @@ export class AgentService {
     const starting = pending && !pending.controller.signal.aborted;
     const selection = current?.selection && Object.keys(current.selection).length ? current.selection : undefined;
     const pendingRequests: AgentPendingRequest[] = alive
-      ? this.files.pendingInteractions(w.agentId, w.generation).map(item => (
+      ? this.files.pendingInteractions(w.agentId, w.generation)
+        .filter(item => !item.cycleId || item.cycleId === current?.cycle?.cycleId).map(item => (
         item.kind === "permission"
           ? { requestId: item.requestId, kind: "permission" as const, description: item.description, options: item.options }
           : item.kind === "form"
@@ -237,7 +254,7 @@ export class AgentService {
     try { await operation; } finally { this.#launches.delete(operation); }
   }
 
-  send(id: string, text: string, delivery: AgentMessage["delivery"], owner: AgentOwner, attachments: readonly string[] = []) {
+  send(id: string, text: string, delivery: AgentMessage["delivery"], owner: AgentOwner, attachments: readonly string[] = [], requestId?: string) {
     const w = this.get(id, owner);
     return this.files.control(() => {
       const latest = this.files.worker(id);
@@ -245,7 +262,7 @@ export class AgentService {
       const view = this.view(latest, owner);
       requireThat(!(delivery === "steer" && view.state !== "idle"), "该 ACP worker 运行中不支持 steer；请用 delivery: followUp 排队。");
       const files = attachments.map(path => realpathSync(resolve(w.workspace, path)));
-      const request = this.files.enqueue(id, text, delivery, files);
+      const request = this.files.enqueue(id, text, delivery, files, requestId);
       return { ...this.view(this.files.worker(w.agentId), owner), requestId: request.requestId, messageStatus: "queued" as const };
     });
   }
@@ -265,11 +282,11 @@ export class AgentService {
     this.#starting.get(id)?.controller.abort();
   }
 
-  resume(id: string, text: string | undefined, owner: AgentOwner) {
-    return this.restart(id, owner, text);
+  resume(id: string, text: string | undefined, owner: AgentOwner, requestId?: string) {
+    return this.restart(id, owner, text, requestId);
   }
 
-  private async restart(id: string, owner: AgentOwner, text?: string) {
+  private async restart(id: string, owner: AgentOwner, text?: string, requestId?: string) {
     const w = this.get(id, owner), d = toDescriptor(w), reference = this.files.reference(id);
     this.host.available(reference.backend);
     const reserved = this.files.control(() => {
@@ -312,7 +329,7 @@ export class AgentService {
         };
         delete next.pid;
         this.files.write(id, "worker.json", next, workerRecord);
-        const request = text === undefined ? undefined : this.files.enqueue(id, text, "steer");
+        const request = text === undefined ? undefined : this.files.enqueue(id, text, "steer", [], requestId);
         reserved.pending.generation = next.generation;
         reserved.pending.stage = "launch";
         return { run: next, request };
@@ -331,13 +348,12 @@ export class AgentService {
   }
 
   cycles(id: string, owner: AgentOwner): AgentCycle[] {
-    return this.cyclesFor(this.view(this.get(id, owner), owner));
+    return this.cyclesFor(this.view(this.get(id, owner), owner), this.files.output(id));
   }
 
-  private cyclesFor(view: AgentView): AgentCycle[] {
+  private cyclesFor(view: AgentView, output: AgentOutput | undefined): AgentCycle[] {
     const id = view.agentId;
     const values: AgentCycle[] = [];
-    const output = this.files.output(id);
     if (output) {
       values.push({
         cycleId: output.cycleId,
@@ -383,48 +399,60 @@ export class AgentService {
     return values;
   }
 
-  private snapshot(worker: AgentWorkerRecord, owner: AgentOwner) {
+  private snapshot(worker: AgentWorkerRecord, owner: AgentOwner, observed?: () => AgentOutput | undefined) {
     const view = this.view(worker, owner);
-    const cycles = this.cyclesFor(view);
+    const latestOutput = this.files.output(worker.agentId);
+    const output = observed?.() ?? latestOutput;
+    const cycles = this.cyclesFor(view, output);
     const latest = cycles.at(-1);
-    return { current: latest ? { ...view, cycle: latest } : view, cycles };
+    return { current: latest ? { ...view, cycle: latest } : view, cycles, output };
   }
 
   status(id: string, owner: AgentOwner) {
     return this.snapshot(this.get(id, owner), owner).current;
   }
 
-  outputStatus(id: string, owner: AgentOwner, requestId?: string) {
+  observeOutput(id: string, owner: AgentOwner, requestId: string) {
+    this.get(id, owner);
+    return this.files.observeOutput(id, requestId);
+  }
+
+  outputStatus(id: string, owner: AgentOwner, requestId?: string, observed?: () => AgentOutput | undefined) {
     const worker = this.get(id, owner);
     // Check the inbox before the result: a finishing worker can remove its receipt between reads.
     const queued = this.files.messages(id, requestId).findLast(item => item.generation === worker.generation);
     const request = requestId ?? queued?.requestId;
-    const { current, cycles } = this.snapshot(worker, owner);
+    const { current, cycles, output } = this.snapshot(worker, owner, observed);
     const cycle = request
-      ? cycles.find(item => item.generation === current.generation && item.requestIds.includes(request))
+      ? cycles.find(item => item.requestIds.includes(request))
       : current.cycle;
     const stopped = current.state === "stopped" || current.state === "error";
     requireThat(!requestId || queued || cycle || stopped || current.state === "stopping",
       "该请求的结果已不可用。用 worker_output 读取最近一轮结果。");
     const terminal = request ? stopped && !cycle : stopped || (current.state === "idle" && !cycle);
-    return { current, cycle, terminal };
+    if (requestId && !current.cycle?.requestIds.includes(requestId)) {
+      delete current.pendingRequests;
+      delete current.cycle;
+    }
+    if (requestId && cycle && cycle.state !== "running") delete current.pendingRequests;
+    return { current, cycle, terminal, report: output?.cycleId === cycle?.cycleId ? output?.text : undefined };
   }
 
   async read(id: string, owner: AgentOwner, cycleId?: string, offset = 0, limit = 16000) {
-    const w = this.get(id, owner), cycles = this.cycles(id, owner);
+    const w = this.get(id, owner);
+    const view = this.view(w, owner);
+    const latest = this.files.output(id);
+    const output = cycleId && latest?.cycleId !== cycleId ? this.files.pagedReport(id, cycleId) : latest;
+    const cycles = this.cyclesFor(view, output);
     const c = cycleId ? cycles.find(v => v.cycleId === cycleId) : cycles.at(-1);
     requireThat(!cycleId || c, "周期不存在。");
-    const output = this.files.output(id);
     const report = c && output?.cycleId === c.cycleId ? output.text : "";
     this.check();
-    requireThat(offset <= report.length, "分页位置超出报告。");
     return {
-      ...this.view(w, owner),
+      ...view,
       ...(c ? { cycle: c } : {}),
       cycles: cycles.map(v => ({ cycleId: v.cycleId, state: v.state })),
-      report: report.slice(offset, offset + limit),
-      totalLength: report.length,
-      nextOffset: offset + limit < report.length ? offset + limit : null,
+      ...reportPage(report, offset, limit),
     };
   }
 

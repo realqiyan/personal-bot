@@ -1,32 +1,21 @@
 # 工具与执行能力
 
-Personal Bot 复用各宿主的原生 CLI、MCP、认证与权限体系，不额外包装第三方工具或自建软件权限门槛。
+## 工作区共享 MCP 工具
 
-## 责任划分
+在工作区运行 `pbot mcp list` 查看共享服务。使用 `pbot mcp add` 和 `pbot mcp remove` 更新清单。配置保存在 `.pbot/mcp.json`，凭据可以通过 `${ENV_VAR}` 从启动进程的环境读取。[配置示例与功能开关](workspace-configuration.md)
 
-| 内容 | 所有者 |
+- **Pi 和 dsh** 将启用的服务直接挂载到宿主，可直接调用对应工具。
+- **插件宿主和其他 MCP 客户端** 调用 `workspace_mcp_discover` 列出服务，再传入 `server` 读取服务说明和工具参数。将所选的 `server`、`tool` 和 `arguments` 交给 `workspace_mcp_call`。工具失败时检查返回的 `isError` 与内容。HTTP 会话过期后，下次调用会重新连接；重试前先确认前次操作的结果。
+- **ACP worker** 从执行工作区取得启用的服务。通用 ACP 程序按声明的传输能力接收服务描述，Pi 和 dsh 的受管成员使用原生挂载。
+
+宿主专用或需要交互式认证的服务可直接在宿主的 MCP 配置中管理。将同一服务配置在一个位置即可。外部系统的接入方法见 [provider-connections](../../resources/skills/provider-connections/SKILL.md)。
+
+## 任务、资料与权限
+
+| 需要 | 使用入口 |
 | --- | --- |
-| CLI 参数、校验、认证 | 原生命令与 profile |
-| 工作区共享 MCP（stdio / HTTP + 环境变量） | 工作区 `.pbot/mcp.json`（Pi/dsh 直接原生挂载；其余宿主经 `workspace_mcp_*` 桥接，二选一不重复暴露；ACP worker 自动透传） |
-| 宿主原生 MCP（全局工具、原生插件/通知、交互式 OAuth 或独占本地资源） | 当前宿主的原生 MCP（与 `.pbot/mcp.json` 单点归属、互不重复注册） |
-| 工作区共享技能 | 工作区 `.agents/skills/<name>/SKILL.md`（Pi/dsh/Antigravity/Codex/Qoder CLI 原生发现；Claude Code 与通用 ACP worker 自动注入元数据索引） |
-| 数据口径、项目约定与使用经验 | 工作区 `providers/<id>/GUIDE.md` |
-| 跨 Harness 专家委派 | 统一 stdio MCP 服务（`worker_*` 工具集） |
-| 任务范围与必要人工确认 | 用户与协调者模型 |
-| 硬性权限隔离 | 只读凭据、服务端控制或执行沙箱 |
-
-## 外部 CLI 与 MCP
-
-- **工作区共享 MCP（跨宿主业务工具）**：使用 `pbot mcp add|remove|list` 维护 `.pbot/mcp.json`，凭据用 `${ENV_VAR}` 引用。Pi/dsh 启用 `features.mcp`（默认）时直接原生挂载（不再重复暴露 `workspace_mcp_*`）；其余宿主通过 `workspace_mcp_discover` / `workspace_mcp_call` 动态调用（修改即生效），ACP worker 自动继承。
-- **宿主原生 MCP（交互式 OAuth 或全局服务）**：
-  - **Pi**：项目级外部 MCP 使用 `pi mcp add --local <server> ...`（写入 `.pi/mcp.json`），`/mcp` 查看来源与状态。
-  - **dsh**：使用原生 `@deepseek-ai/dsh-mcp-client` 与 profile 配置管理外部 MCP。
-  - **Claude Code**：使用 `claude mcp add --scope project <server> ...`（写入 `.mcp.json`），会话内 `/mcp` 核对状态。
-  - **Antigravity**：全局使用 `agy mcp add|remove|list`（管理 `~/.gemini/config/mcp_config.json`）。
-  - **其他宿主（如 Codex、Qoder CLI）**：使用对应宿主自带的原生 MCP 命令或配置入口管理。
-- 外部系统接入与排障使用工作区按需技能 [provider-connections](../../resources/skills/provider-connections/SKILL.md)。
-
-## 运行环境与可选扩展
-
-- **项目计算与脚本执行**：各宿主与 ACP worker 直接通过原生 Bash 遵循项目声明的解释器、依赖与工作目录。领域特定的计算规范或方法保存在工作区 `knowledge/` 或 `.agents/skills/` 中按需加载。
-- **可选第三方插件与调度工具**：Personal Bot 不内置第三方插件的引导与操作手册；如需周期调度、DAG 或其他外部能力，直接按上游文档在对应宿主中安装配置并使用其自身技能或工具说明。
+| 运行项目脚本或第三方 CLI | 使用宿主提供的 shell、项目解释器与原生 CLI profile |
+| 查询原始问答与摘要 | 通过宿主历史工具、MCP 工具或 CLI 查询。[历史指南](history.md) |
+| 委派给另一个 Harness | `worker_*` 工具。[跨 Harness 委派](cross-harness-workers.md) |
+| 共用供应商约定或操作方法 | 将数据口径写入 `providers/<id>/GUIDE.md`，工作区技能放在 `.pbot/skills/<name>/SKILL.md`。[模型上下文](../architecture/model-context.md) |
+| 限定执行权限 | 在实际工具、服务端、凭据或宿主沙箱中设置权限，任务范围和需要的人工确认由用户与协调者决定 |

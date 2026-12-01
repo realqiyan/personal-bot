@@ -15,6 +15,54 @@ const id = "personal-bot@personal-bot";
 const cli = resolve("bin/pbot.mjs");
 const { version } = JSON.parse(await readFile("package.json", "utf8"));
 
+test("Codex can load inline plugin settings after both project and user installation", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-codex-inline-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace");
+  const env = { HOME: root, CODEX_HOME: join(root, "codex"), PATH: process.env.PATH };
+  await mkdir(join(workspace, ".codex"), { recursive: true });
+  await mkdir(env.CODEX_HOME);
+  const run = (command, args) => execFileSync(command, args, { cwd: workspace, env, encoding: "utf8", timeout: 30_000 });
+  try { run("codex", ["--version"]); }
+  catch (error) {
+    if (error.code === "ENOENT") return t.skip("codex is not installed");
+    throw error;
+  }
+  await writeFile(join(env.CODEX_HOME, "config.toml"), `[projects.${JSON.stringify(workspace)}]\ntrust_level = "trusted"\n`);
+  run("codex", ["plugin", "marketplace", "add", resolve(".")]);
+  const file = join(workspace, ".codex/config.toml");
+  const neighbor = '"another@local" = { enabled = false } # keep this setting';
+  await writeFile(file, `[plugins]\n"${id}" = { enabled = false }\n${neighbor}\n`);
+  const list = () => JSON.parse(run("codex", ["plugin", "list", "--marketplace", "personal-bot", "--json"]));
+  const install = scope => JSON.parse(run(process.execPath, [cli, "install", "codex", "--scope", scope, "--json"]));
+  list();
+  assert.equal(install("project").ok, true);
+  assert.equal(list().installed.find(plugin => plugin.pluginId === id)?.enabled, true);
+  assert.equal(install("user").ok, true);
+  assert.equal(list().installed.find(plugin => plugin.pluginId === id)?.enabled, true);
+  const contents = await readFile(file, "utf8");
+  assert.ok(contents.includes(neighbor));
+  assert.ok(!contents.includes(id));
+
+  // A project may disable a plugin while retaining its user-level installation.
+  await writeFile(file, `[plugins."${id}"]\nenabled = false\n`);
+  assert.equal(list().installed.find(plugin => plugin.pluginId === id)?.enabled, false);
+  const bin = join(root, "doctor-bin");
+  await mkdir(bin);
+  await symlink(process.execPath, join(bin, "node"));
+  await symlink(run("which", ["codex"]).trim(), join(bin, "codex"));
+  const invoke = args => JSON.parse(execFileSync(process.execPath, [cli, ...args, "--json"], {
+    cwd: workspace, env: { ...env, PATH: bin + ":/usr/bin:/bin" }, encoding: "utf8", timeout: 30_000,
+  }));
+  const doctor = invoke(["doctor"]).hosts.find(item => item.host === "codex");
+  assert.equal(doctor.state, "not-installed");
+  const update = ["upgrade", "--hosts", "codex", "--version", version];
+  assert.equal(invoke(update).results[0].state, "skipped");
+  assert.equal(list().installed.find(plugin => plugin.pluginId === id)?.enabled, false);
+  assert.equal(invoke([...update, "--scope", "user"]).results[0].state, "updated");
+  assert.equal(list().installed.find(plugin => plugin.pluginId === id)?.enabled, true);
+});
+
 for (const host of ["claude", "codex", "qoder"]) {
   test(host + " installs the native plugin from a clean Git checkout", async t => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pbot Git market ")));

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AgentFiles, outputRecord, status } from "../../storage/agent-files.js";
+import { AgentFiles, status } from "../../storage/agent-files.js";
 import { requireThat } from "../../common/validation.js";
 import type { AcpModelSelection } from "../../model/acp.js";
 import type { AgentCycle, AgentOutput, AgentStatus } from "../../model/agent.js";
@@ -158,7 +158,7 @@ export class AgentRun {
       this.#inflight.delete(requestId);
       this.files.removeMessage(this.id, requestId);
     }
-    this.files.write(this.id, "output.json", finished, outputRecord);
+    this.files.publishOutput(this.id, finished);
     this.#current = undefined;
     delete this.#snapshot.activeRequestId;
     this.save({ state: "idle", activity: finished.state });
@@ -188,7 +188,7 @@ export class AgentRun {
         text: "",
         ...(this.#saved.cycle.error ? { error: this.#saved.cycle.error } : {}),
       };
-      this.files.write(this.id, "output.json", interrupted, outputRecord);
+      this.files.publishOutput(this.id, interrupted);
       latest = interrupted;
       for (const id of interrupted.requestIds) this.#assigned.add(id);
     }
@@ -205,7 +205,7 @@ export class AgentRun {
         text: "",
         error: "领取后执行结果不明；未重跑。",
       };
-      this.files.write(this.id, "output.json", interrupted, outputRecord);
+      this.files.publishOutput(this.id, interrupted);
       latest = interrupted;
     }
   }

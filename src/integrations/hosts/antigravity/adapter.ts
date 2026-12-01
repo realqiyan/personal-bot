@@ -14,6 +14,7 @@ function cleanUserRequest(content: string): string {
 
 export function projectAntigravityTranscript(sessionId: string, content: string, terminationReason?: string): HistorySession {
   const exchanges: HistoryExchange[] = [];
+  const observedInputs: { entryId: string; text: string }[] = [];
   const lines = content.split(/\r?\n/);
   let users: { id: string; text: string; time: string }[] = [];
   let answer: { id: string; text: string; time: string } | undefined;
@@ -41,7 +42,11 @@ export function projectAntigravityTranscript(sessionId: string, content: string,
     if (entry.type === "USER_INPUT" && typeof entry.content === "string") {
       if (answer) finish(true);
       const cleaned = cleanUserRequest(entry.content);
-      if (cleaned) users.push({ id: `agy:${stepIndex}`, text: cleaned, time });
+      if (cleaned) {
+        const id = `agy:${stepIndex}`;
+        users.push({ id, text: cleaned, time });
+        observedInputs.push({ entryId: id, text: cleaned });
+      }
     } else if (entry.type === "PLANNER_RESPONSE" && users.length) {
       const hasToolCalls = Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0;
       const text = typeof entry.content === "string" ? entry.content.trim() : "";
@@ -52,7 +57,14 @@ export function projectAntigravityTranscript(sessionId: string, content: string,
   }
   const completed = Boolean(answer) && (!terminationReason || terminationReason === "NO_TOOL_CALL");
   finish(completed);
-  return { sessionId, name: "", branches: exchanges.length ? [exchanges] : [] };
+  return {
+    sessionId,
+    name: "",
+    branches: exchanges.length ? [exchanges] : [],
+    observedInputs,
+    // An earlier Stop can end on a user step that now belongs to a longer exchange.
+    supersededEntryIds: exchanges.flatMap(exchange => exchange.entryIds.slice(0, -1)),
+  };
 }
 
 async function readAntigravityTranscript(transcriptPath: string): Promise<string | undefined> {
@@ -118,7 +130,7 @@ export const antigravityAdapter: PluginHostAdapter = {
       }
     }
     const lastUserInput = typeof event.raw.lastUserInput === "string" ? event.raw.lastUserInput.trim() : "";
-    if (lastUserInput) return { kind: "input", sessionId, text: lastUserInput };
+    if (lastUserInput) return { kind: "input", sessionId, text: cleanUserRequest(lastUserInput), lastInputOnly: true };
     return undefined;
   },
   formatPass() {

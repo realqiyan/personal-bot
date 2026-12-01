@@ -1,39 +1,50 @@
-# 模型上下文
+# 工作区与模型上下文
 
-本文说明各宿主主会话与跨 Harness ACP worker 的上下文来源、加载时机与刷新边界。
+该模块负责工作区的启用状态、资料布局，以及 Personal Bot 交给协调者和 worker 的上下文。宿主负责确定根目录和加载时机。独立 stdio MCP 客户端通过工具发现取得能力说明，模型的角色与技能由其所在宿主提供。[架构总览](design.md)
 
-## 共享内容与来源
+## 根目录、配置与资料归属
 
-| 内容 | 来源与加载条件 |
+宿主把已绑定的根目录传给 `readWorkspaceConfig(root)`。服务只读该目录的 `.pbot/config.json`，返回路径、文件是否存在、启用状态、已校验的设置，以及读取失败时的错误。只有有效对象且 `enabled === true` 时启用。缺失与停用都关闭工作区功能，错误还可由状态命令查看。各入口共享 [配置模型](../../src/model/workspace-config.ts) 和 [配置读取与默认值解析](../../src/services/workspace/workspace-config.ts)。
+
+启用后，`prompts`、`skills`、`mcp`、`history` 和 `workers` 的有效默认值均为 `true`。宿主按有效值挂载各项能力。MCP 调用还会重新读取配置，检查本次访问。配置示例、`init` 写入格式及重新加载方法见[工作区配置](../guides/workspace-configuration.md)。
+
+| 归属 | 内容与写入时机 |
 | --- | --- |
-| 公共约定与资料目录用途 | `resources/prompts/workspace.md` 与 `<workspace>/.pbot/AGENTS.md`，已启用主会话与 ACP worker 加载 |
-| 协调者 / 通用专家职责 | `resources/agents/coordinator.md`、`general-purpose.md`，叠加工作区 `agents/<role>.md` |
-| 协调者可选的工作区成员 | 同时开启 `features.prompts` 和 `features.workers` 时，在角色段列出有效成员的名称、ID 和职责。派发时通过 `worker_discover` 取启动参数 |
-| 协调者的摘要命令 | 内置宿主在 `features.prompts` 和 `features.history` 都开启时加载。Pi/dsh 使用 `resources/prompts/history-coordinator.md`，插件宿主使用 `resources/prompts/plugin-coordinator.md` |
-| MCP 服务、工具与参数说明 | stdio 服务仅在绑定已启用工作区后暴露工具与 `initialize` 说明；未绑定或停用时返回 `tools: []` 与空指令。Pi/dsh 的原生历史工具使用 `src/tools/history/contract.ts` |
-| 工作区技能 | Personal Bot 管理的技能放 `<workspace>/.pbot/skills/*/SKILL.md`（受 `features.skills` 控制）；用户自维护的 `.agents/skills/*/SKILL.md` 由原生支持的宿主自行发现，Claude Code 与未声明原生发现的 ACP worker 按需注入索引 |
-| 专业方法技能 | `resources/skills/`（`project-maintenance`、`provider-connections`），插件宿主的原生技能入口读取索引中的同名方法。仅在工作区启用且 `features.skills` 打开时由 Pi/dsh 动态注册或由轻插件宿主 `SessionStart` 注入元数据索引 |
-| 历史摘要专用提示 | `resources/prompts/history-summary.md`、`history-monthly-summary.md`，仅用于独立历史摘要调用，不注入普通对话会话 |
+| 安装包 | `resources/prompts/workspace.md` 给出资料使用约定，`resources/agents/` 提供基础角色，`resources/skills/` 保存内置技能正文 |
+| 工作区 | 显式 `init` 创建缺失的 `areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/` 和 `agents/`，从模板补建 `.pbot/AGENTS.md`。工作区维护者随后编辑导航、资料及角色补充 |
+| 宿主与用户 | 根目录的 `AGENTS.md`、宿主指令文件和原生技能由宿主或用户维护 |
 
-## 各宿主加载方式
+配置读取和上下文加载均只读。初始化先检查现有配置，再准备资料，最后写入启用状态并保留已有设置。已有导航和资料按原样保留。[初始化实现](../../src/services/workspace/workspace-preparation.ts)
 
-| 宿主 | 加载入口 | 根 `AGENTS.md` | 原生 subagent |
-| --- | --- | --- | --- |
-| **Pi** | `before_agent_start` 刷新 section；`resources_discover` 按开关提供包内与 `.pbot/skills/` 技能；`registerMcpServer` 挂载 `worker_*`；停用时保持静默 | Pi 原生加载用户 `AGENTS.md`，Personal Bot 导航在 `.pbot/AGENTS.md` | 不干预 |
-| **dsh** | `system-prompt/assemble` 当次刷新 section；技能 provider 仅注册到启用主会话；`dsh-mcp-client` 挂载 `mcp__pbot__worker_*` | dsh 原生加载用户 `AGENTS.md`，Personal Bot 导航在 `.pbot/AGENTS.md` | 不干预原生 `subagent`/`subagent_fork` |
-| **Claude Code** | 新主会话在 `SessionStart` 接收上下文与技能索引；`.mcp.json` 挂载 `worker_*`；原生技能命令按当前会话索引读取正文 | 启用提示词时加载 `.pbot/AGENTS.md` 及已有根 `AGENTS.md` | 含 `agent_id` 的事件跳过角色注入 |
-| **Antigravity** | `SessionStart` 通过 `injectSteps` 一次性注入上下文与技能索引；`mcp_config.json` 挂载 `worker_*`；hook 与 MCP 均要求唯一根目录，多根或停用时静默放行 | Antigravity 原生加载用户 `AGENTS.md`，Personal Bot 导航在 `.pbot/AGENTS.md` | 不拦截 `invoke_subagent`，不覆盖 Prompt |
-| **Codex / Qoder CLI** | 新主会话在 `SessionStart` 接收协调者上下文、技能索引和适用的历史提醒；插件挂载 `pbot mcp`；原生技能入口读取会话索引中的同名方法 | 宿主原生加载用户 `AGENTS.md`，Personal Bot 导航在 `.pbot/AGENTS.md` | 含 `agent_id` 的子代理事件直接放行 |
+## 上下文契约
 
-Claude Code、Codex 和 Qoder CLI 在恢复会话或压缩上下文时跳过启动注入。`UserPromptSubmit` 和 `Stop` 分别用于记录用户输入和助手回复。
+宿主调用 `loadWorkspaceContext`，提供宿主标识、根目录、角色和需要附加的材料。返回值包括工作区说明、角色、可选的根指令、技能元数据、环境标识和组装后的文本。Pi/dsh 将字段放入各自的提示段，插件 hook 和标准 ACP 使用组装后的文本。[上下文组装](../../src/integrations/agent-resources.ts)
 
-Pi 和 dsh 在各自的角色段刷新时重读模板。插件宿主在已有的启动注入点读取一次。主 Agent 派发前通过 `worker_discover({"target":"templates"})` 取得当前参数，纯 MCP 客户端也可用同一接口。[工作区 worker 模板](design.md#工作区-worker-模板)
+| 内容 | 加载条件与来源 |
+| --- | --- |
+| 工作区说明 | `prompts` 开启时合并包内约定、`.pbot/AGENTS.md` 和角色。工作区可通过 `agents/coordinator.md` 或 `agents/general-purpose.md` 补充对应角色 |
+| 主会话成员与历史提示 | `workers` 开启时，协调者角色附上有效 worker 模板的名称、ID 和职责。创建参数在派发时查询。内置宿主在 `history` 开启时附上摘要命令。worker 只接收专家角色 |
+| 工作区技能 | `skills` 控制 `.pbot/skills/<name>/SKILL.md` 的发现。支持 `.agents/skills/` 的宿主还可自行发现用户技能。Claude Code 与未声明原生发现的标准 ACP harness 通过索引取得这些技能 |
+| 技能索引 | 索引记录 YAML frontmatter 中的 `name`、`description` 和正文路径。工作区路径相对 `workspaceRoot`，包内路径为绝对路径。插件的原生技能入口按本次会话索引读取同名正文，工作区的同名条目优先于包内方法 |
+| 环境标识 | `host`、`workspaceRoot`、`resourceRoot` 指明上下文的宿主、资料根和包内资源根 |
 
-所有宿主在 `PBOT_SUBAGENT_RUN_ID` 存在时（作为 ACP worker 运行）自动跳过主会话上下文注入，避免重复叠加。
+`prompts` 与 `skills` 可独立启用。即使关闭角色注入，插件启动 hook 仍可提供技能索引和适用的历史维护提醒。摘要后端的专用提示仅在历史服务生成摘要时使用。
 
-## ACP Worker 上下文
+## 协调者加载时机
 
-- **受管成员（`pi`、`dsh`）**：通过 `src/extension/hosts/pi/acp-member.ts` / `src/extension/hosts/dsh/acp-member.ts` 加载公共约定、`general-purpose` 职责、工作区 `agents/general-purpose.md` 与 `{ host, workspaceRoot, resourceRoot }`，禁止递归调用 `worker_*` / `pbot_history`。
-- **标准 ACP v1 目标（`claude`、`antigravity`、`codex`、`qoder` 及自定义 Harness）**：由 `src/extension/acp/worker.ts` 拼装同一上下文；若对端声明 `sessionCapabilities.systemPrompt` 则在建会话时 append，否则在首轮消息前前置一次（后续轮次不重复）。
+| 宿主 | 根与材料的加载时机 |
+| --- | --- |
+| Pi | 按会话目录读取开关。每次 `before_agent_start` 更新角色和工作区段。`resources_discover` 注册包内及工作区受管技能，包内技能遵守 Pi 包过滤。Pi 自行加载根指令 |
+| dsh | 绑定根 agent 的初始目录，打开实例时安装提示段和技能 provider。`system-prompt/assemble` 重新读取角色、导航和成员职责。根指令及已有技能仍由宿主管理 |
+| Claude Code | 优先绑定 `CLAUDE_PROJECT_DIR`，回退到事件目录。新主会话 `SessionStart` 注入一次，并在启用提示时补入已有根 `AGENTS.md` |
+| Codex、Qoder CLI | Codex 使用事件目录。Qoder 优先使用 `QODER_PROJECT_DIR`，其次使用 `PBOT_WORKSPACE_ROOT`，再回退到事件目录。新主会话 `SessionStart` 注入一次，根指令由宿主加载 |
+| Antigravity | 显式 `PBOT_WORKSPACE_ROOT` 或唯一工作区用于绑定。载荷缺少工作区列表时使用事件目录。`SessionStart` 通过 `injectSteps` 注入角色和索引。宿主负责根指令 |
 
-Pi 和 Claude worker 从目标工作区和宿主自己的技能目录发现技能。dsh 受管成员还会注册包内的共享方法。
+Claude Code、Codex 和 Qoder 的恢复、压缩及带 `agent_id` 的事件跳过协调者注入。运行中的 Pi/dsh 主会话在提示段刷新时看到修改后的材料和模板。插件宿主在新会话读取，派发时可用 `worker_discover` 获取最新模板。
+
+## ACP worker 的执行目录
+
+主工作区拥有委派会话。worker 在执行目录加载自己的资料和开关。普通执行目录可以接受委派，Personal Bot 的角色与索引仅在该目录启用时加载。宿主原生发现的文件按其自身规则处理。启动环境中的 `PBOT_SUBAGENT_RUN_ID` 让主会话入口识别受管成员。[ACP 设计](acp.md)
+
+- Pi 受管成员在 `before_agent_start` 加载 `general-purpose` 角色，dsh 受管成员在组装提示时刷新。两者通过各自宿主注册技能，dsh 同时提供包内方法。
+- 其他 ACP harness 在启动时按执行目录的开关收集角色和技能索引。支持 `systemPrompt` 的对端在会话配置时接收上下文。采用消息前置方式的对端在新会话第一条请求接收，恢复已有会话时沿用其中的上下文。

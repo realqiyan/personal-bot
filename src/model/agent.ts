@@ -76,6 +76,8 @@ export interface AgentStatus {
   cycle?: AgentCycle;
   error?: string;
 }
+export const workerReportPageSize = 16_000;
+
 export interface AgentOutput {
   cycleId: string;
   generation: string;

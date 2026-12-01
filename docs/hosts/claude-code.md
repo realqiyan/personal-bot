@@ -35,13 +35,13 @@ pbot status
 
 ## 本地开发与校验
 
-在仓库根目录运行。`--plugin-dir` 直接加载市场使用的插件目录，`npm exec --offline --package=.` 让本次 Claude 会话使用当前检出的 `pbot`，可测试尚未发布的运行时改动。
+在仓库根目录构建并运行校验。原生会话测试使用临时配置目录，把临时 `PATH` 中的 `pbot` 链接到 checkout CLI，再从 Claude 的 `/context` 输出检查角色、技能和 MCP 状态。
 
 ```sh
 npm run build
 claude plugin validate --json ./plugin
 claude plugin validate --json ./.claude-plugin/marketplace.json
-npm exec --offline --package=. -- claude --plugin-dir "$PWD/plugin"
+node --test --test-name-pattern='Claude native session' tests/integration/native-plugin-runtime.test.mjs
 ```
 
 打包消费验证见[维护脚本](../../scripts/README.md)。

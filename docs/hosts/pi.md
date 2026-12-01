@@ -14,7 +14,7 @@ pi install --local npm:personal-bot
 pi
 ```
 
-在 Pi 聊天框执行 `/pbot init`（或终端运行 `pbot init`）补建缺失资料目录与 `.pbot/AGENTS.md`，并写入 `.pbot/config.json`（`{ "enabled": true }`）。首次从停用状态初始化后自动触发 `/reload` 使工具、技能和 MCP 服务一起生效。
+在 Pi 聊天框执行 `/pbot init`（或终端运行 `pbot init`）补建缺失资料目录与 `.pbot/AGENTS.md`，并在 `.pbot/config.json` 启用工作区。聊天命令从停用状态初始化时自动重载扩展。从终端初始化后，已打开的 Pi 会话需执行 `/reload`。
 
 在工作区运行 `pi list` 可检查 `personal-bot` 是否已登记。已有会话执行 `/reload` 后，用 `/pbot worker discover {"target":"templates"}` 查看可派发的具名 worker。
 
@@ -22,8 +22,9 @@ pi
 
 | 入口 | 用途 |
 | --- | --- |
-| `/pbot init` | 初始化工作区资料目录与根 `AGENTS.md` 并启用 Personal Bot |
+| `/pbot init` | 初始化工作区资料目录与 `.pbot/AGENTS.md` 并启用 Personal Bot |
 | `/pbot status` | 查看工作区路径、启用状态、版本与历史整理状态 |
+| `/pbot history status` | 查看归档与各维度摘要状态，其他子命令见[历史对话](../guides/history.md) |
 | `/pbot worker [命令] [JSON]` | 直接调用跨 Harness worker 工具（支持简写 `/pbot worker overview`、`/pbot worker status`、`/pbot worker backends`、`/pbot worker models [backend]`、`/pbot worker close <id>`，或工具名加 JSON 如 `/pbot worker create {"backend":"codex"}`） |
 | `/reload` | Pi 原生命令，重载扩展、资源与 `.pbot/config.json` |
 

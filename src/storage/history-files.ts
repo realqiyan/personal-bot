@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { isHistoryIdentifier, requireThat } from "../common/validation.js";
 import type { HistoryHost, HistoryLayout, RawHistory, SummaryArtifact } from "../model/history.js";
@@ -15,6 +16,7 @@ const monthlyRelativeJsonPattern = /^(?:\d{4}\/(?:0[1-9]|1[0-2])|unknown)\/[^/]+
 const yearlyRelativeJsonPattern = /^(?:\d{4}|unknown)\/[^/]+\.json$/;
 export const unknownHistoryBucket = "unknown";
 type BucketDepth = "month" | "year";
+const pendingRawWrites = new Map<string, Promise<void>>();
 
 function ordinaryDirectory(path: string) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
@@ -167,10 +169,6 @@ function namedSummary(value: unknown, relPath: string, dimension: string): Summa
  * Use ripgrep when available to pre-filter candidate JSON files containing a literal query.
  * Queries containing JSON-escaped characters fall back to direct Node reading to avoid false negatives.
  */
-function canPrefilterWithRg(query: string): boolean {
-  return query.length > 0 && !/["\\\n\r\t]/.test(query);
-}
-
 export function findCandidateJsonFiles(
   directory: string,
   query: string,
@@ -183,7 +181,7 @@ export function findCandidateJsonFiles(
 
   const relativePattern = depth === "year" ? yearlyRelativeJsonPattern : monthlyRelativeJsonPattern;
 
-  if (canPrefilterWithRg(trimmed)) {
+  if (JSON.stringify(trimmed).slice(1, -1) === trimmed) {
     const args = [
       "--ignore-case",
       "--fixed-strings",
@@ -199,7 +197,7 @@ export function findCandidateJsonFiles(
     const result = spawnSync("rg", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
     if (!result.error && (result.status === 0 || result.status === 1)) {
       if (result.status === 1) return [];
-      const base = realpathSync(directory);
+      const base = resolve(directory);
       const matched: string[] = [];
       for (const line of result.stdout.split(/\r?\n/)) {
         const trimmedLine = line.trim();
@@ -215,16 +213,8 @@ export function findCandidateJsonFiles(
     }
   }
 
-  // Fallback: direct case-insensitive file scan via Node built-ins.
-  const needle = trimmed.toLowerCase();
-  const matched: string[] = [];
-  for (const rel of listLayoutJsonFiles(directory, layout, depth)) {
-    try {
-      const content = readFileSync(join(directory, rel), "utf8");
-      if (content.toLowerCase().includes(needle)) matched.push(rel);
-    } catch { /* Individual unreadable files are reported during JSON parse if needed. */ }
-  }
-  return matched;
+  // The query service matches decoded fields. Serialized JSON can escape characters in the query.
+  return listLayoutJsonFiles(directory, layout, depth);
 }
 
 export interface FlatHistoryInventory {
@@ -272,6 +262,27 @@ export class HistoryFiles {
   /** Synchronous host write lock for raw history files. */
   control<T>(operation: () => T): T {
     return this.withLock(".write-" + this.host, this.host, operation);
+  }
+
+  /** Preserve local event order while waiting for writers in other host processes. */
+  async writeWhenAvailable(operation: () => void): Promise<void> {
+    const key = join(this.directory, ".write-" + this.host);
+    const previous = pendingRawWrites.get(key);
+    const deadline = Date.now() + 3000;
+    const write = async () => {
+      if (previous) await previous.catch(() => {});
+      for (;;) {
+        try { return this.control(operation); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "PBOT_HISTORY_BUSY" || Date.now() >= deadline) throw error;
+        }
+        await delay(25);
+      }
+    };
+    const pending = write();
+    pendingRawWrites.set(key, pending);
+    try { await pending; }
+    finally { if (pendingRawWrites.get(key) === pending) pendingRawWrites.delete(key); }
   }
 
   /** Synchronous dimension write lock for derived summary files. */
@@ -447,6 +458,15 @@ export class HistoryFiles {
     const rel = locateLayoutFile(dir, name, this.layout, this.summaryBucketDepth(dimension));
     if (!rel) return undefined;
     return optional(() => readJsonFile(this.directory, `summaries/${dimension}/${rel}`, value => namedSummary(value, rel, dimension)));
+  }
+
+  /** A broken related summary adds a diagnostic while the requested node stays readable. */
+  readRelatedSummary(dimension: string, id: string): SummaryArtifact | undefined {
+    try { return this.readSummary(dimension, id); }
+    catch (error) {
+      this.#warnings.push(diagnostic(`summary:${dimension}:${id}`, error));
+      return undefined;
+    }
   }
 
   saveSummary(artifact: SummaryArtifact) {

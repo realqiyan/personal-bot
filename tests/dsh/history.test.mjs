@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { createAssistantMessage, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { dshHost } from "../helpers/dsh-host.mjs";
@@ -112,4 +113,18 @@ test("dsh records root-session raw history, keeps idle silent, and exposes /pbot
   const readNode = readWorkspaceHistory(root, rawSearch.matches[0].id);
   assert.equal(readNode.kind, "exchange");
   assert.ok(readNode.text.includes("已经记录完成。"));
+
+  // Native append notifies observers without awaiting them. Flush must include queued archive writes.
+  const lock = join(root, ".pbot/history/.write-dsh");
+  await mkdir(lock);
+  emitDshExchange(parent.session, 2, "写锁期间的提问", "写锁释放后的回答");
+  const release = delay(150).then(() => rmdir(lock));
+  try {
+    await host.ctx.sessions.flush(parent.session);
+    const queued = searchWorkspaceHistory(root, { query: "写锁期间的提问", dimension: "raw" });
+    assert.equal(queued.total, 1);
+    assert.ok(readWorkspaceHistory(root, queued.matches[0].id).text.includes("写锁释放后的回答"));
+  } finally {
+    await release;
+  }
 });

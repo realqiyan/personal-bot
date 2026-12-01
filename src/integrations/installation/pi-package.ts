@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { valid } from "semver";
 import { object } from "../../common/json.js";
 import { npmName } from "../../common/package-source.js";
@@ -23,39 +23,59 @@ function packageSource(entry: unknown): string | undefined {
   return undefined;
 }
 
-async function inspectSettingsSources(agentDir: string): Promise<{ customSource: boolean; npmConfigured: boolean }> {
-  const settingsPath = join(agentDir, "settings.json");
+async function manifestVersion(directory: string): Promise<string | undefined> {
   try {
-    const data: unknown = JSON.parse(await readFile(settingsPath, "utf8"));
-    if (!object(data) || !Array.isArray(data.packages)) return { customSource: false, npmConfigured: false };
-    const sources = data.packages.map(packageSource).filter((value): value is string => value !== undefined);
-    const matches = sources.filter(source => source.includes("personal-bot"));
-    if (!matches.length) return { customSource: false, npmConfigured: false };
-    const npmConfigured = matches.some(source => npmName(source) === "personal-bot");
-    return { customSource: !npmConfigured, npmConfigured };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { customSource: false, npmConfigured: false };
-    throw error;
-  }
-}
-
-export async function readPiVersion(agentDir: string): Promise<string | undefined> {
-  const manifestPath = join(agentDir, "npm", "node_modules", "personal-bot", "package.json");
-  try {
-    const data: unknown = JSON.parse(await readFile(manifestPath, "utf8"));
+    const data: unknown = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
     return object(data) && data.name === "personal-bot" && typeof data.version === "string" && valid(data.version)
       ? data.version
       : undefined;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
     throw error;
   }
 }
 
+export function readPiVersion(agentDir: string): Promise<string | undefined> {
+  return manifestVersion(join(agentDir, "npm", "node_modules", "personal-bot"));
+}
+
+async function inspectSettingsSources(agentDir: string, home: string): Promise<{
+  customSource: boolean; npmConfigured: boolean; customVersion?: string;
+}> {
+  let raw: string;
+  try { raw = await readFile(join(agentDir, "settings.json"), "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { customSource: false, npmConfigured: false };
+    throw error;
+  }
+  const settings: unknown = JSON.parse(raw);
+  const sources = object(settings) && Array.isArray(settings.packages)
+    ? settings.packages.map(packageSource).filter((value): value is string => Boolean(value)) : [];
+  if (sources.some(source => npmName(source) === "personal-bot")) return { customSource: false, npmConfigured: true };
+
+  let customSource = false;
+  for (const source of sources) {
+    if (source.startsWith("npm:")) continue;
+    // Directory sources in Pi settings are relative to the settings directory, even in project scope.
+    if (!/^(?:[a-z]+:|git@)/i.test(source)) {
+      const directory = source.startsWith("~/") ? join(home, source.slice(2)) : resolve(agentDir, source);
+      let version: string | undefined;
+      try { version = await manifestVersion(directory); }
+      catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+      if (version) return { customSource: true, customVersion: version, npmConfigured: false };
+    }
+    // A missing local checkout or a Git source can still be recognized by its repository name.
+    if (/^personal-bot(?:\.git)?(?:@[^/]+)?$/.test(basename(source))) customSource = true;
+  }
+  return { customSource, npmConfigured: false };
+}
+
 export async function inspectPiPackages(workspace: string, env: NodeJS.ProcessEnv): Promise<{ local: PiPackageRecord; user: PiPackageRecord }> {
   const read = async (directory: string, scope: "local" | "user"): Promise<PiPackageRecord> => {
-    const [version, sources] = await Promise.all([readPiVersion(directory), inspectSettingsSources(directory)]);
-    return { directory, scope, version, ...sources };
+    const [managedVersion, { customSource, npmConfigured, customVersion }] = await Promise.all([
+      readPiVersion(directory), inspectSettingsSources(directory, env.HOME || homedir()),
+    ]);
+    return { directory, scope, version: customVersion ?? managedVersion, customSource, npmConfigured };
   };
   const [local, user] = await Promise.all([read(join(workspace, ".pi"), "local"), read(piAgentDir(env), "user")]);
   return { local, user };

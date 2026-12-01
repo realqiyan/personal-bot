@@ -254,12 +254,12 @@ function sliceText(text: string, offset: number, limit: number) {
 
 function findMonthlyParent(files: HistoryFiles, bucket: string, rawId: string): HistoryNodeBrief | undefined {
   if (files.layout !== "monthly" || bucket === unknownHistoryBucket) return undefined;
-  const monthly = files.readSummary("monthly", bucket.replace("/", "-"));
+  const monthly = files.readRelatedSummary("monthly", bucket.replace("/", "-"));
   if (!monthly || !monthly.source.rawIds.includes(rawId)) return undefined;
   return summaryBrief(monthly);
 }
 
-/** O(1) read of a session root, summary artifact, or individual raw exchange. */
+/** Read of a session root, summary artifact, or individual raw exchange. */
 export function readWorkspaceHistory(
   root: string,
   id: string,
@@ -286,7 +286,7 @@ export function readWorkspaceHistory(
     if (artifact.dimension === "monthly") {
       // Monthly summary drills down to per-session summaries (falling back to raw session roots).
       for (const rawId of artifact.source.rawIds) {
-        const sessionSummary = files.readSummary("session", rawId);
+        const sessionSummary = files.readRelatedSummary("session", rawId);
         if (sessionSummary) {
           children.push(summaryBrief(sessionSummary));
           continue;
@@ -344,7 +344,7 @@ export function readWorkspaceHistory(
     const parents: HistoryNodeBrief[] = [sessionBrief(raw)];
     for (const dim of files.listDimensions()) {
       if (dim === "monthly") continue;
-      const artifact = files.readSummary(dim, raw.id);
+      const artifact = files.readRelatedSummary(dim, raw.id);
       if (artifact) parents.push(summaryBrief(artifact));
     }
     const sliced = sliceText(exchange.text, offset, limit);
@@ -372,7 +372,7 @@ export function readWorkspaceHistory(
   let sessionSummaryText: string | undefined;
   for (const dim of files.listDimensions()) {
     if (dim === "monthly") continue;
-    const artifact = files.readSummary(dim, raw.id);
+    const artifact = files.readRelatedSummary(dim, raw.id);
     if (!artifact) continue;
     if (dim === "session") sessionSummaryText = artifact.text;
     summaryChildren.push(summaryBrief(artifact));

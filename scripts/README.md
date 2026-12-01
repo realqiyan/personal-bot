@@ -13,7 +13,7 @@
 | `npm run build:plugins`（`build:claude` 别名） | 构建 npm 和 Antigravity 共用的 CLI、插件运行时及 MCP/ACP 入口，同步 Git 市场目录，生成自包含的 `lib/antigravity-plugin/` |
 | `npm run pack:qoder` | 用 Info-ZIP 将 `plugin/` 中的 Qoder 资产打包为桌面应用可导入的 `lib/personal-bot-qoder.zip` |
 
-完整构建与 `prepack` 共用 `build:lib`。宿主 SDK 保持 optional peer，Pi 直接加载 `src`。在 Linux 或 macOS 上使用最新版 Node.js 和宿主 CLI。
+构建目录与宿主实际加载的入口见[构建与分发](../docs/architecture/distribution.md)。在仓库根目录执行这些命令。
 
 ## 安装本地开发版 CLI
 
@@ -29,7 +29,7 @@
 
 ## 插件校验与安装包检查
 
-先 `npm pack`，使用生成的实际 tarball 检查交付路径；开发用 `npm-shrinkwrap.json` 不进入发布包。
+在仓库根运行 `npm pack`，把生成的同一个 tarball 传给三个消费检查脚本。脚本使用独立的工作区和宿主配置。
 
 | 命令 | 检查内容 |
 | --- | --- |

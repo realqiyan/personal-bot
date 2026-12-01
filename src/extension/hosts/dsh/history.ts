@@ -1,6 +1,7 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import type { HistoryCapture } from "../../../model/plugin-host.js";
 import { recordHistoryCapture } from "../../../services/history/history-capture.js";
 import { finalDshAnswer } from "../../../integrations/hosts/dsh/messages.js";
 
@@ -18,6 +19,15 @@ export function registerDshHistoryEvents(ctx: Context, agent: Agent, root: strin
   let lastAnswer = "";
   let lastAnswerTime: string | undefined;
 
+  // The archive serializes writes per host. Its latest operation includes all earlier events.
+  let lastWrite: Promise<void> | undefined;
+  function capture(observation: HistoryCapture) {
+    lastWrite = recordHistoryCapture(root, "dsh", observation).catch(error => {
+      ctx.logger.warn(`历史归档失败：${error}`);
+    });
+  }
+  ctx.on("session/flush", session => session === agent.session ? lastWrite : undefined);
+  ctx.effect(() => () => lastWrite);
   ctx.on("session/event", (session, event) => {
     if (session !== agent.session) return;
     if (event.type === "turn/start") {
@@ -28,14 +38,7 @@ export function registerDshHistoryEvents(ctx: Context, agent: Agent, root: strin
     if (event.type === "user/message" && event.data.source.kind === "user") {
       const text = userMessageText(event.data.content).trim();
       if (text) {
-        try {
-          recordHistoryCapture(root, "dsh", {
-            kind: "input",
-            sessionId: agent.id,
-            text,
-            timestamp: new Date(event.time).toISOString(),
-          });
-        } catch { /* Never block a user turn if history persistence fails. */ }
+        capture({ kind: "input", sessionId: agent.id, text, timestamp: new Date(event.time).toISOString() });
       }
     }
     if (event.type === "assistant/message") {
@@ -47,19 +50,12 @@ export function registerDshHistoryEvents(ctx: Context, agent: Agent, root: strin
         lastAnswerTime = new Date(event.time).toISOString();
       }
     }
-    if (event.type === "turn/end") {
+    if (event.type === "turn/end" && lastAnswer) {
       const completed = event.data.reason.kind === "completed" && final;
-      if (lastAnswer) {
-        try {
-          recordHistoryCapture(root, "dsh", {
-            kind: "answer",
-            sessionId: agent.id,
-            assistantText: lastAnswer,
-            completed,
-            ...(lastAnswerTime ? { timestamp: lastAnswerTime } : {}),
-          });
-        } catch { /* Never block turn completion if history persistence fails. */ }
-      }
+      capture({
+        kind: "answer", sessionId: agent.id, assistantText: lastAnswer, completed,
+        ...(lastAnswerTime ? { timestamp: lastAnswerTime } : {}),
+      });
       lastAnswer = "";
       lastAnswerTime = undefined;
     }

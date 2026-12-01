@@ -87,8 +87,8 @@ test("workspace CLI binds roots, queries archives, reports partial failures, and
   await writeFile(config, JSON.stringify({ enabled: true, history: { layout: "flat" } }));
   await assert.rejects(run(["history", "summary", "monthly", "--workspace", workspace]), { code: 1 });
   const query = "quoted words (本地)";
-  recordHistoryCapture(workspace, "codex", { kind: "input", sessionId: "thread", text: query });
-  recordHistoryCapture(workspace, "codex", { kind: "answer", sessionId: "thread", assistantText: "done", completed: true });
+  await recordHistoryCapture(workspace, "codex", { kind: "input", sessionId: "thread", text: query });
+  await recordHistoryCapture(workspace, "codex", { kind: "answer", sessionId: "thread", assistantText: "done", completed: true });
   const search = await call("history", "search", query, "--host", "codex", "--session-id", "thread", "--limit", "1");
   assert.equal(search.total, 1);
   const read = await call("history", "read", search.matches[0].id, "--offset", "0", "--limit", "5");
@@ -119,8 +119,8 @@ test("interrupting a CLI summary stops the ACP process and leaves the session pe
   const marker = join(cwd, "backend.pid");
   const args = ["-e", 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); process.stdin.resume();', marker];
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false }, acp: { waiting: { command: process.execPath, args } } }));
-  recordHistoryCapture(workspace, "pi", { kind: "input", sessionId: "pending", text: "task" });
-  recordHistoryCapture(workspace, "pi", { kind: "answer", sessionId: "pending", assistantText: "result", completed: true });
+  await recordHistoryCapture(workspace, "pi", { kind: "input", sessionId: "pending", text: "task" });
+  await recordHistoryCapture(workspace, "pi", { kind: "answer", sessionId: "pending", assistantText: "result", completed: true });
   const summary = run(["history", "summary", "session", "--backend", "waiting", "--workspace", workspace]);
   t.after(() => summary.child.kill("SIGTERM"));
   const pid = await t.waitFor(async () => {

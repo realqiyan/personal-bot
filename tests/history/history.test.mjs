@@ -33,16 +33,16 @@ test("session summary creates per-session summary, deduplicates unchanged raw, r
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-history-summary-")));
   t.after(() => rm(root, { recursive: true, force: true }));
 
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "sess-a", text: "重构 summary 模块并清理所有历史遗留代码", timestamp: "2026-11-27T10:00:00.000Z" });
-  recordHistoryCapture(root, "pi", {
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "sess-a", text: "重构 summary 模块并清理所有历史遗留代码", timestamp: "2026-11-27T10:00:00.000Z" });
+  await recordHistoryCapture(root, "pi", {
     kind: "answer",
     sessionId: "sess-a",
     assistantText: "详细技术说明：先清理旧格式存储，再实现按会话维度的任务摘要，最后补充并发调度与去重指纹逻辑。旧正文唯一标记OLD_BODY_SENTINEL。",
     completed: true,
     timestamp: "2026-11-27T10:01:00.000Z",
   });
-  recordHistoryCapture(root, "claude", { kind: "input", sessionId: "sess-b", text: "检查依赖边界", timestamp: "2026-11-27T10:02:00.000Z" });
-  recordHistoryCapture(root, "claude", { kind: "answer", sessionId: "sess-b", assistantText: "dependency-cruiser 全部通过。", completed: true, timestamp: "2026-11-27T10:03:00.000Z" });
+  await recordHistoryCapture(root, "claude", { kind: "input", sessionId: "sess-b", text: "检查依赖边界", timestamp: "2026-11-27T10:02:00.000Z" });
+  await recordHistoryCapture(root, "claude", { kind: "answer", sessionId: "sess-b", assistantText: "dependency-cruiser 全部通过。", completed: true, timestamp: "2026-11-27T10:03:00.000Z" });
 
   const initialStatus = inspectWorkspaceSummaries(root);
   assert.equal(initialStatus.rawCount, 2);
@@ -78,8 +78,8 @@ test("session summary creates per-session summary, deduplicates unchanged raw, r
   assert.equal(calls.length, 0);
 
   // 3. Appending a new turn to sess-a triggers rolling incremental update and rebuilds monthly summary.
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "sess-a", text: "补充去重和 rg 搜索", timestamp: "2026-11-27T10:05:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "sess-a", assistantText: "已加入 SHA-256 指纹去重与 rg 预过滤。", completed: true, timestamp: "2026-11-27T10:06:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "sess-a", text: "补充去重和 rg 搜索", timestamp: "2026-11-27T10:05:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "sess-a", assistantText: "已加入 SHA-256 指纹去重与 rg 预过滤。", completed: true, timestamp: "2026-11-27T10:06:00.000Z" });
 
   const midStatus = inspectWorkspaceSummaries(root);
   assert.equal(midStatus.layout, "monthly");
@@ -325,10 +325,10 @@ rl.on("line", line => {
 `);
   await chmod(acpScript, 0o755);
 
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "s-one", text: "会话一：需求讨论", timestamp: "2026-11-27T12:00:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "s-one", assistantText: "会话一完成。", completed: true, timestamp: "2026-11-27T12:01:00.000Z" });
-  recordHistoryCapture(root, "dsh", { kind: "input", sessionId: "s-two", text: "会话二：接口设计", timestamp: "2026-11-27T12:02:00.000Z" });
-  recordHistoryCapture(root, "dsh", { kind: "answer", sessionId: "s-two", assistantText: "会话二完成。", completed: true, timestamp: "2026-11-27T12:03:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "s-one", text: "会话一：需求讨论", timestamp: "2026-11-27T12:00:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "s-one", assistantText: "会话一完成。", completed: true, timestamp: "2026-11-27T12:01:00.000Z" });
+  await recordHistoryCapture(root, "dsh", { kind: "input", sessionId: "s-two", text: "会话二：接口设计", timestamp: "2026-11-27T12:02:00.000Z" });
+  await recordHistoryCapture(root, "dsh", { kind: "answer", sessionId: "s-two", assistantText: "会话二完成。", completed: true, timestamp: "2026-11-27T12:03:00.000Z" });
 
   const commands = {
     "summary-test": { command: process.execPath, args: [acpScript], env: { SUMMARY_TEST_LOG: logFile } },
@@ -419,13 +419,13 @@ test("checkHistorySummaryReminder triggers only when raw history >= 7 days, no s
   assert.equal(checkHistorySummaryReminder(root, { now }), undefined);
 
   // 2. Raw history exists for 6 days (< 7 days) -> no reminder.
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "recent-sess", text: "六天前的问题", timestamp: "2026-11-22T00:00:01.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "recent-sess", assistantText: "六天前的回答", completed: true, timestamp: "2026-11-22T00:05:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "recent-sess", text: "六天前的问题", timestamp: "2026-11-22T00:00:01.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "recent-sess", assistantText: "六天前的回答", completed: true, timestamp: "2026-11-22T00:05:00.000Z" });
   assert.equal(checkHistorySummaryReminder(root, { now }), undefined);
 
   // 3. Raw history exists for 10 days (>= 7 days) and summary never ran -> triggers reminder.
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "old-sess", text: "十天前的问题", timestamp: "2026-11-18T00:00:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "old-sess", assistantText: "十天前的回答", completed: true, timestamp: "2026-11-18T00:05:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "old-sess", text: "十天前的问题", timestamp: "2026-11-18T00:00:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "old-sess", assistantText: "十天前的回答", completed: true, timestamp: "2026-11-18T00:05:00.000Z" });
   const neverRun = checkHistorySummaryReminder(root, { now });
   assert.ok(neverRun);
   assert.equal(neverRun.rawCount, 2);
@@ -448,8 +448,8 @@ test("checkHistorySummaryReminder triggers only when raw history >= 7 days, no s
       files.saveSummary({ ...artifact, updatedAt: "2026-11-25T00:00:00.000Z" });
     }
   }
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "new-sess", text: "昨天的新问题", timestamp: "2026-11-27T10:00:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "new-sess", assistantText: "昨天的新回答", completed: true, timestamp: "2026-11-27T10:01:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "new-sess", text: "昨天的新问题", timestamp: "2026-11-27T10:00:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "new-sess", assistantText: "昨天的新回答", completed: true, timestamp: "2026-11-27T10:01:00.000Z" });
   assert.equal(checkHistorySummaryReminder(root, { now }), undefined);
 
   // 5. Summary ran 8 days ago (>= 7 days), and there IS pending raw work -> triggers reminder.
@@ -494,8 +494,8 @@ test("history.layout supports monthly (default) and flat, enforces strict layout
   assert.equal(flatCfg.enabled, true);
   assert.deepEqual(workspaceHistoryConfig(flatCfg), { layout: "flat" });
 
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "flat-sess", text: "平铺布局会话", timestamp: "2026-10-15T08:00:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "flat-sess", assistantText: "平铺回答内容", completed: true, timestamp: "2026-10-15T08:01:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "flat-sess", text: "平铺布局会话", timestamp: "2026-10-15T08:00:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "flat-sess", assistantText: "平铺回答内容", completed: true, timestamp: "2026-10-15T08:01:00.000Z" });
 
   const flatRawNames = await readdir(join(root, ".pbot/history/raw"));
   assert.equal(flatRawNames.length, 1);
@@ -555,14 +555,14 @@ test("monthly layout keeps cross-month sessions in start bucket, falls back to u
   t.after(() => rm(root, { recursive: true, force: true }));
 
   // Cross-month session: starts in Oct UTC, continues in Nov UTC -> stays in 2026/10/.
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "cross-month", text: "十月底发起跨月任务", timestamp: "2026-10-31T23:50:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "cross-month", assistantText: "十月初步方案。", completed: true, timestamp: "2026-10-31T23:55:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "input", sessionId: "cross-month", text: "十一月继续推进", timestamp: "2026-11-01T00:10:00.000Z" });
-  recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "cross-month", assistantText: "十一月收尾完成。", completed: true, timestamp: "2026-11-01T00:15:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "cross-month", text: "十月底发起跨月任务", timestamp: "2026-10-31T23:50:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "cross-month", assistantText: "十月初步方案。", completed: true, timestamp: "2026-10-31T23:55:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "input", sessionId: "cross-month", text: "十一月继续推进", timestamp: "2026-11-01T00:10:00.000Z" });
+  await recordHistoryCapture(root, "pi", { kind: "answer", sessionId: "cross-month", assistantText: "十一月收尾完成。", completed: true, timestamp: "2026-11-01T00:15:00.000Z" });
 
   // Second session in Nov UTC.
-  recordHistoryCapture(root, "claude", { kind: "input", sessionId: "nov-sess", text: "十一月独立任务", timestamp: "2026-11-05T10:00:00.000Z" });
-  recordHistoryCapture(root, "claude", { kind: "answer", sessionId: "nov-sess", assistantText: "十一月任务完成。", completed: true, timestamp: "2026-11-05T10:05:00.000Z" });
+  await recordHistoryCapture(root, "claude", { kind: "input", sessionId: "nov-sess", text: "十一月独立任务", timestamp: "2026-11-05T10:00:00.000Z" });
+  await recordHistoryCapture(root, "claude", { kind: "answer", sessionId: "nov-sess", assistantText: "十一月任务完成。", completed: true, timestamp: "2026-11-05T10:05:00.000Z" });
 
   // Session missing timestamps -> falls back to unknown/.
   const files = new HistoryFiles(join(root, ".pbot/history"), "pi", "monthly");

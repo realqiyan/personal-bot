@@ -2,7 +2,7 @@
 
 Personal Bot 以原生插件形式接入 DeepSeek Harness（dsh），提供工作区资料与技能、Web 工作区/历史管理页、`pbot_history` 历史检索，并通过 `@deepseek-ai/dsh-mcp-client` 自动挂载统一的跨 Harness 调度 MCP 服务（`mcp__pbot__worker_*`）。dsh 原生会话、模型、认证、原生 `subagent` 工具与外部 MCP 保持完全独立，不被干扰或覆盖。
 
-使用最新版 dsh、Node.js、npm 与 pnpm。
+准备 dsh、Node.js 24.9 或更高版本、npm 和 pnpm。
 
 ## 安装与首次启动
 
@@ -22,7 +22,7 @@ dsh --profile pbot
 /pbot
 ```
 
-- `/pbot init` 补建资料目录与缺失的根 `AGENTS.md`，写入 `.pbot/config.json` 并立即启用该目录下已打开的主会话。
+- `/pbot init` 补建资料目录与缺失的 `.pbot/AGENTS.md`，写入 `.pbot/config.json` 并立即启用该目录下已打开的主会话。
 - 裸 `/pbot` 打开精简 Web 工作台（**工作区** 与 **历史** 两个页签）。
 - 桌面应用可在“插件 → 添加插件”安装 `personal-bot@latest`（使用独立的 desktop profile）。
 

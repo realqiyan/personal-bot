@@ -5,7 +5,7 @@ import { canonical, object } from "../common/json.js";
 import { isOneOf, requireThat } from "../common/validation.js";
 import { readJsonFile, writeJsonFile } from "./atomic-json.js";
 import { fileId, privateDirectory } from "./file-access.js";
-import { agentStates, cycleStates, messageDeliveries } from "../model/agent.js";
+import { agentStates, cycleStates, messageDeliveries, workerReportPageSize } from "../model/agent.js";
 import type {
   AgentCycle,
   AgentDescriptor,
@@ -174,6 +174,46 @@ export class AgentFiles {
   }
   output(id: string): AgentOutput | undefined {
     return this.optional(id, "output.json", outputRecord);
+  }
+  /** Keep a copy for a synchronous caller until it has read the result, even if the next turn completes. */
+  observeOutput(id: string, requestId: string) {
+    const directory = `wait-${process.pid}-${fileId(requestId)}-${randomUUID()}`;
+    this.ensureSubdirectory(id, directory);
+    return {
+      read: () => this.optional(id, directory + "/output.json", outputRecord),
+      [Symbol.dispose]: () => rmSync(join(this.directory(id), directory), { recursive: true, force: true }),
+    };
+  }
+  publishOutput(id: string, output: AgentOutput) {
+    if (output.text.length > workerReportPageSize) {
+      this.ensureSubdirectory(id, "reports");
+      this.write(id, `reports/${fileId(output.cycleId)}.json`, output, outputRecord);
+    }
+    this.write(id, "output.json", output, outputRecord);
+    const base = this.directory(id);
+
+    for (const entry of readdirSync(base, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith("wait-")) continue;
+      const match = /^wait-(\d+)-(.+)-[0-9a-f-]{36}$/.exec(entry.name);
+      if (!match) continue;
+      try { process.kill(Number(match[1]), 0); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+          rmSync(join(base, entry.name), { recursive: true, force: true });
+          continue;
+        }
+        if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      }
+      if (!output.requestIds.includes(match[2]!)) continue;
+      try { writeJsonFile(base, entry.name + "/output.json", output, outputRecord); }
+      catch (error) {
+        // A caller can cancel and remove its subscription while a turn is finishing.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  }
+  pagedReport(id: string, cycleId: string): AgentOutput | undefined {
+    return this.optional(id, `reports/${fileId(cycleId)}.json`, outputRecord);
   }
   pendingInteractions(id: string, generation: string) {
     const names = this.entries(id, "interactions");

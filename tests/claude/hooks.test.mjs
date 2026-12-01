@@ -94,7 +94,7 @@ test("Claude hooks inject workspace .agents/skills metadata and honor optional f
   const { workspace, hook } = await fixture(t);
   await mkdir(join(workspace, ".pbot"), { recursive: true });
   await mkdir(join(workspace, ".agents/skills/data-audit"), { recursive: true });
-  await writeFile(join(workspace, ".agents/skills/data-audit/SKILL.md"), "---\nname: data-audit\ndescription: Cross-harness data audit workflow\n---\nDetailed steps\n");
+  await writeFile(join(workspace, ".agents/skills/data-audit/SKILL.md"), "---\nname: data-audit\ndescription:\n  Cross-harness data audit workflow\n---\nDetailed steps\n");
   await writeFile(join(workspace, "AGENTS.md"), "ROOT_AGENTS_MARKER\n");
   const duty = "CLAUDE_COORDINATOR_TEMPLATE";
   await writeWorkerTemplates(workspace, { review: { description: duty, create: { backend: "codex" } } });

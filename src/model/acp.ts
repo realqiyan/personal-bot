@@ -62,7 +62,7 @@ export function isAcpElicitationValue(value: unknown): value is AcpElicitationVa
 }
 
 export type AcpElicitationContent = Record<string, AcpElicitationValue>;
-export type AcpInteraction =
+export type AcpInteraction = { cycleId?: string } & (
   | {
     generation: string;
     requestId: string;
@@ -83,7 +83,7 @@ export type AcpInteraction =
     kind: "url";
     message: string;
     url: string;
-  };
+  });
 export type AcpInteractionReply =
   | { generation: string; requestId: string; kind: "permission"; optionId: string | null }
   | { generation: string; requestId: string; kind: "form"; action: AcpElicitationAction; content?: AcpElicitationContent }

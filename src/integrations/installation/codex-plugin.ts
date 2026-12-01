@@ -2,8 +2,11 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { parse, patch } from "@decimalturn/toml-patch";
 import { valid } from "semver";
 import { object } from "../../common/json.js";
+import { requireThat } from "../../common/validation.js";
 import type { HostInstallContext } from "../../model/installation.js";
 
 export const codexMarketplace = "personal-bot";
@@ -21,29 +24,6 @@ export function codexUserConfigPath(env: NodeJS.ProcessEnv): string {
 
 export function codexProjectConfigPath(workspace: string): string {
   return join(workspace, ".codex", "config.toml");
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function pluginSectionPattern(pluginId: string): RegExp {
-  const escaped = escapeRegExp(pluginId);
-  return new RegExp(`^\\s*\\[\\s*plugins\\s*\\.\\s*(?:"${escaped}"|'${escaped}')\\s*\\]\\s*(?:#.*)?$`);
-}
-
-function findPluginSectionBounds(lines: readonly string[], pluginId: string): { start: number; end: number } | undefined {
-  const header = pluginSectionPattern(pluginId);
-  const start = lines.findIndex(line => header.test(line));
-  if (start < 0) return undefined;
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    if (/^\s*\[/.test(lines[i]!)) {
-      end = i;
-      break;
-    }
-  }
-  return { start, end };
 }
 
 async function readOptionalToml(filePath: string): Promise<string | undefined> {
@@ -79,66 +59,46 @@ async function writeTomlAtomic(filePath: string, content: string, defaultMode?: 
   }
 }
 
+interface CodexConfig {
+  plugins?: Record<string, { enabled?: boolean }>;
+}
+
 export async function readCodexPluginEnabled(configPath: string, pluginId = codexPluginId): Promise<boolean | undefined> {
   const content = await readOptionalToml(configPath);
   if (content === undefined) return undefined;
-  const lines = content.split(/\r?\n/);
-  const bounds = findPluginSectionBounds(lines, pluginId);
-  if (!bounds) return undefined;
-  for (let i = bounds.start + 1; i < bounds.end; i++) {
-    const match = lines[i]!.match(/^\s*enabled\s*=\s*(true|false)\s*(?:#.*)?$/);
-    if (match) return match[1] === "true";
+  const config: CodexConfig = parse(content);
+  const enabled = config.plugins?.[pluginId]?.enabled;
+  return typeof enabled === "boolean" ? enabled : undefined;
+}
+
+async function editCodexPlugin(configPath: string, pluginId: string, enabled?: boolean): Promise<boolean> {
+  const source = await readOptionalToml(configPath) ?? "\n";
+  const config: CodexConfig = parse(source);
+  requireThat(config.plugins === undefined || object(config.plugins), "Codex 配置的 plugins 必须是表。");
+  if (enabled === undefined) {
+    if (!config.plugins || !Object.hasOwn(config.plugins, pluginId)) return false;
+    delete config.plugins[pluginId];
+    if (!Object.keys(config.plugins).length) delete config.plugins;
+  } else {
+    const plugins = config.plugins ??= Object.create(null);
+    const plugin = plugins[pluginId] ??= Object.create(null);
+    requireThat(object(plugin), "Codex 插件配置必须是表。");
+    if (plugin.enabled === enabled) return false;
+    plugin.enabled = enabled;
   }
-  return undefined;
+  const content = patch(source, config, { inlineTableStart: 2 });
+  requireThat(isDeepStrictEqual(parse(content), config), "Codex 插件配置写入校验失败。");
+  if (content.trim()) await writeTomlAtomic(configPath, content);
+  else await rm(configPath, { force: true });
+  return true;
 }
 
 export async function setCodexPluginEnabled(configPath: string, enabled: boolean, pluginId = codexPluginId): Promise<void> {
-  const existing = await readOptionalToml(configPath);
-  const sectionHeader = `[plugins.${JSON.stringify(pluginId)}]`;
-  const enabledLine = `enabled = ${enabled ? "true" : "false"}`;
-  if (existing === undefined || !existing.trim()) {
-    await writeTomlAtomic(configPath, `${sectionHeader}\n${enabledLine}\n`);
-    return;
-  }
-  const lines = existing.replace(/\r\n/g, "\n").split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  const bounds = findPluginSectionBounds(lines, pluginId);
-  if (bounds) {
-    let replaced = false;
-    for (let i = bounds.start + 1; i < bounds.end; i++) {
-      if (/^\s*enabled\s*=/.test(lines[i]!)) {
-        lines[i] = enabledLine;
-        replaced = true;
-        break;
-      }
-    }
-    if (!replaced) lines.splice(bounds.start + 1, 0, enabledLine);
-  } else {
-    if (lines.length && lines.at(-1)!.trim() !== "") lines.push("");
-    lines.push(sectionHeader, enabledLine);
-  }
-  await writeTomlAtomic(configPath, lines.join("\n") + "\n");
+  await editCodexPlugin(configPath, pluginId, enabled);
 }
 
-export async function removeCodexPluginSection(configPath: string, pluginId = codexPluginId): Promise<boolean> {
-  const existing = await readOptionalToml(configPath);
-  if (existing === undefined) return false;
-  const lines = existing.replace(/\r\n/g, "\n").split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  const bounds = findPluginSectionBounds(lines, pluginId);
-  if (!bounds) return false;
-  const before = lines.slice(0, bounds.start);
-  const after = lines.slice(bounds.end);
-  while (before.length && before.at(-1)!.trim() === "" && (!after.length || after[0]!.trim() === "")) {
-    before.pop();
-  }
-  const remaining = [...before, ...after];
-  if (!remaining.some(line => line.trim().length > 0)) {
-    await rm(configPath, { force: true });
-  } else {
-    await writeTomlAtomic(configPath, remaining.join("\n") + "\n");
-  }
-  return true;
+export function removeCodexPluginSection(configPath: string, pluginId = codexPluginId): Promise<boolean> {
+  return editCodexPlugin(configPath, pluginId);
 }
 
 export async function readCodexList(context: CodexContext, codex: string, kind: "marketplaces" | "plugins"): Promise<unknown> {

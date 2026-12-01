@@ -26,14 +26,14 @@ export const codexUpgrader: HostUpgrader = {
 
     const projectConfig = codexProjectConfigPath(context.workspace);
     const userConfig = codexUserConfigPath(context.env);
-    const projectEnabled = (await readCodexPluginEnabled(projectConfig)) === true;
+    const projectEnabled = await readCodexPluginEnabled(projectConfig);
     const userEnabledFile = await readCodexPluginEnabled(userConfig);
     const userEnabled = userEnabledFile !== undefined ? userEnabledFile : plugin.enabled;
-    if (!projectEnabled && !userEnabled && !context.options.scope) {
-      return { host: this.host, state: "skipped", detail: `当前工作区未启用 ${codexPluginId}（仅存在已停用的全局缓存），已跳过。` };
+    if (!(projectEnabled ?? userEnabled) && !context.options.scope) {
+      return { host: this.host, state: "skipped", detail: `当前工作区未启用 ${codexPluginId}，已跳过。` };
     }
     const targetScope = context.options.scope === "user" ? "user" : "project";
-    const scopeAligned = targetScope === "project" ? (!userEnabled && projectEnabled) : (userEnabled && !projectEnabled);
+    const scopeAligned = targetScope === "project" ? (!userEnabled && projectEnabled === true) : (userEnabled && projectEnabled === undefined);
     const previous = { host: this.host, previousVersion: plugin.version, version: plugin.version, scope: targetScope };
     const current = checkInstalledVersion(this.host, targetScope, plugin.version, context.targetVersion, Boolean(context.forcePlugins) || !scopeAligned);
     if (current) return current;

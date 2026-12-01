@@ -59,6 +59,7 @@ export class AcpAgentRun {
   ): Promise<string | null> {
     const requestId = randomUUID();
     const request: AcpInteraction = { generation: this.generation, requestId, kind: "permission", description, options };
+    if (this.execution.current) request.cycleId = this.execution.current.cycleId;
     this.files.ensureSubdirectory(this.id, "interactions");
     this.files.write(this.id, "interactions/" + requestId + ".json", request, acpInteraction, true);
     this.execution.save({ state: "busy", activity: "等待确认" });
@@ -85,6 +86,7 @@ export class AcpAgentRun {
     const request: AcpInteraction = input.mode === "form"
       ? { generation: this.generation, requestId, kind: "form", message: input.message, schema: input.schema }
       : { generation: this.generation, requestId, kind: "url", message: input.message, url: input.url };
+    if (this.execution.current) request.cycleId = this.execution.current.cycleId;
     this.files.ensureSubdirectory(this.id, "interactions");
     this.files.write(this.id, "interactions/" + requestId + ".json", request, acpInteraction, true);
     this.execution.save({ state: "busy", activity: "等待回复" });

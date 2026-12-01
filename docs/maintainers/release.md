@@ -1,6 +1,6 @@
 # npm 发布与验收
 
-发布配置以 `package.json` 为准：包名 `personal-bot`，registry 为 npmjs，稳定版本使用 `latest`。发布包包含 Pi 扩展源码、共享资源、独立 CLI（`install` / `upgrade` / `mcp` / `history`）、dsh Host/Web、Claude 插件、自包含 `lib/antigravity-plugin/` 以及独立打包的 `lib/extension/{mcp,acp-worker}.js`。
+稳定版以 `personal-bot` 发布到 npmjs，使用 `latest` 标签。各宿主的交付物、最低 CLI 版本与启动方式见[构建与分发](../architecture/distribution.md)。
 
 ## 首次配置
 
@@ -15,7 +15,7 @@
 
 在 Linux 或 macOS 上使用最新版 Node.js、npm 和宿主 CLI。用 `node bump-version.mjs patch|minor|major|<version>` 一次更新所有发布物。`package.json` 的 `version` 决定 npm 包、锁文件、各宿主插件和市场插件的最低 CLI 版本。
 
-发布脚本把同一版本写入 `config.pluginVersion`、`config.pluginMinCliVersion`、`plugin/min-cli-version` 和 Codex、Qoder 的 MCP 启动环境。Claude 的 `plugin/.mcp.json` 通过 `${CLAUDE_PLUGIN_ROOT}/bin/pbot.sh` 读取最低版本。Codex 和 Qoder 的配置嵌入 `plugin/bin/launch.sh`，各自设置 `PBOT_HOST`。三个宿主的 hook 声明在 `plugin/hooks/` 维护。`--check` 检查所有版本和生成的清单，`--sync` 按当前包版本修复差异。
+在仓库根运行以下命令。按实际发布类型选择一次版本变更，用 `--check` 核对生成结果。
 
 ```bash
 npm ci --ignore-scripts
@@ -38,7 +38,7 @@ npm pack
 
 ### GitHub OIDC 发布（推荐）
 
-推送到默认分支并通过 CI 后打 tag 触发 [publish.yml](../../.github/workflows/publish.yml)：
+推送到默认分支并通过 CI 后，打 tag 触发仓库的 `.github/workflows/publish.yml`。
 
 ```bash
 VERSION=$(node -p "require('./package.json').version")
@@ -59,6 +59,6 @@ npm publish "./personal-bot-$VERSION.tgz" --ignore-scripts --access public --tag
 1. 核对公开版本：`npm view personal-bot dist-tags --json --registry=https://registry.npmjs.org`。
 2. Pi 消费检查：`node scripts/check-consumer.mjs npm:personal-bot@latest`。
 3. dsh：在独立 profile 安装 `personal-bot@latest`，核对 `/pbot status`、Web 工作区/历史页与 `mcp__pbot__worker_*`。
-4. Claude Code：通过 `/plugin install personal-bot --marketplace realqiyan/personal-bot` 安装，核对版本、`/personal-bot:pbot status` 与 `worker_*` MCP。
-5. Antigravity：通过 `npx personal-bot@latest install antigravity` 安装，核对 `/pbot status` 与 `worker_*` MCP。
+4. Claude Code、Codex 和 Qoder CLI 在独立工作区使用 `pbot install <宿主>` 安装市场插件。在终端运行 `pbot init` 和 `pbot status`，重新打开宿主并检查原生技能和启用的 MCP 工具。
+5. Antigravity 使用 `pbot install antigravity` 安装项目插件。运行 `pbot init`，打开工作区，检查启动上下文与 MCP 工具。
 6. 真实模型环境下各宿主首轮上下文、技能选择与跨 Harness 实测调用（含 `npm run test:e2e:acp`）在独立批准环境单独验收。

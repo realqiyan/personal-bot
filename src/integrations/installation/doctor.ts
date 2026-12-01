@@ -87,16 +87,16 @@ async function inspectCodex(context: HostDoctorContext): Promise<HostDoctorResul
   if (!codex) return { host: "codex", mode: "thin-shell", state: "missing-cli", scope: "project", detail: "未找到 codex 命令。" };
   const plugin = await installedCodexPlugin(context, codex);
   if (!plugin) return { host: "codex", mode: "thin-shell", state: "not-installed", scope: "project", detail: `未安装 ${codexPluginId}。` };
-  const projectEnabled = (await readCodexPluginEnabled(codexProjectConfigPath(context.workspace))) === true;
+  const projectEnabled = await readCodexPluginEnabled(codexProjectConfigPath(context.workspace));
   const userEnabledFile = await readCodexPluginEnabled(codexUserConfigPath(context.env));
   const userEnabled = userEnabledFile !== undefined ? userEnabledFile : plugin.enabled;
-  if (!projectEnabled && !userEnabled) {
+  if (!(projectEnabled ?? userEnabled)) {
     return {
       host: "codex",
       mode: "thin-shell",
       state: "not-installed",
       scope: "project",
-      detail: `当前工作区未启用 ${codexPluginId}（仅存在已停用的全局缓存）。`,
+      detail: `当前工作区未启用 ${codexPluginId}。`,
     };
   }
   const scope = projectEnabled ? "project" : "user";

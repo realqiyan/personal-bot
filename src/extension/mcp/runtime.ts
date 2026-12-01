@@ -47,7 +47,9 @@ export class McpWorkerRuntime {
     nativeWorkspaceMcp = /^(1|true)$/i.test(process.env.PBOT_NATIVE_WORKSPACE_MCP ?? ""),
     nativeHistory = /^(1|true)$/i.test(process.env.PBOT_NATIVE_HISTORY ?? ""),
   ) {
-    this.#workers = new WorkerSessions(directory, sessionId, defaultBackend?.trim() || undefined, this.#lifetime.signal);
+    const mountedDirectory = nativeWorkspaceMcp || nativeHistory ? process.env.PBOT_MCP_AGENT_DIR : undefined;
+    this.#workers = new WorkerSessions(directory ?? mountedDirectory, sessionId, defaultBackend?.trim() || undefined,
+      this.#lifetime.signal, directory === undefined && Boolean(mountedDirectory && process.env.PBOT_MCP_SESSION_ID));
     this.#nativeWorkspaceMcp = nativeWorkspaceMcp;
     this.#nativeHistory = nativeHistory;
   }
@@ -129,7 +131,7 @@ export class McpWorkerRuntime {
     const isWorkerScoped = name === "worker_close" || name === "worker_request" || name === "worker_response" || name === "worker_output";
     const isTemplateQuery = name === "worker_discover" && rawArgs.target === "templates";
     const workspace = isWorkerScoped
-      ? (this.#workers.workspaceFor(stringArgument(rawArgs, "workerId", true)) ?? await this.resolveWorkspace(bound))
+      ? (this.#workers.workspaceFor(stringArgument(rawArgs, "workerId", true), bound) ?? await this.resolveWorkspace(bound))
       : await this.resolveWorkspace(stringArgument(rawArgs, "workspace", isTemplateQuery && rawArgs.workspace !== undefined) ?? bound);
     let root = workspace;
     let configuration = await readWorkspaceConfig(workspace);

@@ -4,7 +4,7 @@ Personal Bot provides a harness-agnostic workspace/context layer (Pi, dsh, Claud
 
 ## Architecture & Layout
 
-Top-level layers are strictly unidirectional and enforced by `dependency-cruiser`. Read [docs/architecture/principles.md](docs/architecture/principles.md), [docs/architecture/design.md](docs/architecture/design.md), and [docs/architecture/extensibility.md](docs/architecture/extensibility.md) before changing module boundaries, host registries, or the MCP/ACP bridge.
+Top-level layers are strictly unidirectional and enforced by `dependency-cruiser`. Read [docs/architecture/principles.md](docs/architecture/principles.md), [docs/architecture/design.md](docs/architecture/design.md), and [docs/architecture/extensibility.md](docs/architecture/extensibility.md) as well as the relevant module design before changing module boundaries, host registries, or the MCP/ACP bridge. Update the owning module design with its behavior and the overview when dependencies change.
 
 - `src/*.ts`: host and protocol entrypoints (`pbot.ts`, `dsh.ts`, `plugin.ts`, `claude.ts`, `mcp.ts`).
 - `src/extension/`: runtime orchestration (`hosts/`, `mcp/`, `acp/`, `history/`, `cli/`).
@@ -39,7 +39,7 @@ Run before submission (see [scripts/README.md](scripts/README.md) for granular b
 - `npm run check`: version sync check, TypeScript typecheck, and `dependency-cruiser` boundaries.
 - `npm test`: builds `dist/` and `lib/`, then runs all Node tests serially.
 - In the checkout, rebuild changed sources with `npm run build` and set `repo=$(git rev-parse --show-toplevel)` before entering a fixture. Run CLI tests with `node "$repo/bin/pbot.mjs"`.
-  - For direct MCP probes, launch `node "$repo/lib/extension/mcp.js"` and send calls over its stdio. Set `PBOT_WORKSPACE_ROOT` for a fixed workspace. Keep the coding session's existing Personal Bot tools out of these probes. [Stdio client](tests/helpers/mcp-client.mjs)
+  - For direct MCP probes, launch `node "$repo/lib/extension/mcp.js"` and send calls over its stdio. Set `PBOT_WORKSPACE_ROOT` for a fixed workspace. Keep the coding session's existing Personal Bot tools out of these probes. The checkout provides a stdio client in `tests/helpers/mcp-client.mjs`.
   - Load the checkout plugin in an isolated host profile. Match the running server's path and version to the checkout or fixture package. For normal launches, link `pbot` to the checkout CLI in a temporary directory first on the launcher's `PATH`. For `npx` fallback, use a fixture with no compatible `pbot` on that `PATH`. Isolate installation and upgrade tests.
 - Native plugin validations (when `plugin/` or `lib/antigravity-plugin/` changes):
   - `agy plugin validate --strict ./lib/antigravity-plugin --json`

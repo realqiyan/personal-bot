@@ -13,10 +13,12 @@ export const piUpgrader: HostUpgrader = {
     const hasOther = Boolean((other.version || other.npmConfigured) && !other.customSource);
 
     if (target.customSource || (!target.version && !target.npmConfigured && other.customSource)) {
+      const custom = target.customSource ? target : other;
       return {
         host: this.host,
         state: "skipped",
-        scope: target.customSource ? targetScope : other.scope,
+        scope: custom.scope,
+        ...(custom.version ? { version: custom.version } : {}),
         detail: "Pi 配置中的 personal-bot 使用非 npm 自定义来源，已保留当前配置。",
       };
     }

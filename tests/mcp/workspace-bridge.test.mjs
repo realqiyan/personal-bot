@@ -20,6 +20,7 @@ let buffer = "";
 process.stdin.setEncoding("utf8");
 const send = value => process.stdout.write(JSON.stringify(value) + "\\n");
 const tag = process.argv[2] || "v1";
+let pingCall;
 process.stdin.on("data", chunk => {
   buffer += chunk;
   for (;;) {
@@ -30,7 +31,14 @@ process.stdin.on("data", chunk => {
     if (!line) continue;
     const msg = JSON.parse(line);
     if (msg.id === undefined) continue;
-    if (msg.method === "initialize") {
+    if (msg.method === undefined && pingCall !== undefined) {
+      if (msg.id === pingCall && msg.result) {
+        send({ jsonrpc: "2.0", id: "second-ping", method: "ping" });
+      } else if (msg.id === "second-ping" && msg.result) {
+        send({ jsonrpc: "2.0", id: pingCall, result: { content: [{ type: "text", text: JSON.stringify(msg.result) }] } });
+        pingCall = undefined;
+      }
+    } else if (msg.method === "initialize") {
       send({
         jsonrpc: "2.0",
         id: msg.id,
@@ -56,7 +64,10 @@ process.stdin.on("data", chunk => {
         });
       }
     } else if (msg.method === "tools/call") {
-      if (msg.params.name === "fail_tool") {
+      if (msg.params.name === "ping_client") {
+        pingCall = msg.id;
+        send({ jsonrpc: "2.0", id: pingCall, method: "ping" });
+      } else if (msg.params.name === "fail_tool") {
         send({ jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text: "EXPECTED_DOWNSTREAM_ERROR" }] } });
       } else {
         send({
@@ -141,6 +152,10 @@ process.stdin.on("data", chunk => {
 async function startHttpMcpServer(t, beforeInitialize, beforeCall) {
   const instructions = "LOCAL_HTTP_USAGE";
   let deleted = false;
+  let initialized = 0;
+  let activeSession;
+  let pingReply;
+  const expiredRequests = [];
   const server = createServer((req, res) => {
     if (req.method === "DELETE") {
       deleted = true;
@@ -162,12 +177,29 @@ async function startHttpMcpServer(t, beforeInitialize, beforeCall) {
       const session = req.headers["mcp-session-id"] || "";
       if (msg.method === "initialize") {
         await beforeInitialize?.();
-        res.writeHead(200, { "Content-Type": "application/json", "Mcp-Session-Id": "http-sess-42" });
+        activeSession = "http-sess-" + (42 + initialized++);
+        res.writeHead(200, { "Content-Type": "application/json", "Mcp-Session-Id": activeSession });
         res.end(JSON.stringify({
           jsonrpc: "2.0",
           id: msg.id,
           result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "local-http", version: "1.0.0" }, instructions },
         }));
+        return;
+      }
+      if (session !== activeSession) {
+        expiredRequests.push(msg.method);
+        res.writeHead(404);
+        res.end("Session not found");
+        return;
+      }
+      if (msg.method === undefined && pingReply && msg.id === pingReply.id) {
+        res.writeHead(202).end();
+        const { stream, id } = pingReply;
+        pingReply = undefined;
+        // Leave the stream open after the response. Completing this call only requires the matching event.
+        stream.write('data: ' + JSON.stringify({ jsonrpc: "2.0", id, result: {
+          content: [{ type: "text", text: JSON.stringify(msg.result) }],
+        } }) + '\r\n\r\n');
         return;
       }
       if (msg.method === "tools/list") {
@@ -193,7 +225,11 @@ async function startHttpMcpServer(t, beforeInitialize, beforeCall) {
             content: [{ type: "text", text: JSON.stringify({ auth, session, tool: msg.params.name, args: msg.params.arguments }) }],
           },
         };
-        if (msg.params.name === "http_sse") {
+        if (msg.params.name === "ping_stream") {
+          res.writeHead(200, { "Content-Type": "text/event-stream" });
+          pingReply = { stream: res, id: msg.id };
+          res.write("data: " + JSON.stringify({ jsonrpc: "2.0", method: "ping", id: msg.id }) + "\n\n");
+        } else if (msg.params.name === "http_sse") {
           res.writeHead(200, { "Content-Type": "text/event-stream" });
           res.end(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
         } else {
@@ -209,8 +245,65 @@ async function startHttpMcpServer(t, beforeInitialize, beforeCall) {
   await new Promise(resolveListen => server.listen(0, "127.0.0.1", resolveListen));
   t.after(() => new Promise(resolveClose => server.close(() => resolveClose())));
   const address = server.address();
-  return { url: `http://127.0.0.1:${address.port}/mcp`, instructions, isDeleted: () => deleted };
+  return {
+    url: `http://127.0.0.1:${address.port}/mcp`, instructions, isDeleted: () => deleted,
+    expireSession() { activeSession = undefined; }, initialized: () => initialized, expiredRequests,
+  };
 }
+
+test("workspace_mcp_call handles a downstream request and reads its own SSE response before EOF", async t => {
+  const root = await mkdtemp(join(tmpdir(), "pbot-bridge-stream-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const http = await startHttpMcpServer(t);
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
+  await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: { http: { url: http.url, timeout: 2 } } }));
+  const client = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+    cwd: root, env: { PATH: process.env.PATH, PBOT_WORKSPACE_ROOT: root }, stdio: ["pipe", "pipe", "pipe"],
+  }));
+  try {
+    const reply = await client.call("workspace_mcp_call", { server: "http", tool: "ping_stream" });
+    assert.equal(reply.isError, false, reply.text);
+    assert.deepEqual(reply.data.content, [{ type: "text", text: "{}" }]);
+  } finally { await client.close(); }
+});
+
+test("the HTTP bridge opens a new session after a 404 and leaves replay to the caller", async t => {
+  const root = await mkdtemp(join(tmpdir(), "pbot-bridge-expired-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const toolsCalled = [];
+  const http = await startHttpMcpServer(t, undefined, name => toolsCalled.push(name));
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: { http: { url: http.url } } }));
+  const bridge = new WorkspaceMcpBridge();
+  try {
+    assert.equal((await bridge.discover(root, "http")).tools.length, 2);
+    http.expireSession();
+    await assert.rejects(bridge.call(root, "http", "http_json"), /HTTP 404/);
+    const [listing, reply] = await Promise.all([bridge.discover(root, "http"), bridge.call(root, "http", "http_sse")]);
+    assert.equal(listing.tools.length, 2);
+    assert.equal(JSON.parse(reply.content[0].text).session, "http-sess-43");
+    assert.deepEqual(http.expiredRequests, ["tools/call"]);
+    assert.deepEqual(toolsCalled, ["http_sse"]);
+    assert.equal(http.initialized(), 2);
+  } finally { await bridge.close(); }
+});
+
+test("the stdio bridge answers downstream pings with independent numeric and string request IDs", async t => {
+  const root = await mkdtemp(join(tmpdir(), "pbot-bridge-ping-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const script = join(root, "server.cjs");
+  await writeFile(script, stdioMcpScript);
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({
+    mcpServers: { stdio: { command: process.execPath, args: [script], timeout: 2 } },
+  }));
+  const bridge = new WorkspaceMcpBridge();
+  try {
+    const reply = await bridge.call(root, "stdio", "ping_client");
+    assert.deepEqual(reply.content, [{ type: "text", text: "{}" }]);
+  } finally { await bridge.close(); }
+});
 
 test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads, passes to ACP workers, and supports worker-only mode", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-mcp-bridge-")));

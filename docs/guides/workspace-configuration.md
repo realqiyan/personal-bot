@@ -1,6 +1,6 @@
 # 工作区配置
 
-所有宿主（Pi、dsh、Claude Code、Antigravity 及其他 MCP 宿主）共用工作区根目录下的 `.pbot/config.json`。宿主原生配置决定插件安装范围，该文件决定 Personal Bot 是否在当前工作区启用，并承载自定义 ACP Harness 启动配置。
+Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 和独立 MCP 服务读取已绑定根目录的 `.pbot/config.json`。父目录中的配置只对绑定到该父目录的会话生效。工作区可分别启用提示词、技能、MCP、历史和 worker 委派。[工作区与模型上下文设计](../architecture/model-context.md)
 
 在 `.pbot/worker/templates.json` 中可保存常用的 Harness、执行工作区、模型和思考深度组合。模板归主工作区管理，已启用 Personal Bot 的执行目录使用自己的 Harness 命令和权限，普通执行目录使用主工作区的设置。[配置和选用 worker 模板](cross-harness-workers.md#自定义-worker-模板)
 
@@ -15,9 +15,26 @@
 
 `init` 先补建资料目录（`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`）和 `.pbot/AGENTS.md`（不写入根目录 `AGENTS.md`），再将 `.pbot/config.json` 中的 `enabled` 设为 `true` 并显式写入 `features`（`prompts`、`skills`、`mcp`、`history`，未设置项默认 `true`）与 `summary`（`backend: "pi"`、`concurrency: 3`），保留已有资料、宿主自有文件（如 `AGENTS.md`、`CLAUDE.md`）、已设置的开关/摘要配置及其他未知配置字段；配置文件损坏时先报错而不覆写。
 
+## 维护工作区上下文
+
+在 `.pbot/AGENTS.md` 中登记项目入口。主会话的职责写在 `agents/coordinator.md`，worker 的职责写在其执行目录的 `agents/general-purpose.md`。开启 `features.prompts` 后，宿主将这些文件与包内角色和工作区约定一起加载。
+
+将受管技能放在 `.pbot/skills/<技能名>/SKILL.md`，在文件开头写入 YAML 元数据，随后编写技能正文。例如：
+
+```markdown
+---
+name: report-review
+description: 核对月报中的统计口径、单位和来源。
+---
+
+按项目口径逐项核对报告数据，记录差异。
+```
+
+开启 `features.skills` 后，Pi/dsh 注册技能，插件宿主提供包含名称、说明和正文路径的索引。宿主原生发现的 `.agents/skills/` 归工作区自行维护。各宿主的具体加载时机见[模型上下文](../architecture/model-context.md)。
+
 ## 安装与统一升级多宿主插件
 
-在目标工作区根目录（或通过 `--workspace <目录>` 指定）执行：
+在目标工作区执行以下命令。也可用 `--workspace <目录>` 指定根目录。安装后用 `pbot doctor` 查看当前作用域、宿主插件版本和 CLI 版本。
 
 ```bash
 pbot install <pi|dsh|claude|antigravity|codex|qoder|all> [--workspace <目录>] [--scope <project|local|user>] [--dsh-profile <名称>] [--json]
@@ -29,12 +46,12 @@ pbot update [--workspace <目录>]
 - 支持项目作用域的宿主默认安装与升级到 `project` 作用域（便于 Git 管理），并在安装或更新前自动卸载其他作用域的旧安装：
   - **Claude Code**：`.claude/settings.json`（`--scope project`）；
   - **Qoder CLI**：`.qoder/settings.json`（`--scope project`）；
-  - **Codex**：全局 `~/.codex/config.toml` 关闭默认启用，在项目 `.codex/config.toml` 中启用；
+  - **Codex**：在用户配置中关闭默认启用，在项目 `.codex/config.toml` 中启用。若用户级插件已启用而项目显式关闭，普通升级会跳过该项目。要重新启用，可显式指定 `--scope project` 或 `--scope user`。
   - **Antigravity**：插件安装到项目 `.agents/plugins/personal-bot/`，同时卸载用户级插件并清理旧版 `.agents/plugins.json` 外部引用；
   - **Pi**：项目级安装到 `.pi/settings.json`（`--local`）并移除用户级旧包；
   - **dsh**：按 `--dsh-profile` 安装到指定 profile（默认 `pbot`），运行时按工作区目录动态启停。
 - 正式版 CLI 默认以 npm 最新稳定版为目标，开发版 CLI 默认使用本机开发包升级已安装的插件。`--version` 可指定确切版本。`--force-plugins` 可刷新已达目标版本的市场插件和本地开发插件。
-- 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或 npm 目标不可用时，命令以非零状态报告结果。本地开发或 `npm link` 安装保留原有来源。
+- 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或 npm 目标不可用时，命令以非零状态报告结果。项目依赖和 `npm link` 的 CLI 保留原有来源。Pi 的本地目录扩展由该目录的维护者更新。[命令与版本选择](../architecture/cli.md)
 
 ## 启用、模块开关（`features`）与停用规则
 
@@ -73,11 +90,11 @@ pbot update [--workspace <目录>]
 ```json
 {
   "mcpServers": {
-    "sqlite": {
+    "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-sqlite", "./data.db"],
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
       "cwd": ".",
-      "description": "本地 SQLite 查询"
+      "description": "工作区文件访问"
     },
     "internal-api": {
       "url": "https://mcp.example.com/mcp",

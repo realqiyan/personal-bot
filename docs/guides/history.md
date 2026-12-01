@@ -1,80 +1,45 @@
 # 历史对话
 
-所有宿主（Pi、dsh、Claude Code、Antigravity 及自定义插件宿主）共用工作区 `.pbot/history/` 归档原始问答与多维度摘要：
+在已启用的工作区中，Pi、dsh、Claude Code、Antigravity、Codex 和 Qoder CLI 可把主会话问答归档到 `.pbot/history/`，供其他宿主查询。历史默认开启。在 `.pbot/config.json` 中设置 `features.history: false` 可停用采集、检索和摘要。[工作区配置](workspace-configuration.md)
 
-- **统一 RAW 采集**：各宿主在主会话输入与回合结束时直接写入 `.pbot/history/raw/`（默认按会话开始时间 UTC `YYYY/MM/` 分层），工具调用、推理与子会话均不写入历史。
-- **独立 Worker 摘要生成**：所有宿主均可通过 `pbot history summary`（Pi / dsh 也提供 `/pbot history summary`）主动扫描 `.pbot/history/raw/`，为每个待摘要项启动**独立的临时 ACP worker**（默认 `backend: "pi"`，使用 Pi 当前默认模型；带 `PBOT_SUBAGENT_RUN_ID` 隔离，绝不写回 `raw/`，不挂载工作区 MCP/技能，跑完即销毁）。可在 `.pbot/config.json` 的 `summary` 字段中设置 `backend`、`model`、`thinking` 与 `concurrency`；命令行可覆盖前三项。
-- **独立只读搜索**：Pi 与 dsh 提供原生 `pbot_history` 工具（dsh 另提供 Web 工作台“历史”页与 `/pbot history {"action":...}` 命令）；Claude Code、Antigravity 与其他插件宿主通过 `pbot` MCP 提供的 `history_search` / `history_read` 检索全部宿主的原始问答与各维度摘要。
-- **开关控制**：在 `.pbot/config.json` 中设置 `features.history: false` 可关闭当前工作区的历史采集、摘要生成与查询入口（默认 `true`）。
-- **启动提醒**：会话启动时自动探测历史目录；当存在未迁移的旧平铺文件（`monthly` 布局下）或原始历史累计满 7 天且近 7 天未更新摘要时，给出一次性轻量提示。
+## 查找并回读问答
 
-## 所有宿主共用的 CLI
-
-全局安装用 `npm install -g personal-bot`，然后运行 `pbot`。临时运行用 `npx --yes personal-bot@latest` 替换命令中的 `pbot`。CLI 在 Linux 或 macOS 上使用最新版 Node.js 和 npm；摘要还需要所选 ACP 后端已安装并完成认证。
+在工作区根目录执行以下命令。第一条返回匹配记录及其 `id`，把所需的 ID 填入第二条即可读取正文。其他目录可加 `--workspace <目录>` 指定目标根。
 
 ```sh
-pbot init --workspace ~/notes
-pbot status --workspace ~/notes --json
-pbot history status --workspace ~/notes
-pbot history summary --workspace ~/notes
-pbot history search "评审决定" --dimension session --limit 10 --workspace ~/notes --json
+pbot history search "评审决定" --dimension raw --limit 10 --json
+pbot history read "<节点ID>" --json
 ```
 
-每个命令只处理 `--workspace` 指定的根目录，省略时使用进程启动目录。相对路径相对于启动目录。宿主从会话取得根目录后显式传入。工作区未启用、配置损坏或 `features.history: false` 时，历史命令返回错误；只有显式 `init` 才初始化工作区。
-
-| 命令 | 作用 |
-| --- | --- |
-| `pbot init` / `pbot status` | 初始化共享资料并启用工作区，或只读查看根目录、运行版本、各宿主登记的版本和配置 |
-| `pbot history status` / `list` | 查看布局、会话数与各维度已就绪、待处理数量，或列出可用维度 |
-| `pbot history summary [维度...] [--force] [--backend <acp>] [--model <模型>] [--thinking <级别>]` | 默认增量整理；`--force` 强制重建。默认年月布局依次整理会话和月度摘要 |
-| `pbot history migrate [--dry-run]` | 预览或显式迁移旧平铺文件；保留冲突目标，报告逐项结果 |
-| `pbot history search [关键词]` | 省略关键词列会话，支持 `--host`、`--dimension`、`--session-id`、`--from`、`--to`、`--offset` 和 `--limit` |
-| `pbot history read <节点ID>` | 按搜索结果 ID 读取正文及上下级，支持 `--host`、`--offset`、`--limit` 与 `--children-offset` |
-
-CLI 默认输出缩进 JSON；`--json` 输出单行 JSON 到 stdout，生成进度和诊断进入 stderr。摘要有失败项、迁移有错误或目标冲突时，退出码非零，逐项报告仍在 stdout。按 Ctrl-C 取消，已发布的摘要可供下次增量运行复用。Pi 和 dsh 保留原有 `/pbot history` 命令和 JSON 查询语法。
-
-### CLI 版本选择
-
-显式运行 `init` 或在已启用的工作区执行命令时，CLI 从目标根目录的 npm、Pi 本地安装清单以及 `PBOT_PLUGIN_VERSION` 环境变量中取最高版本。配置缺失、停用或损坏时，`status` 用当前 CLI 报告配置，`minimumCliVersion` 为 `null`。关闭 `features.history` 后，历史命令直接报告功能已停用。`pbot --version` 显示当前 CLI 的版本，`pbot --at-least <版本>` 在本地比较版本，满足要求时返回 0。
-
-满足最低版本时直接运行。版本不足时，npm 管理的全局安装会原位更新到所需版本，再按原参数和工作目录执行。项目依赖、npm link、npx 安装以及另一个进程正在更新或无法加锁的全局前缀，使用 npm 的版本缓存自动安装或复用所需版本，保留项目依赖与锁文件。更新失败时返回非零，原操作停止。旧启动器缺少升级功能时，可执行 `npm install -g personal-bot@latest`。
-
-## 可选历史与摘要配置（`.pbot/config.json`）
-
-```json
-{
-  "enabled": true,
-  "history": {
-    "layout": "monthly"
-  },
-  "summary": {
-    "backend": "pi",
-    "model": "provider/model",
-    "thinking": "low",
-    "concurrency": 3
-  }
-}
-```
-
-- `history.layout` 可选 `"monthly"`（默认，按 UTC 年月分层）或 `"flat"`（平铺目录）；省略时默认为 `"monthly"`。读写与检索严格按当前配置布局执行，不混读两种布局。
-- 已有平铺工作区在未迁移前运行于默认 `monthly` 布局时，启动提醒、`/pbot status` / `/pbot history status` 与 `pbot_history` 的 `warnings` 会提示运行 `/pbot history migrate` 或切回 `history.layout: "flat"`。
-- `summary` 全部字段可选：省略 `summary` 或 `summary.backend` 时默认使用 `pi`；省略 `summary.model` 时使用目标 harness 的默认模型。
-
-## 查询契约
-
-| 能力 | 原生 `pbot_history` / MCP 工具 | 可选字段与默认值 |
+| 操作 | 宿主内的入口 | 参数和返回值 |
 | --- | --- | --- |
-| 搜索 / 列会话 | `action: "search"` / `history_search` | `host`（如 `pi`、`dsh`、`claude`、`antigravity`，省略查全部）、`dimension`（`raw` 仅原文，或具体摘要维度如 `monthly`、`session`，省略查全部）、`query`（连续文本，不区分大小写；省略列会话或指定维度摘要）、`sessionId`、`from`、`to`（含时区 ISO 时间）、`offset=0`、`limit=20`（1–50） |
-| 读取节点 | `action: "read"` / `history_read`（必填 `id`） | `host`、`offset=0`、`limit=12000`（1–24000 UTF-16 单元）、`childrenOffset=0`（每页固定 20 个子节点） |
+| 搜索或列出记录 | Pi/dsh 的 `pbot_history` 使用 `action: "search"`，其他宿主用 MCP 的 `history_search` | 传 `query` 匹配连续文本，忽略大小写。省略关键词列会话，指定摘要维度则列该维度的摘要。可按 `host`、`sessionId`、`dimension`、`from`、`to` 筛选。默认每页 20 项，最多 50 项 |
+| 回读节点 | Pi/dsh 使用 `action: "read"`，其他宿主用 `history_read` | 传匹配结果的 `id`。正文默认每页 12000 个 UTF-16 单元，最多 24000。子节点每页 20 项，按返回的 ID 可以继续回读 |
+| 继续翻页 | 使用同一查询或读取入口 | 把 `nextOffset` 作为下次的 `offset`，把 `nextChildrenOffset` 作为 `childrenOffset`。终端对应 `--offset`、`--children-offset` |
 
-- 搜索链路与写入/摘要生产完全隔离：关键词检索优先使用 `rg` 预过滤当前布局内的候选 JSON 文件（未安装 `rg` 或含特殊转义字符时自动回退到 Node 文本扫描），再对命中文件精确解析与分页。
-- `read` 支持逐层下钻：月度汇总（`summary:monthly:<YYYY-MM>`）→ 单会话摘要（`summary:session:<rawId>`）→ 会话根（`<rawId>`）→ 单轮问答原文（`<rawId>:0:<entryId>`）。
+终端搜索用 `--session-id` 指定原生会话 ID。`--dimension raw` 查原文，`--dimension session` 和 `--dimension monthly` 查对应摘要。搜索关键词时省略维度会查询全部维度。`--from`、`--to` 包含边界，建议使用带时区的 ISO 时间。结果中的 `warnings` 可包含损坏记录或其他布局下未纳入查询的记录。dsh 也可从 Web 工作台的历史页查看。
 
-## 存储布局与多维度扩展
+## 生成摘要
 
-- **默认年月分层（`history.layout: "monthly"`）**：
-  - `.pbot/history/raw/<YYYY>/<MM>/<id>.json`（缺失有效时间戳时落入 `raw/unknown/<id>.json`）：全宿主原始问答与已知分支，固定按会话开始时间（最早 `from` 的 UTC 年月）落桶，后续跨月追加消息不移动目录。
-  - `.pbot/history/summaries/<dimension>/<YYYY>/<MM>/<id>.json`（兜底 `unknown/`）：按维度存放的单会话级派生摘要产物（如 `session`）；月度汇总维度按年分目录存放为 `.pbot/history/summaries/monthly/<YYYY>/<YYYY-MM>.json`。
-- **平铺布局（`history.layout: "flat"`）**：
-  - `.pbot/history/raw/<id>.json` 与 `.pbot/history/summaries/<dimension>/<id>.json`；不启用 `monthly` 维度。
-- 派生摘要按 `.write-summary-<dimension>` 短锁写入，记录来源指纹 `source.fingerprint` 以实现精确去重与增量更新，可随时删目录重算，损坏或缺失不影响原始问答查询；开发者可通过 `SummaryRegistry`（`registerSummaryDimension`）注册更多维度。
+先执行 `pbot history status` 查看当前布局、原始会话数、已就绪和待处理项。需要整理时执行 `pbot history summary`。Pi 和 dsh 聊天框中的 `/pbot history status` 和 `/pbot history summary` 提供相同操作。
+
+```sh
+pbot history list
+pbot history summary session
+pbot history summary --backend pi --model provider/model --thinking low
+```
+
+`list` 列出可用维度。省略维度时，默认年月布局依次整理会话摘要和月度摘要。`--force` 强制重建所选维度。摘要使用已安装、已认证的 ACP 后端，默认是 Pi，模型沿用后端设置。持久配置可指定 `summary.backend`、`model`、`thinking` 和 `concurrency`（默认 3，可设 1–8）。终端参数可以覆盖本次执行的后端、模型和思考级别。[配置示例](workspace-configuration.md)
+
+CLI 默认输出缩进 JSON，`--json` 输出单行 JSON，进度和诊断写入 stderr。有摘要项失败时，终端退出码非零，报告列出失败项。按 Ctrl-C 取消后可重新运行，已发布的结果可复用。原文已积累至少七天、近七天没有更新摘要且仍有待处理项时，宿主启动时会提示整理历史。
+
+## 迁移旧的平铺归档
+
+新工作区默认按 UTC 年月读写历史。若有旧的平铺归档，启动提醒或查询结果会标明待迁移的文件数。在工作区根目录先预览，再执行迁移。
+
+```sh
+pbot history migrate --dry-run
+pbot history migrate
+```
+
+报告分别列出已移动、目标冲突和出错的文件。有冲突或错误时，终端退出码非零。若继续使用平铺归档，设置 `history.layout: "flat"`。布局、数据归属及摘要扩展接口见[历史设计](../architecture/history.md)。终端版本选择与安装见 [CLI 与安装管理](../architecture/cli.md)。

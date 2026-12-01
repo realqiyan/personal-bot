@@ -56,8 +56,8 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
   if (features.history && adapter.extractHistory) {
     try {
       const capture = await adapter.extractHistory(event);
-      if (capture) recordHistoryCapture(root, adapter.host, capture);
-    } catch { /* Never block a host turn if history persistence encounters a transient error or busy lock. */ }
+      if (capture) await recordHistoryCapture(root, adapter.host, capture);
+    } catch (error) { console.warn(`[personal-bot] 历史归档失败：${error}`); }
   }
   if (event.kind === "record-history") return adapter.formatPass(payload);
   const includePrompts = features.prompts && !event.noticesOnly;

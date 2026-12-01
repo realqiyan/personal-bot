@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { mcpWorkerToolNames } from "../../dist/model/acp.js";
-import { McpWorkerRuntime, parseWorkerCommand } from "../../dist/extension/mcp/workers.js";
+import { McpWorkerRuntime, parseWorkerCommand, runWorkerCommand } from "../../dist/extension/mcp/workers.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
@@ -222,6 +222,70 @@ process.stdin.on("data", chunk => {
 });
 `;
 
+test("a native chat command and its stdio mount resolve each other's workers in another enabled directory", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-native-acp-")));
+  const target = join(root, "project");
+  const control = join(root, ".pbot/worker/runtime");
+  const program = join(root, "acp.mjs");
+  await mkdir(join(root, ".pbot"));
+  await mkdir(join(target, ".pbot"), { recursive: true });
+  await writeFile(program, acpServerScript);
+  await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
+  const config = join(target, ".pbot/config.json");
+  await writeFile(config, JSON.stringify({ enabled: true, features: { prompts: false }, acp: { local: { command: process.execPath, args: [program] } } }));
+  const native = new McpWorkerRuntime(control, "native-session", "pi");
+  const mount = native.nativeServer(root);
+  const mcp = new McpClient(spawn(mount.command, mount.args, {
+    cwd: root, env: { PATH: process.env.PATH, ...mount.env }, stdio: ["pipe", "pipe", "pipe"],
+  }));
+  t.after(async () => {
+    try { await mcp.close(); } finally {
+      try { await native.close(); } finally { await rm(root, { recursive: true, force: true }); }
+    }
+  });
+  const signal = new AbortController().signal;
+  const chat = command => runWorkerCommand({ root, workers: native }, command, signal);
+
+  const input = { backend: "local", workspace: target };
+  const first = await mcp.call("worker_create", input);
+  assert.equal(first.isError, false, first.text);
+  const status = await chat("status " + first.data.workerId);
+  assert.equal(status.workers[0].workerId, first.data.workerId);
+  const second = await chat("create " + JSON.stringify(input));
+  const ids = [first.data.workerId, second.workerId].sort();
+  const overview = await mcp.call("worker_discover", { target: "workers" });
+  assert.deepEqual(overview.data.workers.map(worker => worker.workerId).sort(), ids);
+  const secondRun = await mcp.call("worker_request", { workerId: second.workerId, message: "REPORT_CWD" });
+  assert.equal(secondRun.data.report, target);
+  const firstRun = await chat("request " + JSON.stringify({ workerId: first.data.workerId, message: "REPORT_CWD" }));
+  assert.equal(firstRun.report, target);
+
+  await writeFile(config, '{"enabled":false}');
+  assert.deepEqual((await chat("status")).workers, []);
+  assert.equal((await mcp.call("worker_output", { workerId: second.workerId })).isError, true);
+  await assert.rejects(chat("close " + first.data.workerId));
+
+  // The mount can disconnect on reload. Only the native session owns final cleanup.
+  const other = new McpWorkerRuntime(control, "another-native-session", "pi");
+  t.after(() => other.close());
+  await writeFile(config, JSON.stringify({ enabled: true, acp: { local: { command: process.execPath, args: [program] } } }));
+  const unrelated = await other.callTool("worker_create", input, undefined, root);
+  const ownPids = await Promise.all(ids.map(async id => JSON.parse(await readFile(join(control, id, "worker.json"), "utf8")).pid));
+  const otherPid = JSON.parse(await readFile(join(control, unrelated.workerId, "worker.json"), "utf8")).pid;
+  await native.close(true);
+  await mcp.close();
+  for (const pid of ownPids) process.kill(-pid, 0);
+
+  // Quit the restored native session before it has needed any worker tools.
+  const restored = new McpWorkerRuntime(control, "native-session", "pi");
+  await restored.close();
+  for (const id of ids) await assert.rejects(access(join(control, id)), { code: "ENOENT" });
+  for (const pid of ownPids) assert.throws(() => process.kill(-pid, 0), { code: "ESRCH" });
+  process.kill(-otherPid, 0);
+  await other.close();
+  await assert.rejects(access(control), { code: "ENOENT" });
+});
+
 test("bundled MCP server exposes 6 split worker_* tools with strict schemas, annotations, elicitation, permissions, pagination, and parallel calls", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-mcp-")));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -313,7 +377,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(tools.worker_response.annotations.destructiveHint, true);
 
   assert.deepEqual(tools.worker_output.inputSchema.required, ["workerId"]);
-  assert.deepEqual(Object.keys(tools.worker_output.inputSchema.properties), ["workerId", "offset", "waitMs"]);
+  assert.deepEqual(Object.keys(tools.worker_output.inputSchema.properties), ["workerId", "cycleId", "offset", "waitMs"]);
   assert.equal(tools.worker_output.annotations.readOnlyHint, true);
 
   assert.deepEqual(tools.worker_discover.inputSchema.required, []);
@@ -448,6 +512,14 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(wrongContent.isError, true);
   const wrongOption = await mcp.call("worker_response", { workerId, action: "accept", optionId: "reject" });
   assert.equal(wrongOption.isError, true);
+  // Background and bounded waits must not surface the active turn's permission request.
+  const immediate = await mcp.call("worker_request", { workerId, message: "background after approval", waitMs: 0 });
+  assert.equal(immediate.isError, false, immediate.text);
+  assert.equal(immediate.data.pendingRequests, undefined);
+  assert.equal(immediate.data.cycle, undefined);
+  const queued = await mcp.call("worker_request", { workerId, message: "queued after approval", waitMs: 150 });
+  assert.equal(queued.data.timedOut, true);
+  assert.equal(queued.data.pendingRequests, undefined);
   const approvedAlways = await mcp.call("worker_response", {
     workerId,
     requestId: needAllow.data.pendingRequests[0].requestId,
@@ -457,6 +529,25 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(approvedAlways.isError, false, approvedAlways.text);
   assert.equal(approvedAlways.data.settled, true);
   assert.ok(approvedAlways.data.report.includes("PERM=selected:allow-always"));
+
+  const later = await mcp.call("worker_output", { workerId });
+  assert.ok(later.data.report.includes("queued after approval"));
+
+  // A slow reader must receive its own result even if the next turn finishes first.
+  const slowReader = mcp.call("worker_request", { workerId, message: "DELAY:500 First observed turn" });
+  const nextTurn = await mcp.call("worker_request", { workerId, message: "DELAY:150 Second observed turn", waitMs: 0 });
+  assert.equal(nextTurn.isError, false, nextTurn.text);
+  child.kill("SIGSTOP");
+  try {
+    const deadline = Date.now() + 5000;
+    while (!JSON.parse(await readFile(join(controlDir, workerId, "output.json"), "utf8")).text.includes("Second observed turn")) {
+      assert.ok(Date.now() < deadline, "worker did not finish its second turn");
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 30));
+    }
+  } finally { child.kill("SIGCONT"); }
+  const ownOutput = await slowReader;
+  assert.equal(ownOutput.isError, false, ownOutput.text);
+  assert.ok(ownOutput.data.report.includes("First observed turn"));
 
   // Default accept / decline / cancel without optionId.
   const needDeny = await mcp.call("worker_request", { workerId, message: "REQUEST_PERMISSION" });
@@ -535,6 +626,12 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(page2.data.settled, true);
   assert.equal(Object.hasOwn(page2.data, "nextOffset"), false);
   assert.ok((longTurn.data.report + page2.data.report).includes(":LONG_END"));
+
+  assert.equal(typeof longTurn.data.cycleId, "string");
+  await mcp.call("worker_request", { workerId, message: "Another short report" });
+  const retained = await mcp.call("worker_output", { workerId, cycleId: longTurn.data.cycleId, offset: longTurn.data.nextOffset });
+  assert.equal(retained.isError, false, retained.text);
+  assert.equal(retained.data.report, page2.data.report);
 
   // Workspace-configured permission: "allow" and "deny" settle without interrupting the parent session.
   const allowWorker = await mcp.call("worker_create", { workspace, backend: "local-allow" });

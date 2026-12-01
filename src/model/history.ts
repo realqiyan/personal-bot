@@ -17,6 +17,8 @@ export interface HistorySession {
   branches: HistoryExchange[][];
   /** Earlier partial observations replaced along the same native branch or turn; never persisted. */
   supersededEntryIds?: string[];
+  /** Ordered native inputs for reconciling provisional last-input observations; never persisted. */
+  observedInputs?: { entryId: string; text: string }[];
 }
 
 export interface HistoryIdentity {

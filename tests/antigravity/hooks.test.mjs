@@ -289,8 +289,8 @@ test("Antigravity SessionStart injects a summary reminder when raw history is 7+
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
 
   const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
-  recordHistoryCapture(workspace, "antigravity", { kind: "input", sessionId: "agy-old-1", text: "十天前的对话", timestamp: tenDaysAgo });
-  recordHistoryCapture(workspace, "antigravity", { kind: "answer", sessionId: "agy-old-1", assistantText: "十天前的答复", completed: true, timestamp: tenDaysAgo });
+  await recordHistoryCapture(workspace, "antigravity", { kind: "input", sessionId: "agy-old-1", text: "十天前的对话", timestamp: tenDaysAgo });
+  await recordHistoryCapture(workspace, "antigravity", { kind: "answer", sessionId: "agy-old-1", assistantText: "十天前的答复", completed: true, timestamp: tenDaysAgo });
 
   const started = await hook("SessionStart");
   const message = started.injectSteps[0].systemMessage.systemMessage;

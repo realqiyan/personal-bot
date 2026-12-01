@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { promisify } from "node:util";
 import { HistoryFiles } from "../../dist/storage/history-files.js";
 import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
 import { checkHistoryMigrationNotice } from "../../dist/services/history/history-migrate.js";
@@ -64,10 +65,10 @@ for (const host of ["codex", "qoder"]) {
     assert.deepEqual(run("SessionStart", { agent_id: "native" }), {});
     assert.deepEqual(run("UserPromptSubmit", { agent_id: "native", prompt: "ignore" }), {});
     await writeFile(config, JSON.stringify({ enabled: true, history: { layout: "flat" } }));
-    recordHistoryCapture(workspace, host, { kind: "input", sessionId: "flat", text: "legacy" });
+    await recordHistoryCapture(workspace, host, { kind: "input", sessionId: "flat", text: "legacy" });
     await writeFile(config, JSON.stringify({ enabled: true }));
     const old = new Date(Date.now() - 10 * 86400000).toISOString();
-    recordHistoryCapture(workspace, host, { kind: "input", sessionId: "old", text: "pending", timestamp: old });
+    await recordHistoryCapture(workspace, host, { kind: "input", sessionId: "old", text: "pending", timestamp: old });
     const notices = run("SessionStart", { cwd: hookCwd, source: "startup", session_id: "next" }).hookSpecificOutput;
     assert.equal(notices.hookEventName, "SessionStart");
     const reminder = checkHistorySummaryReminder(workspace).message;
@@ -145,6 +146,26 @@ for (const host of ["codex", "qoder"]) {
     assert.equal(mcp("tools/call", { name: "worker_discover", arguments: { target: "templates", workspace: root } }).isError, true);
   });
 }
+
+test("parallel Codex hook processes archive all twelve sessions", async t => {
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), "pbot-codex-parallel-")));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const cli = resolve("bin/pbot.mjs");
+  const options = { cwd: workspace, env: { HOME: workspace, PATH: process.env.PATH } };
+  const exec = promisify(execFile);
+  await exec(process.execPath, [cli, "plugin", "codex", "init"], options);
+  const sessions = Array.from({ length: 12 }, (_, i) => "session-" + i);
+  await Promise.all(sessions.map(session_id => {
+    const hook = exec(process.execPath, [cli, "plugin", "codex", "hook"], options);
+    hook.child.stdin.end(JSON.stringify({
+      cwd: workspace, hook_event_name: "UserPromptSubmit", session_id, prompt: session_id,
+    }));
+    return hook;
+  }));
+  const files = new HistoryFiles(join(workspace, ".pbot/history"), "codex");
+  assert.deepEqual(files.listRaw("codex").map(raw => [raw.sessionId, raw.exchanges[0].text]).sort(),
+    sessions.map(id => [id, "用户：\n" + id]).sort());
+});
 
 test("Codex history correlates interrupted, attachment-only and steered turns across hook processes", async t => {
   const workspace = await realpath(await mkdtemp(join(tmpdir(), "pbot codex turns ")));

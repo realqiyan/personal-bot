@@ -134,10 +134,15 @@ test("Claude and Antigravity hooks record raw history, Pi summarizes cross-host 
     }));
   }
   await writeFile(transcriptPath, JSON.stringify({ step_index: 0, type: "USER_INPUT", content: "truncated" }) + "\n");
+  // An interrupted Stop can first expose only the input. A later snapshot contains the completed exchange.
+  await writeFile(fullPath, transcriptLines[0] + "\n");
+  await agyHook("Stop", { conversationId: "agy-conv-1", transcriptPath });
   await writeFile(fullPath, transcriptLines.join("\n") + "\n");
   assert.deepEqual(await agyHook("Stop", { conversationId: "agy-conv-1", transcriptPath, terminationReason: "NO_TOOL_CALL" }), {});
   // Re-running Stop on the same transcript is idempotent.
   assert.deepEqual(await agyHook("Stop", { conversationId: "agy-conv-1", transcriptPath, terminationReason: "NO_TOOL_CALL" }), {});
+
+  assert.equal(searchWorkspaceHistory(workspace, { host: "antigravity", query: "Antigravity 问题 1" }).total, 1);
 
   const rawFiles = await readdir(join(workspace, ".pbot/history/raw"), { recursive: true });
   assert.equal(rawFiles.filter(name => name.includes("claude-") && name.endsWith(".json")).length, 1);
@@ -202,4 +207,136 @@ test("Claude and Antigravity hooks record raw history, Pi summarizes cross-host 
   assert.ok(!denied.text.includes(".pbot"));
   const rawAfterDisable = (await readdir(join(workspace, ".pbot/history/raw"), { recursive: true })).filter(name => name.endsWith(".json"));
   assert.equal(rawAfterDisable.length, 2);
+});
+
+test("CLI searches quoted and multiline text from a real hook and reads raw nodes beside a damaged summary", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-history-query-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cliEntry = resolve("bin/pbot.mjs");
+  const options = { cwd: root, env: { HOME: root, PATH: process.env.PATH, CLAUDE_PROJECT_DIR: root } };
+  const cli = async (...args) => JSON.parse((await exec(process.execPath, [cliEntry, ...args, "--json"], options)).stdout);
+  await cli("init");
+  const prompt = 'Set "alpha" to\nline two.';
+  const hook = exec(process.execPath, [cliEntry, "plugin", "claude", "hook"], options);
+  hook.child.stdin.end(JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: root, session_id: "s", prompt }));
+  await hook;
+
+  for (const query of ['"alpha"', "to\nline"]) {
+    const result = await cli("history", "search", query);
+    assert.equal(result.total, 1, query);
+    assert.equal(result.matches[0].kind, "exchange");
+  }
+  const [session] = (await cli("history", "search")).matches;
+  const bucket = session.from.slice(0, 7).replace("-", "/");
+  const summaryDir = join(root, ".pbot/history/summaries/session", bucket);
+  await mkdir(summaryDir, { recursive: true });
+  await writeFile(join(summaryDir, session.id + ".json"), "{");
+  const [exchange] = (await cli("history", "search", "alpha")).matches;
+  for (const id of [session.id, exchange.id]) {
+    const { node } = await cli("history", "read", id);
+    assert.equal(node.id, id);
+    assert.ok(node.warnings.some(message => message.includes(session.id)));
+    if (id === exchange.id) assert.ok(node.text.includes(prompt));
+  }
+});
+
+test("Antigravity reconciles repeated missing-transcript Stops with later native inputs in the same session", async t => {
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), "pbot-agy-stop-")));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const plugin = join(workspace, "plugin");
+  await cp(agyBundle, plugin, { recursive: true });
+  await mkdir(join(workspace, ".pbot"));
+  await writeFile(join(workspace, ".pbot/config.json"), '{"enabled":true}');
+  const transcript = join(workspace, "transcript.jsonl");
+  const prompt = "Find the oldest task";
+  let sessionId = "project-1";
+  const hook = async (lastUserInput = prompt) => {
+    const child = exec(process.execPath, [join(plugin, "lib/plugin.js"), "antigravity", "hook"], {
+      cwd: plugin, env: { HOME: workspace, PATH: process.env.PATH },
+    });
+    child.child.stdin.end(JSON.stringify({
+      hookEventName: "Stop", conversationId: sessionId, workspacePaths: [workspace],
+      transcriptPath: transcript, lastUserInput, terminationReason: "NO_TOOL_CALL",
+    }));
+    await child;
+  };
+  const matches = () => searchWorkspaceHistory(workspace, { host: "antigravity", query: prompt }).matches;
+  const snapshot = async (...prompts) => {
+    const steps = [];
+    for (const [i, content] of prompts.entries()) {
+      const created_at = `2026-11-15T00:00:0${i}Z`;
+      steps.push({ type: "USER_INPUT", step_index: i * 2, content, created_at });
+      steps.push({ type: "PLANNER_RESPONSE", step_index: i * 2 + 1, content: "Answer " + i, created_at });
+    }
+    await writeFile(transcript, steps.map(step => JSON.stringify(step)).join("\n"));
+    await hook();
+  };
+  await hook();
+  const [pending] = matches();
+  assert.equal(pending.completed, false);
+  await hook();
+  assert.deepEqual(matches().map(row => row.id), [pending.id]);
+  await snapshot(prompt);
+  const [first] = matches();
+  assert.equal(matches().length, 1);
+  assert.equal(first.completed, true);
+
+  // A second turn uses identical wording. An old transcript covers only the first turn.
+  await rm(transcript);
+  await hook();
+  await snapshot(prompt);
+  assert.equal(matches().length, 2);
+  assert.ok(matches().some(row => row.id === first.id && row.completed));
+  assert.ok(matches().some(row => !row.completed));
+  await snapshot(prompt, prompt);
+  const final = matches();
+  assert.equal(final.length, 2);
+  assert.ok(final.every(row => row.completed));
+  assert.ok(final.some(row => row.id === first.id));
+
+  // The first usable transcript may already include a later turn.
+  await rm(transcript);
+  const delayed = "Which task is next?";
+  const later = "When is it due?";
+  await hook(delayed);
+  await snapshot(prompt, prompt, delayed, later);
+  for (const query of [delayed, later]) {
+    const rows = searchWorkspaceHistory(workspace, { query }).matches;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].completed, true);
+  }
+
+  await rm(transcript);
+  await hook("An input missing from the transcript");
+  await snapshot(prompt, prompt, delayed, later, prompt);
+  const unmatched = searchWorkspaceHistory(workspace, { query: "missing from the transcript" }).matches;
+  assert.equal(unmatched.length, 1);
+  assert.equal(unmatched[0].completed, false);
+  assert.equal(matches().length, 3);
+
+  sessionId = "another-session";
+  await rm(transcript);
+  await hook("Ambiguous");
+  await hook("Unique");
+  await snapshot("Ambiguous", "Ambiguous", "Unique", "Later");
+  const states = query => searchWorkspaceHistory(workspace, { sessionId, query }).matches.map(row => row.completed).sort();
+  assert.deepEqual(states("Ambiguous"), [false, true, true]);
+  assert.deepEqual(states("Unique"), [true]);
+  await snapshot("Ambiguous", "Ambiguous", "Unique", "Later");
+  assert.deepEqual(states("Ambiguous"), [false, true, true]);
+  assert.deepEqual(states("Unique"), [true]);
+
+  await snapshot("Ambiguous", "Ambiguous", "Unique", "Later", "Ambiguous");
+  assert.deepEqual(states("Ambiguous"), [false, true, true, true]);
+
+  sessionId = "incremental-transcript";
+  await rm(transcript);
+  await hook("Earlier");
+  await hook("Later");
+  await snapshot("Earlier");
+  assert.deepEqual(states("Earlier"), [true]);
+  assert.deepEqual(states("Later"), [false]);
+  await snapshot("Earlier", "Later");
+  assert.deepEqual(states("Earlier"), [true]);
+  assert.deepEqual(states("Later"), [true]);
 });

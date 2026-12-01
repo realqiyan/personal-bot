@@ -26,6 +26,8 @@ export type HistoryCapture =
       sessionId: string;
       turnId?: string;
       text: string;
+      /** Observation of the latest input while the native transcript is unavailable. */
+      lastInputOnly?: boolean;
       timestamp?: string;
     }
   | {

@@ -19,7 +19,7 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 | Claude Code | Git 插件的 `.mcp.json` 通过随附启动脚本运行 `pbot mcp` | `worker_*` |
 | Antigravity | 插件 `mcp_config.json` 自动挂载 `./lib/extension/mcp.js` | `worker_*` |
 | Codex / Qoder CLI | 插件的 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp` | `worker_*` |
-| Cursor / 其他 MCP 宿主 | 手动配置 stdio MCP 命令 `npx personal-bot@latest mcp`（或 `pbot mcp`） | `worker_*` |
+| Cursor / 其他 MCP 宿主 | 手动配置 stdio MCP 命令 `npx personal-bot@latest mcp`（或 `pbot mcp`），使用客户端提供的单一工作区或设置 `PBOT_WORKSPACE_ROOT` | `worker_*` |
 
 ## 自定义 worker 模板
 
@@ -44,26 +44,26 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 工作区开启提示和委派时，协调者会看到成员名称、ID 和职责。用户或工作区分工指定成员时，主 Agent 用 `worker_discover({"target":"templates"})` 查询主工作区，把匹配项的 `create` 原样交给 `worker_create`，再用返回的 `workerId` 调用 `worker_request`。Pi 和 dsh 用户可输入 `/pbot worker discover {"target":"templates"}` 查看当前启动设置。
 
-普通执行目录的实例由主工作区管理。实例数据默认位于 `.pbot/worker/runtime/<workerId>/`。升级后需要重新创建原先位于 `.pbot/subagents/` 的实例。旧目录中的文件保留原位。[模板契约](../architecture/design.md#工作区-worker-模板) · [存储布局](../architecture/design.md#文件存储)
+普通执行目录的实例由主工作区管理。实例数据默认位于 `.pbot/worker/runtime/<workerId>/`。升级后需要重新创建原先位于 `.pbot/subagents/` 的实例。旧目录中的文件保留原位。[模板与实例的设计](../architecture/acp.md)
 
 ## 6 个 MCP 工具契约
 
-宿主绑定的 MCP 服务按协调者工作区的开关列出工具。工作区缺少配置、已停用或配置无效时，工具列表为空。如果当前会话还有运行中的 worker，仍提供 `worker_close`，所有者可用原 `workerId` 结束进程。独立运行且未绑定工作区的 MCP 服务列出所有支持的工具，每次调用按 `workspace` 指定的目标工作区校验权限。
+宿主绑定的 MCP 服务按协调者工作区的开关列出工具。工作区缺少配置、已停用或配置无效时，工具列表为空。关闭委派同样会隐藏 worker 工具，主会话退出时清理所属实例。使用 `pbot mcp --standalone` 时，服务列出各类工具，再按每次调用指定的工作区检查开关。
 
 `worker_create` 的 `backend` 参数列出当前可用的程序标识。用 `worker_discover` 查 `backends` 可以查看各程序的名称、别名和可用状态。
 
 | 工具 | 读写属性 | 必填参数 | 可选参数 | 职责与行为 |
 | --- | --- | --- | --- | --- |
-| `worker_create` | 写 | `backend` | `model`, `thinking`, `workspace` | 创建并启动新 ACP worker（在 `workspace` 目录执行），等待握手与模型/思考力度配置完成（非法值立即报错），返回 `idle` 态资源与 `capabilities.resume`（不发任务指令） |
+| `worker_create` | 写 | `backend` | `model`, `thinking`, `workspace` | 创建并启动新 ACP worker（在 `workspace` 目录执行），通常在握手和模型配置完成后返回 `idle` 与 `capabilities.resume`，配置错误时报告失败。超过 45 秒的就绪等待后返回当前状态 |
 | `worker_close` | 销毁写 | `workerId` | 无 | 停止并关闭 worker，释放进程并清理瞬时记录（目标支持恢复时后续仍可由 `worker_request` 自动恢复；会话关闭时删除目录） |
 | `worker_request` | 写，可修改文件 | `workerId`, `message` | `waitMs` | 派发任务或追问。已关闭的可恢复会话会先启动，再执行任务 |
 | `worker_response` | 写，可批准修改 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 用 `accept`、`decline` 或 `cancel` 答复挂起的请求，然后继续等待。权限审批可用 `optionId` 指定选项，表单用 `content` 提交答案，URL 确认直接用 `action` |
-| `worker_output` | **只读** | `workerId` | `offset`, `waitMs` | 等待或读取最近一轮结果。报告每页最多 16000 字符，续读时将 `nextOffset` 作为 `offset` |
+| `worker_output` | **只读** | `workerId` | `cycleId`, `offset`, `waitMs` | 等待或读取最近一轮结果。报告每页最多 16000 个 UTF-16 单元。长报告续读时传上页的 `cycleId`，并将 `nextOffset` 作为 `offset` |
 | `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | `overview`（默认）列出后端与当前会话的实例，`workers` 查实例状态，`backends` 查目标与权限，`models` 探测模型与思考深度，`templates` 读取工作区模板。查模板时只接受 `target` 和可选的绝对路径 `workspace` |
 
 派发、答复及收取结果时，省略 `waitMs` 即在同一次调用内安静等待。worker 完成、失败或停止时返回结果，等待输入或授权时返回 `needsResponse: true` 和 `pendingRequests`。需要查看当前活动时，可主动用 `worker_discover` 查 `workers`。
 
-并行派发可传 `waitMs: 0` 跳过结果等待。需要限时等待时，可传 1–600000 毫秒，到期仍在运行会返回 `timedOut: true`。宿主也可能设有自己的工具时限。在同一会话中，等待超时或取消后，用原 `workerId` 调用 `worker_output` 即可继续等候已派发的任务。
+并行派发可传 `waitMs: 0` 跳过结果等待。需要限时等待时，可传 1–600000 毫秒，到期仍在运行会返回 `timedOut: true`。宿主也可能设有自己的工具时限。同一实例按队列顺序执行。默认派发或答复等待它所对应的任务。后台任务或等待超时后可用原 `workerId` 调用 `worker_output` 查询当前最新一轮。需要分别收取多个后台任务时，可各自使用独立实例。
 
 典型调用示例
 
@@ -82,7 +82,7 @@ worker_request({ "workerId": "<workerId>", "message": "完成模块 A 并运行�
 
 // 4. 收取后台任务、超时续等或长报告翻页
 worker_output({ "workerId": "<workerId>" })
-worker_output({ "workerId": "<workerId>", "offset": 16000 })
+worker_output({ "workerId": "<workerId>", "cycleId": "<上页的 cycleId>", "offset": 16000 })
 
 // 5. 提交用户选定的权限或表单答案
 worker_response({ "workerId": "<workerId>", "action": "accept", "optionId": "<用户所选权限的 ID>" })

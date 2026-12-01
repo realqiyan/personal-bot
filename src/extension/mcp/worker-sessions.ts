@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,14 +11,14 @@ import {
   acpElicitationActions, isAcpElicitationValue, type AcpCommands, type AcpElicitationContent,
   type AcpModelSelection, type McpWorkerToolName,
 } from "../../model/acp.js";
-import type { AgentCycle, AgentOwner, AgentView } from "../../model/agent.js";
-import { AgentService } from "../../services/agents/agent-service.js";
+import { workerReportPageSize as reportPageSize } from "../../model/agent.js";
+import type { AgentCycle, AgentOutput, AgentOwner, AgentView } from "../../model/agent.js";
+import { AgentService, reportPage, workerControlRoots } from "../../services/agents/agent-service.js";
 import { readWorkspaceConfig, requireWorkspaceWorkers } from "../../services/workspace/workspace-config.js";
 import { discoverWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { buildPbotWorkerTools, defaultWaitMs, discoverTargets, integerArgument, maxOffset, maxWaitMs, stringArgument } from "./tool-contract.js";
 
 const readyTimeoutMs = 45_000;
-const reportPageSize = 16_000;
 export const inputClosed = new Error("MCP 输入已关闭。");
 // Leave room for long-running worker calls on native MCP mounts that require a finite timeout.
 export const workerToolTimeoutSeconds = 24 * 60 * 60;
@@ -54,7 +55,8 @@ function presentWorker(value: AgentView & {
   report?: string;
   totalLength?: number;
   nextOffset?: number | null;
-}) {
+}, messageId?: string) {
+  const relevant = messageId === undefined || value.cycle?.requestIds.includes(messageId);
   const selection = presentSelection(value.selection);
   const truncated = value.nextOffset !== undefined && value.nextOffset !== null;
   return {
@@ -64,10 +66,10 @@ function presentWorker(value: AgentView & {
     activity: value.activity,
     alive: value.alive,
     ...(selection ? { selection } : {}),
-    ...(value.pendingRequests?.length ? { pendingRequests: value.pendingRequests } : {}),
-    ...(value.cycle ? { cycle: presentCycle(value.cycle) } : {}),
+    ...(relevant && value.pendingRequests?.length ? { pendingRequests: value.pendingRequests } : {}),
+    ...(relevant && value.cycle ? { cycle: presentCycle(value.cycle) } : {}),
     ...(value.report !== undefined ? { report: value.report } : {}),
-    ...(truncated ? { totalLength: value.totalLength, nextOffset: value.nextOffset } : {}),
+    ...(truncated ? { cycleId: value.cycle?.cycleId, totalLength: value.totalLength, nextOffset: value.nextOffset } : {}),
     ...(value.error ? { error: value.error } : {}),
   };
 }
@@ -83,6 +85,7 @@ export class WorkerSessions {
     private readonly sessionId: string,
     private readonly defaultBackend: string | undefined,
     private readonly lifetime: AbortSignal,
+    private readonly borrowed = false,
   ) {}
 
   /** Mount the stdio sibling with the same worker ownership as the native host command. */
@@ -118,7 +121,7 @@ export class WorkerSessions {
     return backend;
   }
 
-  workspaceFor(workerId: string): string | undefined {
+  workspaceFor(workerId: string, bound?: string): string | undefined {
     const known = this.#workerWorkspaces.get(workerId);
     if (known) return known;
     for (const [root, entry] of this.#services) {
@@ -127,6 +130,7 @@ export class WorkerSessions {
         return root;
       }
     }
+    if (this.directory && bound) return workerControlRoots(this.directory, this.sessionId, workerId)[0];
     return undefined;
   }
 
@@ -159,7 +163,7 @@ export class WorkerSessions {
     return current;
   }
 
-  /** The owner can stop an existing worker even after either workspace disables delegation. */
+  /** Stop an owned worker after the runtime validates its control workspace. */
   stop(root: string, workerId: string) {
     const { service, owner } = this.#services.get(root) ?? this.workerService(root);
     return presentWorker(service.stop(workerId, owner));
@@ -195,15 +199,15 @@ export class WorkerSessions {
     timeoutMs: number,
     offset = 0,
     signal?: AbortSignal,
+    observed?: () => AgentOutput | undefined,
   ) {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       signal?.throwIfAborted();
       this.lifetime.throwIfAborted();
-      const { current, cycle, terminal } = service.outputStatus(workerId, owner, requestId);
+      const { current, cycle, terminal, report = "" } = service.outputStatus(workerId, owner, requestId, observed);
       if (cycle && cycle.state !== "running") {
-        const page = await service.read(workerId, owner, cycle.cycleId, offset, reportPageSize);
-        return { settled: true, ...presentWorker(page) };
+        return { settled: true, ...presentWorker({ ...current, cycle, ...reportPage(report, offset, reportPageSize) }) };
       }
       if (terminal) {
         if (offset > 0) await service.read(workerId, owner, undefined, offset, reportPageSize);
@@ -251,12 +255,25 @@ export class WorkerSessions {
       const cancel = signal ? AbortSignal.any([signal, this.lifetime]) : this.lifetime;
       return { target, ...(await host.inspectModels(selected, root, model ? { model } : {}, cancel)) };
     }
-    const workers = workerId ? [service.status(workerId, owner)] : service.list(owner);
-    for (const item of workers) this.#workerWorkspaces.set(item.agentId, root);
+    const workers: AgentView[] = [];
+    const roots = this.directory && args.workspace === undefined
+      ? workerControlRoots(this.directory, this.sessionId, workerId) : [root];
+    if (workerId && !roots.length) roots.push(root); // Preserve the normal missing or foreign ID error.
+    for (const control of roots) {
+      if (control !== root) {
+        const config = await readWorkspaceConfig(control);
+        if (workerId) requireWorkspaceWorkers(config, control);
+        else if (!config.enabled || config.features?.workers === false) continue;
+      }
+      const selected = control === root ? service : this.workerService(control).service;
+      const views = workerId ? [selected.status(workerId, owner)] : selected.list(owner);
+      for (const view of views) this.#workerWorkspaces.set(view.agentId, control);
+      workers.push(...views);
+    }
     return {
       target,
       ...(target === "overview" ? { backends: inspectAcpBackends(commands) } : {}),
-      workers: workers.map(presentWorker),
+      workers: workers.map(worker => presentWorker(worker)),
     };
   }
 
@@ -292,22 +309,22 @@ export class WorkerSessions {
         const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
         const current = await this.workerForInput(service, owner, workerId, signal);
         requireThat(current.state !== "stopping", "worker 正在停止，请稍后重试。");
+        const requestId = randomUUID();
+        using observation = waitMs > 0 ? service.observeOutput(workerId, owner, requestId) : undefined;
         if (current.alive) {
-          const sent = service.send(workerId, message, "followUp", owner);
-          if (waitMs > 0) return this.waitFor(service, owner, workerId, sent.requestId, waitMs, 0, signal);
-          return presentWorker(sent);
+          const sent = service.send(workerId, message, "followUp", owner, [], requestId);
+          if (waitMs > 0) return await this.waitFor(service, owner, workerId, sent.requestId, waitMs, 0, signal, observation?.read);
+          return presentWorker(sent, requestId);
         }
         const startedAt = Date.now();
-        const resumed = await service.resume(workerId, message, owner);
+        const resumed = await service.resume(workerId, message, owner, requestId);
         const ready = await this.waitReady(service, owner, workerId, waitMs > 0 ? Math.min(waitMs, readyTimeoutMs) : readyTimeoutMs, signal);
         if (waitMs > 0 && resumed.requestId) {
           const remaining = Math.max(0, waitMs - (Date.now() - startedAt));
-          return this.waitFor(service, owner, workerId, resumed.requestId, remaining, 0, signal);
+          return await this.waitFor(service, owner, workerId, resumed.requestId, remaining, 0, signal, observation?.read);
         }
-        return {
-          ...presentWorker(ready),
-          ...(ready.pendingRequests?.length ? { settled: false, needsResponse: true } : {}),
-        };
+        const response = presentWorker(ready, requestId);
+        return { ...response, ...(response.pendingRequests?.length ? { settled: false, needsResponse: true } : {}) };
       }
       case "worker_response": {
         const workerId = stringArgument(rawArgs, "workerId", true);
@@ -318,20 +335,31 @@ export class WorkerSessions {
         const optionId = stringArgument(rawArgs, "optionId");
         const content = asContent(rawArgs, "content");
         const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
-        await this.workerForInput(service, owner, workerId, signal);
+        const current = await this.workerForInput(service, owner, workerId, signal);
+        requireThat(current.pendingRequests?.length, "当前没有待回复的请求。");
+        const interactionId = requestId ?? (current.pendingRequests.length === 1 ? current.pendingRequests[0]!.requestId : undefined);
+        const messageId = current.cycle?.requestIds[0];
+        using observation = waitMs > 0 && messageId ? service.observeOutput(workerId, owner, messageId) : undefined;
         const updated = service.respond(workerId, {
           action,
-          ...(requestId ? { requestId } : {}),
+          ...(interactionId ? { requestId: interactionId } : {}),
           ...(optionId ? { optionId } : {}),
           ...(content !== undefined ? { content } : {}),
         }, owner);
-        if (waitMs > 0) return this.waitFor(service, owner, workerId, undefined, waitMs, 0, signal);
-        return presentWorker(updated);
+        if (waitMs > 0) return await this.waitFor(service, owner, workerId, messageId, waitMs, 0, signal, observation?.read);
+        return presentWorker(updated, messageId);
       }
       case "worker_output": {
         const workerId = stringArgument(rawArgs, "workerId", true);
         const offset = integerArgument(rawArgs, "offset", 0, maxOffset) ?? 0;
         const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
+        const cycleId = stringArgument(rawArgs, "cycleId");
+        if (cycleId) {
+          const page = await service.read(workerId, owner, cycleId, offset, reportPageSize);
+          requireThat(page.cycle && page.cycle.state !== "running", "需要已完成的报告。");
+          delete page.pendingRequests;
+          return { settled: true, ...presentWorker(page) };
+        }
         return this.waitFor(service, owner, workerId, undefined, waitMs, offset, signal);
       }
     }
@@ -344,9 +372,14 @@ export class WorkerSessions {
   }
 
   async close(preserve: boolean) {
+    // A mounted stdio connection borrows its host's session, including across Pi reload.
+    // The native owner can quit before issuing any worker calls in the restored runtime.
+    if (this.directory && !preserve && !this.borrowed) {
+      for (const root of workerControlRoots(this.directory, this.sessionId)) this.workerService(root);
+    }
     const entries = [...this.#services.values()];
     this.#services.clear();
     this.#workerWorkspaces.clear();
-    await Promise.allSettled(entries.map(({ service, owner }) => service.close(owner, preserve)));
+    await Promise.allSettled(entries.map(({ service, owner }) => service.close(owner, preserve || this.borrowed)));
   }
 }

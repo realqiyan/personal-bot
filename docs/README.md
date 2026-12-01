@@ -6,7 +6,7 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 
 | 文档 | 适用对象与内容 |
 | --- | --- |
-| [Pi 使用指南](hosts/pi.md) | `pbot install pi` / 原生安装、`/pbot init\|status\|worker`、自动挂载 MCP `worker_*` 与 `pbot_history` |
+| [Pi 使用指南](hosts/pi.md) | `pbot install pi` / 原生安装、`/pbot init\|status\|history\|worker`、自动挂载 MCP `worker_*` 与 `pbot_history` |
 | [dsh 使用指南](hosts/dsh.md) | profile 与插件管理、工作区/历史 Web 工作台、`/pbot` 聊天命令、自动挂载 MCP `worker_*` |
 | [Claude Code 使用指南](hosts/claude-code.md) | 原生插件安装、command hooks、技能门控、MCP `worker_*` 与原生 Agent/团队互补 |
 | [Codex 与 Qoder](hosts/codex-qoder.md) | Git 市场安装与更新、Qoder 桌面导入、工作区启用、历史与 MCP 工具 |
@@ -26,9 +26,14 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 | 文档 | 内容 |
 | --- | --- |
 | [架构原则](architecture/principles.md) | 两根核心支柱、统一 MCP 调度、宿主原生 subagent 的边界、扩展方式与资料归属 |
-| [技术设计](architecture/design.md) | 模块分层与依赖边界、宿主生命周期、文件存储、精简交互界面、安装器与构建分发，以及[工作区 worker 模板](architecture/design.md#工作区-worker-模板) |
-| [插件宿主与 ACP 扩展设计](architecture/extensibility.md) | 运行时不感知的 `PluginHostRegistry` 与 `AcpHarnessRegistry`、薄 stdio MCP/ACP 桥接与扩展接入步骤 |
-| [模型上下文](architecture/model-context.md) | 各宿主与 ACP worker 的指令来源、加载时机与更新规则 |
+| [技术设计](architecture/design.md) | 系统职责、七个模块的依赖、跨模块流程与源码分层 |
+| [工作区与模型上下文](architecture/model-context.md) | 配置、角色、材料与技能索引的来源及加载时机 |
+| [宿主接入](architecture/extensibility.md) | Pi、dsh 生命周期和插件宿主适配器 |
+| [MCP 服务与工具桥接](architecture/mcp.md) | stdio、工具分派、共享服务连接与关闭 |
+| [ACP worker](architecture/acp.md) | 模板、harness、会话归属、交互与结果 |
+| [历史](architecture/history.md) | 从宿主事件到归档、查询和摘要 |
+| [CLI 与安装管理](architecture/cli.md) | 命令路由、作用域、版本选择和诊断 |
+| [构建与分发](architecture/distribution.md) | npm、插件、启动器及宿主加载入口 |
 
 ## 维护与发布（`docs/maintainers/`）
 
@@ -36,4 +41,4 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 | --- | --- |
 | [npm 发布与验收](maintainers/release.md) | 候选包准备、CI/本机发布、消费检查与发布后验收 |
 | [维护脚本](../scripts/README.md) | 构建顺序、原生插件校验与消费检查脚本说明 |
-| [架构治理工作台](maintainers/architecture-governance.md) | 状态所有权、验证入口、当前任务与决策 |
+| [架构维护](maintainers/architecture-governance.md) | 依赖检查与跨模块验证入口 |

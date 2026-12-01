@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -35,6 +35,81 @@ test("parseInstallArgs parses host/all targets and rejects invalid inputs", () =
   assert.throws(() => parseInstallArgs(["pi", "codex"], hosts));
   assert.throws(() => parseInstallArgs(["pi", "--scope", "global"], hosts));
   assert.throws(() => parseInstallArgs(["pi", "--unknown"], hosts));
+});
+
+test("Codex plugin edits address the same setting in inline, dotted and table TOML", async t => {
+  const { codexPluginId: id, readCodexPluginEnabled, setCodexPluginEnabled, removeCodexPluginSection }
+    = await import("../../dist/integrations/installation/codex-plugin.js");
+  const root = await makeTempDir("pbot-codex-toml-");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "config.toml");
+  const unrelated = 'model = "example" # keep this comment\r\n';
+  const sibling = '"other@market"';
+  for (const entries of [
+    `plugins = { "${id}" = { enabled = false }, ${sibling} = { enabled = true } }`,
+    `plugins."${id}".enabled = false\r\nplugins.${sibling}.enabled = true`,
+    `[plugins]\r\n'${id}' = { enabled = false }\r\n${sibling} = { enabled = true }`,
+    `[plugins.'${id}']\r\nenabled = false\r\n[plugins.${sibling}]\r\nenabled = true`,
+  ]) {
+    await writeFile(path, unrelated + entries + "\r\n");
+    assert.equal(await readCodexPluginEnabled(path), false);
+    await setCodexPluginEnabled(path, true);
+    const updated = await readFile(path, "utf8");
+    assert.ok(updated.startsWith(unrelated));
+    assert.equal(await readCodexPluginEnabled(path), true);
+    await setCodexPluginEnabled(path, true);
+    assert.equal(await readFile(path, "utf8"), updated);
+    assert.equal(await removeCodexPluginSection(path), true);
+    assert.equal(await readCodexPluginEnabled(path), undefined);
+    assert.equal(await readCodexPluginEnabled(path, "other@market"), true);
+    assert.equal(await removeCodexPluginSection(path), false);
+    assert.ok((await readFile(path, "utf8")).startsWith(unrelated));
+  }
+  const invalid = `[plugins]\n"${id}" = { enabled = true }\n"${id}" = { enabled = false }\n`;
+  await writeFile(path, invalid);
+  await assert.rejects(setCodexPluginEnabled(path, false));
+  assert.equal(await readFile(path, "utf8"), invalid);
+});
+
+test("Pi doctor reads the package registered by a local directory install", async t => {
+  const root = await makeTempDir("pbot-pi-doctor-");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace"), bin = join(root, "bin");
+  await mkdir(join(workspace, ".pi"), { recursive: true });
+  await mkdir(bin);
+  const which = spawnSync("which", ["pi"], { encoding: "utf8" });
+  if (which.status !== 0) return t.skip("pi is not installed");
+  await symlink(which.stdout.trim(), join(bin, "pi"));
+  await symlink(process.execPath, join(bin, "node"));
+  const env = { HOME: root, PI_CODING_AGENT_DIR: join(root, "agent"), PI_OFFLINE: "1", PATH: bin + ":/usr/bin:/bin" };
+  const run = (command, args, expected = 0) => {
+    const result = spawnSync(command, args, { cwd: workspace, env, encoding: "utf8", timeout: 30_000 });
+    assert.equal(result.status, expected, result.stderr + result.stdout);
+    return result.stdout;
+  };
+  await symlink(repoRoot, join(root, "extension"));
+  run("pi", ["install", join(root, "extension")]);
+  assert.ok(run("pi", ["list"]).includes("extension"));
+  await writeFile(join(workspace, ".pi", "settings.json"), JSON.stringify({ packages: ["npm:personal-bot-helper"] }));
+  const report = JSON.parse(run(process.execPath, [cliEntry, "doctor", "--json"]));
+  const pi = report.hosts.find(item => item.host === "pi");
+  assert.equal(pi.state, "ok");
+  assert.equal(pi.version, report.cliVersion);
+  assert.equal(pi.scope, "user");
+
+  // A directory installation stays at the version supplied by its owner.
+  const directory = join(root, "older-extension");
+  await mkdir(directory);
+  await writeFile(join(directory, "package.json"), JSON.stringify({ name: "personal-bot", version: "0.1.0" }));
+  run("pi", ["remove", join(root, "extension")]);
+  run("pi", ["install", directory]);
+  const settings = join(env.PI_CODING_AGENT_DIR, "settings.json");
+  const before = await readFile(settings, "utf8");
+  const result = JSON.parse(run(process.execPath, [cliEntry, "upgrade", "--hosts", "pi", "--version", report.cliVersion, "--json"], 1));
+  assert.equal(result.ok, false);
+  assert.equal(result.results[0].state, "skipped");
+  assert.equal(result.results[0].version, "0.1.0");
+  assert.equal(await readFile(settings, "utf8"), before);
 });
 
 test("HostInstallerRegistry registers built-in hosts and supports custom installers", async () => {

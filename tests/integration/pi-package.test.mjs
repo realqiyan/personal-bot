@@ -6,6 +6,7 @@ import { host } from "../helpers/pi-host.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
+import { HistoryFiles } from "../../dist/storage/history-files.js";
 import { schema } from "../../dist/common/schema.js";
 import { resourceRoot } from "../../dist/common/paths.js";
 import { buildSystemPrompt } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
@@ -21,6 +22,16 @@ test("Pi without Personal Bot configured does not activate from AGENTS.md or leg
   const started = await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: root });
   assert.equal(Object.hasOwn(started.systemPromptOptions.sections, "pbot_environment"), false);
   assert.deepEqual(errors, []);
+});
+
+test("Pi archives images in a user turn with no prompt text", async t => {
+  const { root, session } = await host(t);
+  const images = [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9UvEYaAAAAAASUVORK5CYII=" }];
+  await session._prepareRun({ messageType: "user", prompt: "", images });
+  const files = new HistoryFiles(join(root, ".pbot/history"), "pi");
+  const [raw] = files.listRaw("pi");
+  assert.equal(raw?.sessionId, session.sessionManager.getSessionId());
+  assert.equal(raw.exchanges[0].text, "用户：\n[图片]");
 });
 
 test("native autocomplete exposes current command contracts", async t => {

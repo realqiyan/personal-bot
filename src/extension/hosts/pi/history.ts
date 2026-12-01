@@ -10,21 +10,21 @@ function messageText(content: unknown): string {
 
 /** Capture main-session raw Q&A exchanges into .pbot/history/raw/. Summaries run on explicit trigger. */
 export function registerHistoryEvents(pi: ExtensionAPI, lifecycle: Lifecycle) {
-  pi.on("before_agent_start", (event, ctx) => {
+  pi.on("before_agent_start", async (event, ctx) => {
     const instance = lifecycle.active;
     if (!instance || !instance.features.history || event.messageType !== "user") return;
-    const text = event.prompt.trim();
+    const text = [event.prompt.trim(), messageText(event.images)].filter(Boolean).join("\n");
     if (!text) return;
     try {
-      recordHistoryCapture(instance.root, "pi", {
+      await recordHistoryCapture(instance.root, "pi", {
         kind: "input",
         sessionId: ctx.sessionManager.getSessionId(),
         text,
       });
-    } catch { /* Never block a user turn if history persistence fails. */ }
+    } catch (error) { console.warn(`[personal-bot] 历史归档失败：${error}`); }
   });
 
-  pi.on("agent_end", (event, ctx) => {
+  pi.on("agent_end", async (event, ctx) => {
     const instance = lifecycle.active;
     if (!instance || !instance.features.history) return;
     const assistant = [...event.messages].reverse().find(message => message.role === "assistant");
@@ -34,12 +34,12 @@ export function registerHistoryEvents(pi: ExtensionAPI, lifecycle: Lifecycle) {
     const completed = "stopReason" in assistant && assistant.stopReason === "stop" &&
       !(Array.isArray(assistant.content) && assistant.content.some(block => block.type === "toolCall"));
     try {
-      recordHistoryCapture(instance.root, "pi", {
+      await recordHistoryCapture(instance.root, "pi", {
         kind: "answer",
         sessionId: ctx.sessionManager.getSessionId(),
         assistantText: text,
         completed,
       });
-    } catch { /* Never block turn completion if history persistence fails. */ }
+    } catch (error) { console.warn(`[personal-bot] 历史归档失败：${error}`); }
   });
 }
