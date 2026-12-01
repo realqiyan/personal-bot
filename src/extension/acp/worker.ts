@@ -133,6 +133,7 @@ async function runWorker(args: string[]) {
           root: d.workspace,
           role: "general-purpose",
           includePrompts: features.prompts,
+          includeRootAgents: !harness.nativeRootAgents,
           workspaceSkills,
         })).text;
       }

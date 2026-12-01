@@ -11,8 +11,8 @@
 | 归属 | 内容与写入时机 |
 | --- | --- |
 | 安装包 | `resources/prompts/workspace.md` 给出资料使用约定，`resources/agents/` 提供基础角色，`resources/skills/` 保存内置技能正文 |
-| 工作区 | 显式 `init` 创建缺失的 `areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/` 和 `agents/`，从模板补建 `.pbot/AGENTS.md`。工作区维护者随后编辑导航、资料及角色补充 |
-| 宿主与用户 | 根目录的 `AGENTS.md`、宿主指令文件和原生技能由宿主或用户维护 |
+| 工作区 | 显式 `init` 创建缺失的 `areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/` 和 `agents/`。根目录缺少 `AGENTS.md` 时从模板创建，工作区维护者在其中维护项目导航和工作约定 |
+| 宿主与用户 | 用户和宿主维护各自的专用指令文件和原生技能 |
 
 配置读取和上下文加载均只读。初始化先检查现有配置，再准备资料，最后写入启用状态并保留已有设置。已有导航和资料按原样保留。[初始化实现](../../src/services/workspace/workspace-preparation.ts)
 
@@ -22,7 +22,7 @@
 
 | 内容 | 加载条件与来源 |
 | --- | --- |
-| 工作区说明 | `prompts` 开启时合并包内约定、`.pbot/AGENTS.md` 和角色。工作区可通过 `agents/coordinator.md` 或 `agents/general-purpose.md` 补充对应角色 |
+| 工作区说明 | 支持原生发现的宿主自行加载根目录的 `AGENTS.md`。对其他宿主，Personal Bot 在 `prompts` 开启时补入根文件。该开关也控制包内约定、角色和工作区的 `agents/coordinator.md` 或 `agents/general-purpose.md` 职责补充 |
 | 主会话成员与历史提示 | `workers` 开启时，协调者角色附上有效 worker 模板的名称、ID 和职责。创建参数在派发时查询。内置宿主在 `history` 开启时附上摘要命令。worker 只接收专家角色 |
 | 工作区技能 | `skills` 控制 `.pbot/skills/<name>/SKILL.md` 的发现。支持 `.agents/skills/` 的宿主还可自行发现用户技能。Claude Code 与未声明原生发现的标准 ACP harness 通过索引取得这些技能 |
 | 技能索引 | 索引记录 YAML frontmatter 中的 `name`、`description` 和正文路径。工作区路径相对 `workspaceRoot`，包内路径为绝对路径。插件的原生技能入口按本次会话索引读取同名正文，工作区的同名条目优先于包内方法 |
@@ -35,7 +35,7 @@
 | 宿主 | 根与材料的加载时机 |
 | --- | --- |
 | Pi | 按会话目录读取开关。每次 `before_agent_start` 更新角色和工作区段。`resources_discover` 注册包内及工作区受管技能，包内技能遵守 Pi 包过滤。Pi 自行加载根指令 |
-| dsh | 绑定根 agent 的初始目录，打开实例时安装提示段和技能 provider。`system-prompt/assemble` 重新读取角色、导航和成员职责。根指令及已有技能仍由宿主管理 |
+| dsh | 绑定根 agent 的初始目录，打开实例时安装提示段和技能 provider。`system-prompt/assemble` 重新读取角色和成员职责。根指令及已有技能由宿主管理 |
 | Claude Code | 优先绑定 `CLAUDE_PROJECT_DIR`，回退到事件目录。新主会话 `SessionStart` 注入一次，并在启用提示时补入已有根 `AGENTS.md` |
 | Codex、Qoder CLI | Codex 使用事件目录。Qoder 优先使用 `QODER_PROJECT_DIR`，其次使用 `PBOT_WORKSPACE_ROOT`，再回退到事件目录。新主会话 `SessionStart` 注入一次，根指令由宿主加载 |
 | Antigravity | 显式 `PBOT_WORKSPACE_ROOT` 或唯一工作区用于绑定。载荷缺少工作区列表时使用事件目录。`SessionStart` 通过 `injectSteps` 注入角色和索引。宿主负责根指令 |

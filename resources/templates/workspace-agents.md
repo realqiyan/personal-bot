@@ -6,4 +6,4 @@
 
 ## 资料目录
 
-[项目](../projects/) · [长期事务](../areas/) · [可复用知识](../knowledge/) · [工具手册](../providers/) · [临时文件](../scratch/) · [角色补充](../agents/)
+[项目](projects/) · [长期事务](areas/) · [可复用知识](knowledge/) · [工具手册](providers/) · [临时文件](scratch/) · [角色补充](agents/)

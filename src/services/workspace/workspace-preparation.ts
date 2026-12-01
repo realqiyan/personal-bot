@@ -20,6 +20,6 @@ export async function prepareWorkspace(root: string) {
     requireThat(entry.isDirectory() && !entry.isSymbolicLink(), "工作区目录不能使用符号链接：" + path);
   }
   const agents = await readFile(join(resourceRoot, "templates/workspace-agents.md"), "utf8");
-  await writeFile(join(root, ".pbot", "AGENTS.md"), agents, { flag: "wx" })
+  await writeFile(join(root, "AGENTS.md"), agents, { flag: "wx" })
     .catch(error => { if (error.code !== "EEXIST") throw error; });
 }

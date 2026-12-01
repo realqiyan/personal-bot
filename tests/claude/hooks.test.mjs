@@ -59,7 +59,6 @@ test("init preserves user configuration and materials without interfering with n
   });
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "User workspace guidance\n");
   assert.equal(await readFile(join(workspace, "CLAUDE.md"), "utf8"), "Native user instructions\n");
-  await access(join(workspace, ".pbot/AGENTS.md"));
   for (const directory of ["areas", "projects", "knowledge", "providers", "scratch", "agents"]) await access(join(workspace, directory));
   const context = (await hook("SessionStart", { source: "startup" })).hookSpecificOutput;
   assert.equal(context.hookEventName, "SessionStart");
@@ -71,7 +70,7 @@ test("init preserves user configuration and materials without interfering with n
   // Native Claude subagents (bearing agent_id) are left untouched.
   assert.deepEqual(await hook("SessionStart", { agent_id: "native-subagent-1" }), {});
   assert.deepEqual(await hook("UserPromptSubmit", { agent_id: "native-subagent-1" }), {});
-  assert.deepEqual((await readdir(join(workspace, ".pbot"))).sort(), ["AGENTS.md", "config.json"]);
+  assert.deepEqual(await readdir(join(workspace, ".pbot")), ["config.json"]);
   await assert.rejects(access(env.CLAUDE_CONFIG_DIR), { code: "ENOENT" });
 });
 
@@ -96,6 +95,7 @@ test("Claude hooks inject workspace .agents/skills metadata and honor optional f
   await mkdir(join(workspace, ".agents/skills/data-audit"), { recursive: true });
   await writeFile(join(workspace, ".agents/skills/data-audit/SKILL.md"), "---\nname: data-audit\ndescription:\n  Cross-harness data audit workflow\n---\nDetailed steps\n");
   await writeFile(join(workspace, "AGENTS.md"), "ROOT_AGENTS_MARKER\n");
+  await writeFile(join(workspace, ".pbot/AGENTS.md"), "OLD_NAVIGATION_MARKER\n");
   const duty = "CLAUDE_COORDINATOR_TEMPLATE";
   await writeWorkerTemplates(workspace, { review: { description: duty, create: { backend: "codex" } } });
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
@@ -103,7 +103,8 @@ test("Claude hooks inject workspace .agents/skills metadata and honor optional f
   const full = (await hook("SessionStart")).hookSpecificOutput.additionalContext;
   assert.equal(full.split(duty).length - 1, 1);
   assert.deepEqual(await hook("SessionStart", { agent_id: "child" }), {});
-  assert.ok(full.includes("ROOT_AGENTS_MARKER"));
+  assert.equal(full.split("ROOT_AGENTS_MARKER").length - 1, 1);
+  assert.equal(full.includes("OLD_NAVIGATION_MARKER"), false);
   assert.ok(full.includes("data-audit"));
   assert.ok(full.includes(".agents/skills/data-audit/SKILL.md"));
   assert.equal(full.includes("Detailed steps"), false);

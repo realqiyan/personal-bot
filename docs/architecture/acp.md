@@ -8,7 +8,7 @@
 
 创建操作要求执行目录存在。已启用的执行目录提供自己的 ACP 配置。普通目录从主工作区取得启动配置，自身的显式停用或无效配置会阻止启动。实例记录保存解析后的可执行程序、参数、环境覆盖、权限策略以及模型选项，恢复使用同一启动设置。模型认证和原生会话文件归目标 harness。[工作区与模型上下文](model-context.md)
 
-标准 ACP v1 程序可通过工作区的 `acp` 配置接入。后端名称和别名通过 [AcpHarnessRegistry](../../src/integrations/acp/registry.ts) 解析。需要特定启动参数、原生技能或 MCP 挂载、模型标识转换或最终回答提取时，实现 [AcpHarnessAdapter](../../src/model/acp.ts) 并在注册表登记。Pi/dsh 使用自己的受管成员入口。Claude 的适配器解析原生配置，其余标准预设可复用通用适配器。
+标准 ACP v1 程序可通过工作区的 `acp` 配置接入。后端名称和别名通过 [AcpHarnessRegistry](../../src/integrations/acp/registry.ts) 解析。需要声明原生能力或定制启动、模型选择和回答提取时，实现 [AcpHarnessAdapter](../../src/model/acp.ts) 并在注册表登记。自行加载根目录 `AGENTS.md` 的适配器声明 `nativeRootAgents`，其余标准后端在执行目录启用提示时从 worker 上下文取得根文件。Pi/dsh 使用自己的受管成员入口。Claude 的适配器解析原生配置，其余标准预设可复用通用适配器。
 
 ## 实例所有权和持久化
 

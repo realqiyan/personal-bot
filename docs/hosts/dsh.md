@@ -22,7 +22,7 @@ dsh --profile pbot
 /pbot
 ```
 
-- `/pbot init` 补建资料目录与缺失的 `.pbot/AGENTS.md`，写入 `.pbot/config.json` 并立即启用该目录下已打开的主会话。
+- `/pbot init` 补建资料目录和根目录缺失的 `AGENTS.md`，写入 `.pbot/config.json` 并立即启用该目录下已打开的主会话。
 - 裸 `/pbot` 打开精简 Web 工作台（**工作区** 与 **历史** 两个页签）。
 - 桌面应用可在“插件 → 添加插件”安装 `personal-bot@latest`（使用独立的 desktop profile）。
 

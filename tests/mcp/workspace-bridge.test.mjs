@@ -328,11 +328,14 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   ]);
   await writeFile(join(workspace, ".agents/skills/cross-skill/SKILL.md"), "---\nname: cross-skill\ndescription: Shared workflow across all harnesses\n---\nBody\n");
   await writeFile(join(workerOnlyWorkspace, ".agents/skills/hidden-skill/SKILL.md"), "---\nname: hidden-skill\ndescription: Should not be injected\n---\nBody\n");
+  const rootInstructions = "ACP_WORKSPACE_ROOT_INSTRUCTIONS";
+  await writeFile(join(workspace, "AGENTS.md"), rootInstructions);
+  await writeFile(join(workerOnlyWorkspace, "AGENTS.md"), rootInstructions);
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({
     enabled: true,
     acp: {
       "echo-http": { command: process.execPath, args: [acpBin], env: { TEST_ACP_HTTP_MCP: "1" } },
-      "echo-stdio": { command: process.execPath, args: [acpBin], env: { TEST_ACP_HTTP_MCP: "0" } },
+      codex: { command: process.execPath, args: [acpBin], env: { TEST_ACP_HTTP_MCP: "0" } },
     },
   }));
   await writeFile(join(workspace, ".pbot/mcp.json"), JSON.stringify({
@@ -473,16 +476,20 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.deepEqual(parsedHttp.mcpServers[0].env, [{ name: "DOWNSTREAM_SECRET", value: "stdio-secret-123" }]);
   assert.equal(parsedHttp.mcpServers[1].type, "http");
   assert.deepEqual(parsedHttp.mcpServers[1].headers, [{ name: "Authorization", value: "Bearer http-token-456" }]);
+  assert.equal(parsedHttp.systemPrompt.split(rootInstructions).length - 1, 1);
   assert.ok(parsedHttp.systemPrompt.includes("cross-skill"));
   assert.ok(parsedHttp.systemPrompt.includes(".agents/skills/cross-skill/SKILL.md"));
   await mcp.call("worker_close", { workerId: workerWithHttp.data.workerId });
 
-  // ACP backend without http capability receives only stdio MCP servers.
-  const workerStdioOnly = await mcp.call("worker_create", { workspace, backend: "echo-stdio" });
+  // Inspect the outbound session for the Codex preset with an ACP peer that accepts only stdio MCP.
+  const workerStdioOnly = await mcp.call("worker_create", { workspace, backend: "codex" });
   assert.equal(workerStdioOnly.isError, false, workerStdioOnly.text);
   const replyStdio = await mcp.call("worker_request", { workerId: workerStdioOnly.data.workerId, message: "inspect" });
   assert.equal(replyStdio.isError, false, replyStdio.text);
-  assert.deepEqual(JSON.parse(replyStdio.data.report).mcpServers.map(item => item.name), ["local-stdio"]);
+  const parsedStdio = JSON.parse(replyStdio.data.report);
+  assert.deepEqual(parsedStdio.mcpServers.map(item => item.name), ["local-stdio"]);
+  assert.ok(parsedStdio.systemPrompt.length > 0);
+  assert.equal(parsedStdio.systemPrompt.includes(rootInstructions), false);
   await mcp.call("worker_close", { workerId: workerStdioOnly.data.workerId });
 
   // 7. Worker-only mode (features: { prompts: false, skills: false, mcp: false }).

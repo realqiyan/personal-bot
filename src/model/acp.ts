@@ -130,6 +130,7 @@ export interface AcpHarnessAdapter {
   readonly exactAnswer?: boolean;
   readonly eagerSessionId?: boolean;
   readonly requireSystemPrompt?: boolean;
+  readonly nativeRootAgents?: boolean;
   readonly nativeWorkspaceSkills?: boolean;
   readonly nativeWorkspaceMcp?: boolean;
   readonly customNotificationMethod?: string;

@@ -54,7 +54,7 @@ test("E2E: startup preserves history and leaves native Bash available", { timeou
   await pi.command("/pbot init");
   assert.equal(await readFile(join(workspace.root, "AGENTS.md"), "utf8"), documents);
   assert.equal((await pi.driver("context")).environment.workspaceRoot, workspace.root);
-  assert.deepEqual((await readdir(join(workspace.root, ".pbot"))).sort(), ["AGENTS.md", "config.json"]);
+  assert.deepEqual(await readdir(join(workspace.root, ".pbot")), ["config.json"]);
 
   await assert.rejects(readdir(join(workspace.root, "scratch/runs")), { code: "ENOENT" });
   await mkdir(join(workspace.root, ".legacy"));

@@ -185,7 +185,6 @@ test("enabled Antigravity workspace injects SessionStart context and never inter
     summary: { backend: "pi", concurrency: 3 },
   });
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "UNIQUE_NATIVE_AGENTS_MARKER\n");
-  await access(join(workspace, ".pbot/AGENTS.md"));
   for (const directory of ["areas", "projects", "knowledge", "providers", "scratch", "agents"]) {
     await access(join(workspace, directory));
   }
@@ -198,7 +197,7 @@ test("enabled Antigravity workspace injects SessionStart context and never inter
   assert.ok(message.includes(join(pluginDir, "resources/skills/project-maintenance/SKILL.md")));
   const environment = JSON.parse(message.slice(message.lastIndexOf("\n\n") + 2));
   assert.deepEqual(environment, { host: "antigravity", workspaceRoot: workspace, resourceRoot: join(pluginDir, "resources") + "/" });
-  assert.deepEqual((await readdir(join(workspace, ".pbot"))).sort(), ["AGENTS.md", "config.json"]);
+  assert.deepEqual(await readdir(join(workspace, ".pbot")), ["config.json"]);
 });
 
 test("invalid config stays read-only and managed subagents pass through cleanly", async t => {

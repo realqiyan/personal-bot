@@ -9,11 +9,13 @@ export const standardAcpPresets: readonly AcpHarnessAdapter[] = [
     defaultCommand: { command: "agy", args: ["acp"] },
     installHint: "安装 Google Antigravity CLI（agy）",
     configureHint: "运行 agy 完成登录与默认模型配置。",
+    nativeRootAgents: true,
     nativeWorkspaceSkills: true,
   }),
   createGenericAcpHarness("qoder", {
     label: "Qoder CLI",
     aliases: ["qodercli", "qoder-cli"],
+    nativeRootAgents: true,
     nativeWorkspaceSkills: true,
     defaultCommand: { command: "qodercli", args: ["--acp"] },
     installHint: "安装 Qoder CLI（qodercli）",
@@ -25,6 +27,7 @@ export const standardAcpPresets: readonly AcpHarnessAdapter[] = [
     defaultCommand: { command: "codex-acp", args: [] },
     installHint: "npm install -g @agentclientprotocol/codex-acp",
     configureHint: "在 Codex 中完成登录或 API 配置。",
+    nativeRootAgents: true,
     nativeWorkspaceSkills: true,
   }),
 ];

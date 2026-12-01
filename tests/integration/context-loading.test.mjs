@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { host } from "../helpers/pi-host.mjs";
@@ -64,7 +64,7 @@ test("Pi first run includes native workspace files and local role, then emits on
   // Observe the real SDK preparation before authentication/streaming, without generating responses.
   const prepare = () => session._prepareRun({ messageType: "user", prompt: "Local context inspection" });
   const first = await prepare();
-  assert.ok(session.systemPrompt.includes(native));
+  assert.equal(session.systemPrompt.split(native).length - 1, 1);
   assert.ok(session.systemPrompt.includes(local));
   const sections = first.find(message => message.role === "system").sections;
   assert.equal(session.systemPrompt.split(duty).length - 1, 1);
@@ -108,14 +108,14 @@ test("Pi can use workspace prompts and history with worker delegation disabled",
   assert.equal(session.systemPrompt.includes(duty), false);
 });
 
-test("Pi reload discovers the root navigation created by init without overwriting it", async t => {
+test("Pi reload discovers the root navigation created by init", async t => {
   const { root, session, loader, errors } = await host(t, { noContextFiles: false });
+  const file = join(root, "AGENTS.md");
   await session.prompt("/pbot init");
-  assert.equal(loader.getAgentsFiles().agentsFiles.some(file => file.path === join(root, "AGENTS.md")), false);
-  const userContent = randomUUID();
-  await writeFile(join(root, "AGENTS.md"), userContent);
+  const navigation = await readFile(file, "utf8");
+  assert.equal(loader.getAgentsFiles().agentsFiles.some(entry => entry.path === file), false);
   await session.reload();
-  assert.equal(loader.getAgentsFiles().agentsFiles.find(file => file.path === join(root, "AGENTS.md"))?.content, userContent);
+  assert.equal(loader.getAgentsFiles().agentsFiles.find(entry => entry.path === file)?.content, navigation);
   assert.deepEqual(errors, []);
 });
 

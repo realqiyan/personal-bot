@@ -16,7 +16,7 @@ pbot status
 ```
 
 - Replace `pi` with your host name. Supported names are `pi`, `dsh`, `claude`, `antigravity`, `codex`, and `qoder`. Use `pbot install all` to install for all detected hosts. To run the CLI on demand, substitute `npx --yes personal-bot@latest` for `pbot`.
-- `pbot init` enables the workspace in `.pbot/config.json` and creates missing material directories and `.pbot/AGENTS.md`. It preserves existing materials. All hosts share this setup.
+- `pbot init` enables the workspace in `.pbot/config.json`, creates missing material directories, and adds `AGENTS.md` at the workspace root if it is missing. All hosts share this setup.
 - Open a new host session at this root. In an open Pi session, use `/reload`. For dsh, launch the default installation profile with `dsh --profile pbot` and select the workspace in the UI. In Codex, review and trust the plugin hooks in `/hooks`.
 - For other MCP clients, register a stdio server named `pbot` with command `pbot` and argument `mcp`. Configure the client to send the enabled workspace as its single MCP root, or set the server environment variable `PBOT_WORKSPACE_ROOT` to that directory’s absolute path.
 
@@ -34,7 +34,7 @@ Run `pbot status` in the workspace root shown in your session context as `worksp
 
 | Task | Where to start |
 | --- | --- |
-| Resume a project | Look for the project name in `.pbot/AGENTS.md` and open the linked project. If it has no entry, search by topic or deliverable name. |
+| Resume a project | Look up the project name in `AGENTS.md` at the workspace root and open the linked project. If it has no entry, search by topic or deliverable name. |
 | Find a previous decision or quotation | In Pi or dsh, use `pbot_history` with `search`, then `read`. In other hosts, use `history_search` with a keyword and pass a matching `id` to `history_read`. From a terminal, use `pbot history search "review decision" --dimension raw`, pick the exchange by date, then read it with `pbot history read <id>`. Run `pbot history summary` to generate summaries. [History and summaries](docs/guides/history.md) |
 | Use a shared MCP tool | In Pi or dsh, call the tool listed by the host. In other hosts, use `workspace_mcp_discover` to list servers, specify `server` to see its tools and parameters, then use `workspace_mcp_call`. Run `pbot mcp list` to see which servers the workspace has registered. [Connect a shared MCP server](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson) |
 | Share a reusable procedure | Save a Personal Bot workspace skill in `.pbot/skills/<name>/SKILL.md`. File deliverables under the linked project according to its instructions. [Workspace skills and tools](docs/guides/capabilities.md) |

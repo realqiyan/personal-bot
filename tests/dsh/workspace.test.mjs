@@ -36,9 +36,9 @@ test("dsh commands bind each parent to its workspace and unload invalidates capt
     assert.equal(host.ctx.agents.get(parents[1].agent.id), parents[1].agent);
     const created = await run(parents[1].agent, "/pbot init");
     assert.equal(created.result.kind, "success");
-    assert.ok((await readFile(join(roots[1], ".pbot/AGENTS.md"), "utf8")).length > 0);
-    await assert.rejects(access(join(roots[1], "AGENTS.md")), { code: "ENOENT" });
-    await assert.rejects(access(join(roots[0], ".pbot/AGENTS.md")), { code: "ENOENT" });
+    assert.ok((await readFile(join(roots[1], "AGENTS.md"), "utf8")).length > 0);
+    await assert.rejects(access(join(roots[1], ".pbot/AGENTS.md")), { code: "ENOENT" });
+    await assert.rejects(access(join(roots[0], "AGENTS.md")), { code: "ENOENT" });
     const definition = host.ctx.commands.find(parents[1].agent, "pbot");
     assert.ok(definition);
     await assert.rejects(definition.handler({ agent: first, rawInput: "status", attachments: [], signal: new AbortController().signal }));

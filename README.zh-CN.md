@@ -16,7 +16,7 @@ pbot status
 ```
 
 - 将 `pi` 换成你的宿主名，可选 `pi`、`dsh`、`claude`、`antigravity`、`codex` 或 `qoder`。`pbot install all` 为本机已检测到的宿主安装插件。临时使用 CLI 可用 `npx --yes personal-bot@latest` 代替 `pbot`。
-- `pbot init` 在 `.pbot/config.json` 中启用工作区，补建缺失的资料目录和 `.pbot/AGENTS.md`，保留已有资料。各宿主共用这次初始化。
+- `pbot init` 在 `.pbot/config.json` 中启用工作区，补建缺失的资料目录和根目录的 `AGENTS.md`，保留已有资料。各宿主共用这次初始化。
 - 从该根目录打开新的宿主会话。已打开的 Pi 可执行 `/reload`。dsh 用 `dsh --profile pbot` 启动默认安装的 profile，并在界面选择工作区。Codex 用户在 `/hooks` 中检查并信任插件 hooks。
 - 其他支持 MCP 的客户端可将 `pbot` 配为 stdio 服务，命令填 `pbot`，参数填 `mcp`，让客户端通过 MCP roots 提供唯一的已启用工作区，或在服务环境中将 `PBOT_WORKSPACE_ROOT` 设为该目录的绝对路径。
 
@@ -34,7 +34,7 @@ pbot status
 
 | 要做的事 | 从哪里开始 |
 | --- | --- |
-| 继续已有项目 | 在 `.pbot/AGENTS.md` 中按项目名称或常用称呼找到对应入口。未收录时，按主题或交付物名称搜索。 |
+| 继续已有项目 | 在工作区根目录的 `AGENTS.md` 中按项目名称或常用称呼找到对应入口。未收录时，按主题或交付物名称搜索。 |
 | 查以前的决定或原话 | Pi、dsh 用 `pbot_history` 先 `search` 再 `read`。其他宿主用 `history_search` 搜关键词，把命中结果的 `id` 交给 `history_read`。终端可用 `pbot history search "评审决定" --dimension raw` 搜原始问答，按日期选中对应会话，再用 `pbot history read <id>` 读取。需要生成摘要时运行 `pbot history summary`。[历史检索与摘要](docs/guides/history.md) |
 | 使用工作区共享的 MCP 工具 | Pi、dsh 直接调用宿主列出的工具。其他宿主用 `workspace_mcp_discover` 查服务，指定 `server` 查工具和参数，再用 `workspace_mcp_call` 调用。用 `pbot mcp list` 查看工作区登记的服务。[接入共享 MCP](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson) |
 | 共享可复用的操作步骤 | 把 Personal Bot 工作区技能保存在 `.pbot/skills/<名称>/SKILL.md`。项目交付物按对应项目的约定归档。[工作区技能与工具](docs/guides/capabilities.md) |

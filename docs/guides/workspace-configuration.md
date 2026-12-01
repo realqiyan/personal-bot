@@ -13,11 +13,15 @@ Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 和独立 MCP 服务读
 | dsh | `/pbot init` 或 Web 工作区页按钮 | `/pbot status` 或 Web 工作区页 |
 | Claude Code / Antigravity / Codex / Qoder | `pbot init` | `pbot status` |
 
-`init` 先补建资料目录（`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`）和 `.pbot/AGENTS.md`（不写入根目录 `AGENTS.md`），再将 `.pbot/config.json` 中的 `enabled` 设为 `true` 并显式写入 `features`（`prompts`、`skills`、`mcp`、`history`，未设置项默认 `true`）与 `summary`（`backend: "pi"`、`concurrency: 3`），保留已有资料、宿主自有文件（如 `AGENTS.md`、`CLAUDE.md`）、已设置的开关/摘要配置及其他未知配置字段；配置文件损坏时先报错而不覆写。
+`init` 补建资料目录（`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`）。工作区根目录缺少 `AGENTS.md` 时，用导航模板创建。已有的 `AGENTS.md`、`CLAUDE.md` 和工作区资料原样保留。
+
+初始化在 `.pbot/config.json` 中将 `enabled` 设为 `true`，补齐 `features`（`prompts`、`skills`、`mcp`、`history` 默认 `true`）与 `summary`（默认 `backend: "pi"`、`concurrency: 3`）。已有设置和其他配置字段原样保留。配置文件损坏时，初始化会报错。
 
 ## 维护工作区上下文
 
-在 `.pbot/AGENTS.md` 中登记项目入口。主会话的职责写在 `agents/coordinator.md`，worker 的职责写在其执行目录的 `agents/general-purpose.md`。开启 `features.prompts` 后，宿主将这些文件与包内角色和工作区约定一起加载。
+在工作区根目录的 `AGENTS.md` 中登记项目入口。如果已有条目保存在 `.pbot/AGENTS.md`，可将需要的条目合入根文件，并将链接改为相对工作区根目录的路径。
+
+主会话的职责写在 `agents/coordinator.md`，worker 的职责写在其执行目录的 `agents/general-purpose.md`。开启 `features.prompts` 后，宿主将职责补充与包内角色和工作区约定一起加载。
 
 将受管技能放在 `.pbot/skills/<技能名>/SKILL.md`，在文件开头写入 YAML 元数据，随后编写技能正文。例如：
 

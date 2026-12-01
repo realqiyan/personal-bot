@@ -36,8 +36,8 @@ test("Pi init starts a missing workspace and discovers methods only after activa
   });
   assert.ok(session.getAllTools().some(tool => tool.name === "pbot_history"));
   assert.ok(pbotSkills(session._baseSystemPromptOptions).length > 0);
-  assert.ok((await readFile(join(root, ".pbot/AGENTS.md"), "utf8")).length > 0);
-  assert.equal(loader.getAgentsFiles().agentsFiles.some(file => file.path === join(root, "AGENTS.md")), false);
+  const rootAgents = join(root, "AGENTS.md");
+  assert.equal(loader.getAgentsFiles().agentsFiles.find(file => file.path === rootAgents)?.content, await readFile(rootAgents, "utf8"));
   assert.deepEqual(errors, []);
 });
 

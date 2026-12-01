@@ -59,7 +59,7 @@ pbot status
 
 两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook 与管理命令共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录；Qoder MCP 在 `QODER_PROJECT_DIR` 和 `PBOT_WORKSPACE_ROOT` 均缺失时依赖 MCP `roots/list`（不回退工作目录）。
 
-新主会话在 `SessionStart` 按配置加载协调者上下文、`.pbot/AGENTS.md`、`.pbot/skills/` 和内置专业技能索引。Codex 的技能选择器和 Qoder 的 `qodercli skills list` 均列出 `personal-bot:project-maintenance` 和 `personal-bot:provider-connections`。入口从当前会话的索引读取同名方法。在已有会话中执行 `init` 或修改角色文件后，新开会话即可加载。
+新主会话在 `SessionStart` 按配置加载协调者上下文，以及 `.pbot/skills/` 和内置专业技能的索引。Codex 的技能选择器和 Qoder 的 `qodercli skills list` 均列出 `personal-bot:project-maintenance` 和 `personal-bot:provider-connections`。入口从当前会话的索引读取同名方法。在已有会话中执行 `init` 或修改角色文件后，新开会话即可加载。
 
 启用历史后，启动时还会提示旧布局或待更新的摘要。可在工作区执行 `pbot history migrate --dry-run` 预览迁移，或用 `pbot history summary` 生成摘要。`UserPromptSubmit` 和 `Stop` 记录主会话问答。Codex 按会话和回合 ID 关联追加输入及回复。原始记录的来源分别为 `codex` 和 `qoder`。
 

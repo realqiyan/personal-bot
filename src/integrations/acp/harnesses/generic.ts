@@ -33,6 +33,7 @@ export function createGenericAcpHarness(
     defaultCommand?: AcpCommand;
     installHint?: string;
     configureHint?: string;
+    nativeRootAgents?: boolean;
     nativeWorkspaceSkills?: boolean;
   } = {},
 ): AcpHarnessAdapter {
@@ -43,6 +44,7 @@ export function createGenericAcpHarness(
     ...(preset.defaultCommand ? { defaultCommand: preset.defaultCommand } : {}),
     ...(preset.installHint ? { installHint: preset.installHint } : {}),
     ...(preset.configureHint ? { configureHint: preset.configureHint } : {}),
+    nativeRootAgents: preset.nativeRootAgents ?? false,
     ...(preset.nativeWorkspaceSkills !== undefined ? { nativeWorkspaceSkills: preset.nativeWorkspaceSkills } : {}),
     filterStartOptions: filterStandardAcpOptions,
     validateStartOptions: options => validateStandardAcpOptions(id, options),
