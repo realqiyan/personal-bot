@@ -287,6 +287,45 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
     assert.equal(JSON.parse(await readFile(join(workspace, ".agents/plugins/personal-bot/plugin.json"), "utf8")).version, version);
     await assert.rejects(readFile(join(workspace, ".agents/plugins.json"), "utf8"), { code: "ENOENT" });
   }
+  await t.test("launch.sh refreshes a stale npm packument cache when a newer plugin release is published", async () => {
+    const staleCache = join(cwd, "stale-npm-cache");
+    const oldTarball = await readFile(oldArchive);
+    let published = false;
+    const staleRegistry = createServer((request, response) => {
+      if (request.url === "/personal-bot") {
+        response.setHeader("content-type", "application/json");
+        const oldDist = { tarball: `${staleUrl}old.tgz`, integrity: "sha512-" + createHash("sha512").update(oldTarball).digest("base64") };
+        const newDist = { tarball: `${staleUrl}new.tgz`, integrity: "sha512-" + createHash("sha512").update(tarball).digest("base64") };
+        const versions = { [manifest.version]: { ...pkg, version: manifest.version, dist: oldDist } };
+        if (published) versions[version] = { ...pkg, dist: newDist };
+        response.end(JSON.stringify({ name: pkg.name, "dist-tags": { latest: published ? version : manifest.version }, versions }));
+      } else if (request.url === "/new.tgz") {
+        response.end(tarball);
+      } else if (request.url === "/old.tgz") {
+        response.end(oldTarball);
+      } else {
+        response.writeHead(404).end();
+      }
+    });
+    await new Promise(resolve => staleRegistry.listen(0, "127.0.0.1", resolve));
+    t.after(() => staleRegistry.close());
+    const staleUrl = `http://127.0.0.1:${staleRegistry.address().port}/`;
+    const staleEnv = {
+      ...online,
+      PATH: join(prefix, "bin") + ":" + process.env.PATH,
+      npm_config_cache: staleCache,
+      npm_config_registry: staleUrl,
+    };
+    await exec("npm", [...install, "--global", oldArchive], { cwd, env: globalEnv });
+    // Prime the npm cache with the older packument before the newer release exists.
+    await exec("npm", ["view", "personal-bot", "version"], { cwd, env: staleEnv });
+    published = true;
+    const launched = await exec("sh", [resolve("plugin/bin/launch.sh"), "--version"], {
+      cwd,
+      env: { ...staleEnv, PBOT_PLUGIN_VERSION: version },
+    });
+    assert.equal(launched.stdout.trim(), version);
+  });
   const fresh = join(cwd, "untouched");
   await assert.rejects(run(["init", "--workspace", fresh], { env: { ...offline, PBOT_PLUGIN_VERSION: `${major}.${minor + 11}.0` } }));
   await assert.rejects(access(fresh), { code: "ENOENT" });

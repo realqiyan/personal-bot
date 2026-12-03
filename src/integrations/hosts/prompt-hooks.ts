@@ -19,8 +19,8 @@ export function parsePromptEvent(value: unknown): HostEvent {
   if (typeof value.agent_id === "string") return { kind: "ignore" };
   requireThat(typeof value.cwd === "string", "插件 hook 缺少工作目录。");
   if (name !== "SessionStart") return { kind: "record-history", cwd: value.cwd, raw: value };
-  if (value.source === "resume" || value.source === "compact") return { kind: "ignore" };
-  return { kind: "inject-context", role: "coordinator", isSessionStart: true, cwd: value.cwd, raw: value };
+  const isSessionStart = value.source !== "resume" && value.source !== "compact";
+  return { kind: "inject-context", role: "coordinator", isSessionStart, cwd: value.cwd, raw: value };
 }
 
 export const promptHooks = {

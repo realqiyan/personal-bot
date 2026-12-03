@@ -77,7 +77,14 @@ for (const host of ["codex", "qoder"]) {
     assert.ok(notices.additionalContext.includes(migration));
     assert.ok(notices.additionalContext.includes(skillPath));
     assert.ok(notices.additionalContext.includes(role));
-    for (const source of ["resume", "compact"]) assert.deepEqual(run("SessionStart", { cwd: hookCwd, source }), {});
+    for (const source of ["resume", "compact"]) {
+      const refreshed = run("SessionStart", { cwd: hookCwd, source }).hookSpecificOutput;
+      assert.equal(refreshed.hookEventName, "SessionStart");
+      assert.ok(refreshed.additionalContext.includes(skillPath));
+      assert.ok(refreshed.additionalContext.includes(role));
+      assert.ok(!refreshed.additionalContext.includes(reminder));
+      assert.ok(!refreshed.additionalContext.includes(migration));
+    }
     assert.deepEqual(run("UserPromptSubmit", { cwd: hookCwd, session_id: "next", prompt: "next" }), {});
     env.PBOT_SUBAGENT_RUN_ID = "managed";
     assert.deepEqual(run("SessionStart"), {});

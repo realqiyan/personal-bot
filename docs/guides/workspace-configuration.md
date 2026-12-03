@@ -174,5 +174,5 @@ pbot update [--workspace <目录>]
 | --- | --- |
 | Pi | 执行 `/reload` 或重启 Pi |
 | dsh | 重启 dsh 服务或桌面应用 |
-| Claude Code、Codex、Qoder CLI | 新主会话在 `SessionStart` 加载角色提示和技能索引。历史 hook 与 CLI/MCP 调用各自读取当前配置 |
+| Claude Code、Codex、Qoder CLI | 主会话在 `SessionStart`（含恢复与压缩）加载角色提示和技能索引。历史 hook 与 CLI/MCP 调用各自读取当前配置 |
 | Antigravity | 原生技能入口随插件加载。新会话 `SessionStart` 按当前配置提供可调用的方法，CLI/MCP 调用各自读取配置 |

@@ -36,11 +36,11 @@
 | --- | --- |
 | Pi | 按会话目录读取开关。每次 `before_agent_start` 更新角色和工作区段。`resources_discover` 注册包内及工作区受管技能，包内技能遵守 Pi 包过滤。Pi 自行加载根指令 |
 | dsh | 绑定根 agent 的初始目录，打开实例时安装提示段和技能 provider。`system-prompt/assemble` 重新读取角色和成员职责。根指令及已有技能由宿主管理 |
-| Claude Code | 优先绑定 `CLAUDE_PROJECT_DIR`，回退到事件目录。新主会话 `SessionStart` 注入一次，并在启用提示时补入已有根 `AGENTS.md` |
-| Codex、Qoder CLI | Codex 使用事件目录。Qoder 优先使用 `QODER_PROJECT_DIR`，其次使用 `PBOT_WORKSPACE_ROOT`，再回退到事件目录。新主会话 `SessionStart` 注入一次，根指令由宿主加载 |
+| Claude Code | 优先绑定 `CLAUDE_PROJECT_DIR`，回退到事件目录。主会话在 `SessionStart`（含恢复与压缩）刷新上下文，并在启用提示时补入已有根 `AGENTS.md` |
+| Codex、Qoder CLI | Codex 使用事件目录。Qoder 优先使用 `QODER_PROJECT_DIR`，其次使用 `PBOT_WORKSPACE_ROOT`，再回退到事件目录。主会话在 `SessionStart`（含恢复与压缩）刷新上下文，根指令由宿主加载 |
 | Antigravity | 显式 `PBOT_WORKSPACE_ROOT` 或唯一工作区用于绑定。载荷缺少工作区列表时使用事件目录。`SessionStart` 通过 `injectSteps` 注入角色和索引。宿主负责根指令 |
 
-Claude Code、Codex 和 Qoder 的恢复、压缩及带 `agent_id` 的事件跳过协调者注入。运行中的 Pi/dsh 主会话在提示段刷新时看到修改后的材料和模板。插件宿主在新会话读取，派发时可用 `worker_discover` 获取最新模板。
+Claude Code、Codex 和 Qoder 带 `agent_id` 的事件跳过协调者注入；`resume` 与 `compact` 的 `SessionStart` 会刷新角色提示和技能索引，但不重复附加历史维护提醒。运行中的 Pi/dsh 主会话在提示段刷新时看到修改后的材料和模板。插件宿主在新会话或恢复会话时读取，派发时可用 `worker_discover` 获取最新模板。
 
 ## ACP worker 的执行目录
 

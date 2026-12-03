@@ -27,7 +27,7 @@ Pi 和 dsh 的 ACP 成员由专用 `acp-member` 入口加载。常规宿主入�
 | Qoder CLI | `QODER_PROJECT_DIR`、`PBOT_WORKSPACE_ROOT`、事件 cwd，按顺序选取 | 同一输出协议，根指令由宿主读取 | 同上 |
 | Antigravity | 显式 `PBOT_WORKSPACE_ROOT` 或唯一 `workspacePaths`。载荷省略路径列表时使用 cwd | `SessionStart` 的 `injectSteps[].systemMessage` | `Stop` 从原生 transcript 投影已知问答，缺失时可用最后一次用户输入归档 |
 
-前三个宿主共用 `prompt-hooks.ts`。带 `agent_id` 的事件、来源为 `resume` 或 `compact` 的启动事件均跳过。原生技能入口根据新主会话中的索引取得方法正文。四个宿主均使用插件挂载的 MCP 访问委派、共享工具和历史；归档由[历史模块](history.md)维护。
+前三个宿主共用 `prompt-hooks.ts`。带 `agent_id` 的事件跳过；`SessionStart` 在新会话、恢复（`resume`）和压缩（`compact`）时均刷新工作区上下文和技能索引，历史维护提醒仅在新会话启动时附加。原生技能入口根据当前会话中的索引取得方法正文。四个宿主均使用插件挂载的 MCP 访问委派、共享工具和历史；归档由[历史模块](history.md)维护。
 
 ## 新增宿主
 

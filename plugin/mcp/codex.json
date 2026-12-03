@@ -4,13 +4,13 @@
       "command": "sh",
       "args": [
         "-c",
-        "#!/bin/sh\nset -eu\nif pbot --at-least \"$PBOT_PLUGIN_VERSION\" </dev/null >/dev/null 2>&1; then\n  exec pbot \"$@\"\nfi\nexec npx --yes --ignore-scripts --prefer-offline --package=\"personal-bot@>=$PBOT_PLUGIN_VERSION\" -- sh -c 'if pbot --at-least \"$PBOT_PLUGIN_VERSION\" </dev/null >/dev/null 2>&1; then\n  exec pbot \"$@\"\nfi\nprintf \"Personal Bot requires pbot >= %s.\\n\" \"$PBOT_PLUGIN_VERSION\" >&2\nexit 1' pbot \"$@\"",
+        "#!/bin/sh\nset -eu\nif pbot --at-least \"$PBOT_PLUGIN_VERSION\" </dev/null >/dev/null 2>&1; then\n  exec pbot \"$@\"\nfi\nexec npx --yes --ignore-scripts --package=\"personal-bot@>=$PBOT_PLUGIN_VERSION\" -- sh -c 'if pbot --at-least \"$PBOT_PLUGIN_VERSION\" </dev/null >/dev/null 2>&1; then\n  exec pbot \"$@\"\nfi\nprintf \"Personal Bot requires pbot >= %s.\\n\" \"$PBOT_PLUGIN_VERSION\" >&2\nexit 1' pbot \"$@\"",
         "pbot",
         "mcp"
       ],
       "env": {
         "PBOT_HOST": "codex",
-        "PBOT_PLUGIN_VERSION": "0.4.14"
+        "PBOT_PLUGIN_VERSION": "0.4.15"
       },
       "tool_timeout_sec": 86400
     }

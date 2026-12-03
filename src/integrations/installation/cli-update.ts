@@ -85,7 +85,7 @@ async function upgradeGlobal(directory: string, required: string, env: NodeJS.Pr
   try {
     if (lt(await installedVersion(), required)) {
       const code = await runProgram("npm", ["install", "--global", "--prefix", dirname(lib), "--ignore-scripts",
-        "--no-audit", "--no-fund", "--prefer-offline", "personal-bot@" + required], env, true);
+        "--no-audit", "--no-fund", "personal-bot@" + required], env, true);
       if (code) return code;
       requireThat(!lt(await installedVersion(), required), "npm 更新后的 CLI 低于插件所需版本：" + required);
     }
@@ -141,5 +141,5 @@ export async function runUpdatedCli(required: string | undefined, args: readonly
       return runProgram(process.execPath, [join(global, "bin/pbot.mjs"), ...args], env, false, input);
     }
   }
-  return runProgram("npx", ["--yes", "--ignore-scripts", "--prefer-offline", "personal-bot@" + required, ...args], env, false, input);
+  return runProgram("npx", ["--yes", "--ignore-scripts", "personal-bot@" + required, ...args], env, false, input);
 }

@@ -66,7 +66,11 @@ test("init preserves user configuration and materials without interfering with n
   const environment = JSON.parse(context.additionalContext.slice(context.additionalContext.lastIndexOf("\n\n") + 2));
   assert.deepEqual(environment, { host: "claude", workspaceRoot: workspace, resourceRoot });
   for (const prompt of ["first", "second"]) assert.deepEqual(await hook("UserPromptSubmit", { prompt }), {});
-  for (const source of ["resume", "compact"]) assert.deepEqual(await hook("SessionStart", { source }), {});
+  for (const source of ["resume", "compact"]) {
+    const refreshed = (await hook("SessionStart", { source })).hookSpecificOutput;
+    assert.equal(refreshed.hookEventName, "SessionStart");
+    assert.ok(refreshed.additionalContext.includes("project-maintenance"));
+  }
   // Native Claude subagents (bearing agent_id) are left untouched.
   assert.deepEqual(await hook("SessionStart", { agent_id: "native-subagent-1" }), {});
   assert.deepEqual(await hook("UserPromptSubmit", { agent_id: "native-subagent-1" }), {});
