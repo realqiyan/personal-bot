@@ -10,7 +10,7 @@
       ],
       "env": {
         "PBOT_HOST": "codex",
-        "PBOT_PLUGIN_VERSION": "0.4.15"
+        "PBOT_PLUGIN_VERSION": "0.4.16"
       },
       "tool_timeout_sec": 86400
     }

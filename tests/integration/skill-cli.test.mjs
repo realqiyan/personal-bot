@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { initializeWorkspaceConfig } from "../../dist/services/workspace/workspace-config.js";
 
 for (const { name, noSkills = false, globalSkills, projectPackages, expected } of [
-  { name: "enabled", expected: ["skill:project-maintenance", "skill:provider-connections"] },
+  { name: "enabled", expected: ["skill:project-maintenance", "skill:provider-connections", "skill:workspace-maintenance"] },
   { name: "--no-skills", noSkills: true, expected: [] },
   { name: "global filter with project packages", globalSkills: [], projectPackages: [], expected: [] },
   { name: "project delta over a global filter", globalSkills: [],

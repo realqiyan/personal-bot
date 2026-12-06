@@ -1,5 +1,5 @@
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { bundleNode, compileProject, root } from "./compile-project.mjs";
@@ -87,11 +87,12 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
     },
   }, null, 2) + "\n");
 
-  await cp(resolve(root, "resources/skills"), resolve(agyRoot, "resources/skills"), { recursive: true });
-  await cp(resolve(root, "plugin/skills"), resolve(agyRoot, "skills"), { recursive: true });
+  const excludeDsStore = path => basename(path) !== ".DS_Store";
+  await cp(resolve(root, "resources/skills"), resolve(agyRoot, "resources/skills"), { recursive: true, filter: excludeDsStore });
+  await cp(resolve(root, "plugin/skills"), resolve(agyRoot, "skills"), { recursive: true, filter: excludeDsStore });
 
-  await cp(resolve(root, "resources/agents"), resolve(agyRoot, "resources/agents"), { recursive: true });
-  await cp(resolve(root, "resources/templates"), resolve(agyRoot, "resources/templates"), { recursive: true });
+  await cp(resolve(root, "resources/agents"), resolve(agyRoot, "resources/agents"), { recursive: true, filter: excludeDsStore });
+  await cp(resolve(root, "resources/templates"), resolve(agyRoot, "resources/templates"), { recursive: true, filter: excludeDsStore });
   for (const prompt of ["workspace.md", "plugin-coordinator.md", "history-summary.md", "history-monthly-summary.md"]) {
     await cp(resolve(root, "resources/prompts", prompt), resolve(agyRoot, "resources/prompts", prompt));
   }

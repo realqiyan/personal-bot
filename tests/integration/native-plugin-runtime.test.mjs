@@ -8,7 +8,7 @@ import test from "node:test";
 import { McpClient } from "../helpers/mcp-client.mjs";
 
 const { version } = JSON.parse(await readFile("package.json", "utf8"));
-const bundled = ["project-maintenance", "provider-connections"];
+const bundled = ["project-maintenance", "provider-connections", "workspace-maintenance"];
 
 async function createFixture(t, executable) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot native session ")));

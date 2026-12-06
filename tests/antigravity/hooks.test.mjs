@@ -122,7 +122,7 @@ test("Antigravity native skill entries resolve through the enabled workspace ind
   const { pluginDir, workspace, run, hook } = await fixture(t);
   await run(["init"]);
   const names = (await readdir(join(pluginDir, "skills"))).sort();
-  assert.deepEqual(names, ["project-maintenance", "provider-connections"]);
+  assert.deepEqual(names, ["project-maintenance", "provider-connections", "workspace-maintenance"]);
   const context = async () => (await hook("SessionStart")).injectSteps?.[0].systemMessage.systemMessage ?? "";
   const enabled = await context();
   for (const name of names) {

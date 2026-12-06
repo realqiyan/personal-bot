@@ -62,7 +62,7 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
       assert.equal(agent.session.snapshotEvents().some(event => event.type === "turn/start"), false);
     }
     const agent = handles[0].agent;
-    for (const name of ["project-maintenance", "provider-connections"]) {
+    for (const name of ["project-maintenance", "provider-connections", "workspace-maintenance"]) {
       const skill = await host.ctx.skills.get(name, { scope: agent, cwd: onebase });
       assert.equal(skill.provider, "pbot");
       assert.ok(skill.content.trim());

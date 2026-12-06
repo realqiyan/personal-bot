@@ -23,7 +23,7 @@ pbot status
 
 ## 资料、技能与互补协作
 
-- **原生技能**：安装插件后，agy 会列出 `project-maintenance` 和 `provider-connections`。在新会话中输入 `/project-maintenance` 或 `/provider-connections` 即可调用。技能入口读取当前会话索引中的同名方法，优先使用工作区 `.pbot/skills/` 中的定义。
+- **原生技能**：安装插件后，agy 会列出 `project-maintenance`、`provider-connections` 和 `workspace-maintenance`。在新会话中输入 `/project-maintenance`、`/provider-connections` 或 `/workspace-maintenance` 即可调用。技能入口读取当前会话索引中的同名方法，优先使用工作区 `.pbot/skills/` 中的定义。
 - **会话索引**：`SessionStart` 在工作区启用且 `features.skills` 打开时提供技能正文的路径。关闭技能后，新会话仍能看到插件入口，但没有可调用的方法。工作区配置变更后请打开新会话。
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主子任务与多成员协作直接使用 Antigravity 原生 `invoke_subagent`（`self`、`research` 等）与 `/swarm`，Personal Bot 不注入自定义静态 agent 也不改写 `invoke_subagent` 参数；

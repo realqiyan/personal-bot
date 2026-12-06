@@ -33,7 +33,7 @@ try {
   const { mcpServers } = JSON.parse(await readFile(join(gitPlugin, ".mcp.json"), "utf8"));
   assert.equal(plugin.version, manifest.version);
   await stat(join(gitPlugin, "bin/pbot.sh"));
-  for (const name of ["project-maintenance", "provider-connections"]) {
+  for (const name of ["project-maintenance", "provider-connections", "workspace-maintenance"]) {
     await stat(join(gitPlugin, "skills", name, "SKILL.md"));
   }
   assert.equal(plugin.types, undefined);

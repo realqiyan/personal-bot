@@ -214,7 +214,7 @@ for (const host of ["claude", "codex", "qoder"]) {
     assert.equal(plugin.scope, "project");
     if (host === "qoder") {
       assert.equal(plugin.enabled, true);
-      const names = ["project-maintenance", "provider-connections"];
+      const names = ["project-maintenance", "provider-connections", "workspace-maintenance"];
       assert.deepEqual(plugin.resources.skills.map(skill => skill.name).sort(), names);
 
       const nativeSkill = join(workspace, ".agents/skills/local-check/SKILL.md");
