@@ -11,7 +11,7 @@
 | 工具 | 消费方与数据归属 |
 | --- | --- |
 | `worker_*` | `WorkerSessions` 将调用交给 `AgentService`，按控制工作区和协调者会话查找实例。Pi/dsh 将会话 ID 和控制目录同时传给聊天命令及 MCP 挂载。实例和任务输出由 worker 模块持久化。[worker 操作](../guides/cross-harness-workers.md) |
-| `workspace_mcp_discover`、`workspace_mcp_call` | 桥接层读取工作区所有的 `.pbot/mcp.json`，连接指定服务。下游工具的数据和副作用归下游服务。 |
+| `shared_tool_discover`、`shared_tool_call` | 桥接层读取工作区所有的 `.pbot/mcp.json`，连接指定服务。下游工具的数据和副作用归下游服务。 |
 | `history_search`、`history_read` | 历史模块提供工作区归档查询。MCP 入口校验查询字段和分页范围并返回结果。[历史查询](../guides/history.md) |
 
 [工具契约](../../src/extension/mcp/tool-contract.ts) 定义发现时公布的参数和运行时接受的字段。调用层将业务结果编码为 MCP 的文本内容；工具参数、配置、执行错误以及下游工具报告的失败通过 `isError: true` 返回。JSON 解析、无效 JSON-RPC 请求和不支持的协议方法通过 JSON-RPC 错误返回。

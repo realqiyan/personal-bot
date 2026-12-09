@@ -134,18 +134,32 @@ for (const host of ["codex", "qoder"]) {
       cwd: host === "qoder" ? root : workspace, env: { ...env, ...pbot.env }, encoding: "utf8",
     })).result;
     const tools = mcp("tools/list", {}).tools.map(tool => tool.name);
-    assert.deepEqual(tools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_output", "worker_request", "worker_response"].sort());
+    assert.deepEqual(tools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_result", "worker_send", "worker_reply"].sort());
     assert.equal(mcp("tools/call", { name: "history_search", arguments: {} }).isError, true);
     if (host === "qoder") {
-      // Without QODER_PROJECT_DIR/PBOT_WORKSPACE_ROOT, Qoder MCP must not fall back to cwd (enabled workspace); it requires roots/list.
+      // Without QODER_PROJECT_DIR/PBOT_WORKSPACE_ROOT/QODER_CLI, Qoder MCP (e.g. Desktop) must not fall back to cwd; it requires roots/list.
       const unboundEnv = { ...env, ...pbot.env };
       delete unboundEnv.QODER_PROJECT_DIR;
       delete unboundEnv.PBOT_WORKSPACE_ROOT;
+      delete unboundEnv.QODER_CLI;
       const unboundTools = JSON.parse(execFileSync(pbot.command, pbot.args, {
         input: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} }) + "\n",
         cwd: workspace, env: unboundEnv, encoding: "utf8",
       })).result.tools;
       assert.deepEqual(unboundTools, []);
+
+      // Qoder CLI sets QODER_CLI=1 and launches plugin MCP with cwd at the session workspace.
+      const qoderCliEnv = { ...unboundEnv, QODER_CLI: "1" };
+      const cliTools = JSON.parse(execFileSync(pbot.command, pbot.args, {
+        input: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} }) + "\n",
+        cwd: workspace, env: qoderCliEnv, encoding: "utf8",
+      })).result.tools.map(tool => tool.name);
+      assert.deepEqual(cliTools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_result", "worker_send", "worker_reply"].sort());
+      const cliDisabledTools = JSON.parse(execFileSync(pbot.command, pbot.args, {
+        input: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} }) + "\n",
+        cwd: disabledWs, env: qoderCliEnv, encoding: "utf8",
+      })).result.tools;
+      assert.deepEqual(cliDisabledTools, []);
     }
     await writeFile(config, '{"enabled":false}');
     assert.deepEqual(mcp("tools/list", {}).tools, []);

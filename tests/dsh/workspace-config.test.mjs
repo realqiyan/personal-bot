@@ -13,9 +13,9 @@ import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 const expectedMcpTools = [
   "mcp__pbot__worker_create",
   "mcp__pbot__worker_close",
-  "mcp__pbot__worker_request",
-  "mcp__pbot__worker_response",
-  "mcp__pbot__worker_output",
+  "mcp__pbot__worker_send",
+  "mcp__pbot__worker_reply",
+  "mcp__pbot__worker_result",
   "mcp__pbot__worker_discover",
 ];
 
@@ -133,7 +133,7 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
   }
 });
 
-test("dsh mounts .pbot/mcp.json natively without duplicate workspace_mcp_* bridge tools and honors worker-only features toggles", async () => {
+test("dsh mounts .pbot/mcp.json natively without duplicate shared_tool_* bridge tools and honors worker-only features toggles", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-dsh-mcp-features-")));
   const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME, DSH_HOME: process.env.DSH_HOME };
   Object.assign(process.env, { HOME: join(root, "user"), XDG_DATA_HOME: join(root, "user/data"), DSH_HOME: join(root, "home") });
@@ -190,18 +190,18 @@ process.stdin.on("data", c => {
     const fullHandle = await create(fullWs);
     const workerOnlyHandle = await create(workerOnlyWs);
 
-    // Full workspace: `.pbot/mcp.json` is mounted natively ONLY; `workspace_mcp_*` bridge tools are suppressed to avoid duplication.
+    // Full workspace: `.pbot/mcp.json` is mounted natively ONLY; `shared_tool_*` bridge tools are suppressed to avoid duplication.
     const fullTools = host.ctx.tools.definitions(fullHandle.agent).map(tool => tool.name);
     assert.ok(fullTools.includes("mcp__mini__ping_tool"));
-    assert.equal(fullTools.includes("mcp__pbot__workspace_mcp_discover"), false);
-    assert.equal(fullTools.includes("mcp__pbot__workspace_mcp_call"), false);
+    assert.equal(fullTools.includes("mcp__pbot__shared_tool_discover"), false);
+    assert.equal(fullTools.includes("mcp__pbot__shared_tool_call"), false);
     assert.ok(fullTools.includes("mcp__pbot__worker_create"));
 
-    // Worker-only workspace: NO prompts, NO pbot skills, NO native mini MCP, NO workspace_mcp_*; ONLY worker_* stays active.
+    // Worker-only workspace: NO prompts, NO pbot skills, NO native mini MCP, NO shared_tool_*; ONLY worker_* stays active.
     const workerOnlyTools = host.ctx.tools.definitions(workerOnlyHandle.agent).map(tool => tool.name);
     assert.ok(workerOnlyTools.includes("mcp__pbot__worker_create"));
     assert.ok(workerOnlyTools.includes("mcp__pbot__worker_discover"));
-    assert.equal(workerOnlyTools.includes("mcp__pbot__workspace_mcp_discover"), false);
+    assert.equal(workerOnlyTools.includes("mcp__pbot__shared_tool_discover"), false);
     assert.equal(workerOnlyTools.includes("mcp__mini__ping_tool"), false);
     const workerOnlySkills = await host.ctx.skills.list({ scope: workerOnlyHandle.agent, cwd: workerOnlyWs });
     assert.equal(workerOnlySkills.some(skill => skill.provider === "pbot"), false);

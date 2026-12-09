@@ -27,7 +27,7 @@ pbot status
 
 - 主会话在 `SessionStart`（包括新建、恢复与压缩）按 `features` 开关加载公共约定、根目录的 `AGENTS.md`、协调者职责、工作区 `agents/coordinator.md`、技能索引和环境路径。停用时 hook 直接放行，MCP 返回空工具列表与空指令。
 - **按需技能索引**：使用 `/personal-bot:project-maintenance`、`/personal-bot:provider-connections` 或 `/personal-bot:workspace-maintenance` 调用插件技能。命令随插件加载。仅在工作区启用且 `features.skills` 打开时，由 `SessionStart` 索引 `.pbot/skills/`、已有 `.agents/skills/` 及内置专业技能（`project-maintenance`、`provider-connections`、`workspace-maintenance`）。
-- **工作区统一 MCP** 通过插件挂载的 `pbot` MCP（`workspace_mcp_discover` / `workspace_mcp_call`）调用 `.pbot/mcp.json` 注册的跨宿主服务，也可同时使用 Claude 原生 `.mcp.json`。[插件 MCP 配置](../../plugin/.mcp.json)
+- **工作区统一 MCP** 通过插件挂载的 `pbot` MCP（`shared_tool_discover` / `shared_tool_call`）调用 `.pbot/mcp.json` 注册的跨宿主服务，也可同时使用 Claude 原生 `.mcp.json`。[插件 MCP 配置](../../plugin/.mcp.json)
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主任务与团队协作直接使用 Claude 原生 `Agent` 及原生团队（用户自行管理 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`）；
   - 跨 Harness 调度通过 `pbot` stdio MCP 的 `worker_*` 工具调用 `antigravity`、`codex`、`pi`、`dsh` 或自定义 ACP 目标。[跨 Harness 专家调度](../guides/cross-harness-workers.md)

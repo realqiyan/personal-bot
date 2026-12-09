@@ -32,7 +32,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
   return [
     {
       name: "worker_create" as const,
-      description: "启动独立助手会话，用返回的 workerId 调用 worker_request 派发任务。",
+      description: "启动独立助手会话，用返回的 workerId 调用 worker_send 派发任务。",
       annotations: {
         title: "Create Worker",
         readOnlyHint: false,
@@ -81,10 +81,10 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
       },
     },
     {
-      name: "worker_request" as const,
+      name: "worker_send" as const,
       description: "派发任务或追问。助手可按任务修改文件。",
       annotations: {
-        title: "Send Request to Worker",
+        title: "Send Message to Worker",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -105,10 +105,10 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
       },
     },
     {
-      name: "worker_response" as const,
+      name: "worker_reply" as const,
       description: "收到 needsResponse 时，向用户展示权限选项、表单或链接，再提交用户的决定。",
       annotations: {
-        title: "Respond to Worker Request",
+        title: "Reply to Worker Request",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -148,10 +148,10 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
       },
     },
     {
-      name: "worker_output" as const,
+      name: "worker_result" as const,
       description: "读取最近一轮结果或待答请求。后台派发或等待超时后，用原 workerId 续等。",
       annotations: {
-        title: "Get Worker Output",
+        title: "Get Worker Result",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -217,10 +217,10 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
   const workspace = workspaceProperty(workspaceBound);
   return [
     {
-      name: "workspace_mcp_discover" as const,
+      name: "shared_tool_discover" as const,
       description: "查找共享 MCP 服务和工具的用法。",
       annotations: {
-        title: "Discover Workspace MCP Servers & Tools",
+        title: "Discover Shared Tools",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -240,10 +240,10 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
       },
     },
     {
-      name: "workspace_mcp_call" as const,
-      description: "调用 workspace_mcp_discover 查到的工具，读写效果由所选工具决定。",
+      name: "shared_tool_call" as const,
+      description: "调用 shared_tool_discover 查到的工具，读写效果由所选工具决定。",
       annotations: {
-        title: "Call Workspace MCP Tool",
+        title: "Call Shared Tool",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,

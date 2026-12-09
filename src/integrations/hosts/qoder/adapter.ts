@@ -1,7 +1,10 @@
 import type { PluginHostAdapter } from "../../../model/plugin-host.js";
 import { parsePromptEvent, pluginWorkspaceRoot, promptHooks } from "../prompt-hooks.js";
 
-const boundWorkspaceRoot = () => process.env.QODER_PROJECT_DIR || process.env.PBOT_WORKSPACE_ROOT;
+const boundWorkspaceRoot = () =>
+  process.env.QODER_PROJECT_DIR ||
+  process.env.PBOT_WORKSPACE_ROOT ||
+  (process.env.QODER_CLI === "1" ? process.cwd() : undefined);
 
 export const qoderAdapter: PluginHostAdapter = {
   host: "qoder",

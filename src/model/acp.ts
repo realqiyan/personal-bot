@@ -1,9 +1,9 @@
 export const mcpWorkerToolNames = [
   "worker_create",
   "worker_close",
-  "worker_request",
-  "worker_response",
-  "worker_output",
+  "worker_send",
+  "worker_reply",
+  "worker_result",
   "worker_discover",
 ] as const;
 export type McpWorkerToolName = typeof mcpWorkerToolNames[number];

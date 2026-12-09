@@ -255,14 +255,14 @@ test("a native chat command and its stdio mount resolve each other's workers in 
   const ids = [first.data.workerId, second.workerId].sort();
   const overview = await mcp.call("worker_discover", { target: "workers" });
   assert.deepEqual(overview.data.workers.map(worker => worker.workerId).sort(), ids);
-  const secondRun = await mcp.call("worker_request", { workerId: second.workerId, message: "REPORT_CWD" });
+  const secondRun = await mcp.call("worker_send", { workerId: second.workerId, message: "REPORT_CWD" });
   assert.equal(secondRun.data.report, target);
-  const firstRun = await chat("request " + JSON.stringify({ workerId: first.data.workerId, message: "REPORT_CWD" }));
+  const firstRun = await chat("send " + JSON.stringify({ workerId: first.data.workerId, message: "REPORT_CWD" }));
   assert.equal(firstRun.report, target);
 
   await writeFile(config, '{"enabled":false}');
   assert.deepEqual((await chat("status")).workers, []);
-  assert.equal((await mcp.call("worker_output", { workerId: second.workerId })).isError, true);
+  assert.equal((await mcp.call("worker_result", { workerId: second.workerId })).isError, true);
   await assert.rejects(chat("close " + first.data.workerId));
 
   // The mount can disconnect on reload. Only the native session owns final cleanup.
@@ -343,12 +343,12 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.deepEqual(Object.keys(tools), [
     "worker_create",
     "worker_close",
-    "worker_request",
-    "worker_response",
-    "worker_output",
+    "worker_send",
+    "worker_reply",
+    "worker_result",
     "worker_discover",
-    "workspace_mcp_discover",
-    "workspace_mcp_call",
+    "shared_tool_discover",
+    "shared_tool_call",
     "history_search",
     "history_read",
   ]);
@@ -365,34 +365,34 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(tools.worker_close.annotations.readOnlyHint, false);
   assert.equal(tools.worker_close.annotations.destructiveHint, true);
 
-  assert.deepEqual(tools.worker_request.inputSchema.required, ["workerId", "message"]);
-  assert.deepEqual(Object.keys(tools.worker_request.inputSchema.properties), ["workerId", "message", "waitMs"]);
-  assert.equal(tools.worker_request.annotations.readOnlyHint, false);
-  assert.equal(tools.worker_request.annotations.destructiveHint, true);
+  assert.deepEqual(tools.worker_send.inputSchema.required, ["workerId", "message"]);
+  assert.deepEqual(Object.keys(tools.worker_send.inputSchema.properties), ["workerId", "message", "waitMs"]);
+  assert.equal(tools.worker_send.annotations.readOnlyHint, false);
+  assert.equal(tools.worker_send.annotations.destructiveHint, true);
 
-  assert.deepEqual(tools.worker_response.inputSchema.required, ["workerId", "action"]);
-  assert.deepEqual(tools.worker_response.inputSchema.properties.action.enum, ["accept", "decline", "cancel"]);
-  assert.deepEqual(Object.keys(tools.worker_response.inputSchema.properties), ["workerId", "action", "requestId", "optionId", "content", "waitMs"]);
-  assert.equal(tools.worker_response.annotations.readOnlyHint, false);
-  assert.equal(tools.worker_response.annotations.destructiveHint, true);
+  assert.deepEqual(tools.worker_reply.inputSchema.required, ["workerId", "action"]);
+  assert.deepEqual(tools.worker_reply.inputSchema.properties.action.enum, ["accept", "decline", "cancel"]);
+  assert.deepEqual(Object.keys(tools.worker_reply.inputSchema.properties), ["workerId", "action", "requestId", "optionId", "content", "waitMs"]);
+  assert.equal(tools.worker_reply.annotations.readOnlyHint, false);
+  assert.equal(tools.worker_reply.annotations.destructiveHint, true);
 
-  assert.deepEqual(tools.worker_output.inputSchema.required, ["workerId"]);
-  assert.deepEqual(Object.keys(tools.worker_output.inputSchema.properties), ["workerId", "cycleId", "offset", "waitMs"]);
-  assert.equal(tools.worker_output.annotations.readOnlyHint, true);
+  assert.deepEqual(tools.worker_result.inputSchema.required, ["workerId"]);
+  assert.deepEqual(Object.keys(tools.worker_result.inputSchema.properties), ["workerId", "cycleId", "offset", "waitMs"]);
+  assert.equal(tools.worker_result.annotations.readOnlyHint, true);
 
   assert.deepEqual(tools.worker_discover.inputSchema.required, []);
   assert.deepEqual(tools.worker_discover.inputSchema.properties.target.enum, ["overview", "workers", "backends", "models", "templates"]);
   assert.equal(tools.worker_discover.annotations.readOnlyHint, true);
   assert.equal(tools.worker_discover.annotations.openWorldHint, true);
 
-  assert.deepEqual(tools.workspace_mcp_discover.inputSchema.required, []);
-  assert.deepEqual(Object.keys(tools.workspace_mcp_discover.inputSchema.properties), ["server", "workspace"]);
-  assert.equal(tools.workspace_mcp_discover.annotations.readOnlyHint, true);
+  assert.deepEqual(tools.shared_tool_discover.inputSchema.required, []);
+  assert.deepEqual(Object.keys(tools.shared_tool_discover.inputSchema.properties), ["server", "workspace"]);
+  assert.equal(tools.shared_tool_discover.annotations.readOnlyHint, true);
 
-  assert.deepEqual(tools.workspace_mcp_call.inputSchema.required, ["server", "tool"]);
-  assert.deepEqual(Object.keys(tools.workspace_mcp_call.inputSchema.properties), ["server", "tool", "arguments", "workspace"]);
-  assert.equal(tools.workspace_mcp_call.annotations.readOnlyHint, false);
-  assert.equal(tools.workspace_mcp_call.annotations.destructiveHint, true);
+  assert.deepEqual(tools.shared_tool_call.inputSchema.required, ["server", "tool"]);
+  assert.deepEqual(Object.keys(tools.shared_tool_call.inputSchema.properties), ["server", "tool", "arguments", "workspace"]);
+  assert.equal(tools.shared_tool_call.annotations.readOnlyHint, false);
+  assert.equal(tools.shared_tool_call.annotations.destructiveHint, true);
 
   // Legacy monolithic tool name and per-tool unknown/cross-target parameters fail fast.
   const legacyCall = await mcp.call("pbot_worker", { action: "status", workspace });
@@ -414,7 +414,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(overview.isError, false, overview.text);
   assert.equal(overview.data.target, "overview");
   assert.deepEqual(overview.data.workers, []);
-  const missingWorker = await mcp.call("worker_output", { workerId: "missing-worker" });
+  const missingWorker = await mcp.call("worker_result", { workerId: "missing-worker" });
   assert.equal(missingWorker.isError, true);
   assert.ok(missingWorker.text.includes("missing-worker"));
   assert.ok(missingWorker.text.includes("worker_discover"));
@@ -470,14 +470,14 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   const refreshed = await mcp.call("worker_discover", { workspace: source, target: "templates" });
   assert.equal(refreshed.data.templates.find(template => template.id === "review").create.model, "acme-sonnet-4-5");
 
-  // worker_request rejects unrelated params like model or workspace.
-  const badRequestParam = await mcp.call("worker_request", { workerId, message: "Hi", model: "sonnet" });
+  // worker_send rejects unrelated params like model or workspace.
+  const badRequestParam = await mcp.call("worker_send", { workerId, message: "Hi", model: "sonnet" });
   assert.equal(badRequestParam.isError, true);
-  const badWorkspaceParam = await mcp.call("worker_request", { workspace, workerId, message: "Hi" });
+  const badWorkspaceParam = await mcp.call("worker_send", { workspace, workerId, message: "Hi" });
   assert.equal(badWorkspaceParam.isError, true);
 
-  // First worker_request injects workspace context once and waits synchronously by default.
-  const first = await mcp.call("worker_request", { workerId, message: "Implement feature A" });
+  // First worker_send injects workspace context once and waits synchronously by default.
+  const first = await mcp.call("worker_send", { workerId, message: "Implement feature A" });
   assert.equal(first.isError, false, first.text);
   assert.equal(first.data.settled, true);
   assert.deepEqual(first.data.selection, { model: "acme-opus-4-5", thinking: "high" });
@@ -491,16 +491,16 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(first.data.report.includes(sourceRole), false);
   assert.equal(first.data.report.includes(targetRole), false);
 
-  // Follow-up worker_request does not re-inject workspace context.
-  const second = await mcp.call("worker_request", { workerId, message: "Follow up task" });
+  // Follow-up worker_send does not re-inject workspace context.
+  const second = await mcp.call("worker_send", { workerId, message: "Follow up task" });
   assert.equal(second.isError, false, second.text);
   assert.equal(second.data.settled, true);
   assert.ok(second.data.report.includes("TURN=2"));
   assert.ok(second.data.report.includes("Follow up task"));
   assert.equal(second.data.report.includes("CUSTOM_EXPERT_RULE"), false);
 
-  // Permission request: unified needsResponse + pendingRequests[kind="permission"] -> worker_response.
-  const needAllow = await mcp.call("worker_request", { workerId, message: "REQUEST_PERMISSION" });
+  // Permission request: unified needsResponse + pendingRequests[kind="permission"] -> worker_reply.
+  const needAllow = await mcp.call("worker_send", { workerId, message: "REQUEST_PERMISSION" });
   assert.equal(needAllow.isError, false, needAllow.text);
   assert.equal(needAllow.data.settled, false);
   assert.equal(needAllow.data.needsResponse, true);
@@ -508,19 +508,19 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(needAllow.data.pendingRequests[0].kind, "permission");
   assert.ok(needAllow.data.pendingRequests[0].description.includes("Edit src/app.ts"));
   // Validation rejects content on permission and conflicting optionId.
-  const wrongContent = await mcp.call("worker_response", { workerId, action: "accept", content: { a: "1" } });
+  const wrongContent = await mcp.call("worker_reply", { workerId, action: "accept", content: { a: "1" } });
   assert.equal(wrongContent.isError, true);
-  const wrongOption = await mcp.call("worker_response", { workerId, action: "accept", optionId: "reject" });
+  const wrongOption = await mcp.call("worker_reply", { workerId, action: "accept", optionId: "reject" });
   assert.equal(wrongOption.isError, true);
   // Background and bounded waits must not surface the active turn's permission request.
-  const immediate = await mcp.call("worker_request", { workerId, message: "background after approval", waitMs: 0 });
+  const immediate = await mcp.call("worker_send", { workerId, message: "background after approval", waitMs: 0 });
   assert.equal(immediate.isError, false, immediate.text);
   assert.equal(immediate.data.pendingRequests, undefined);
   assert.equal(immediate.data.cycle, undefined);
-  const queued = await mcp.call("worker_request", { workerId, message: "queued after approval", waitMs: 150 });
+  const queued = await mcp.call("worker_send", { workerId, message: "queued after approval", waitMs: 150 });
   assert.equal(queued.data.timedOut, true);
   assert.equal(queued.data.pendingRequests, undefined);
-  const approvedAlways = await mcp.call("worker_response", {
+  const approvedAlways = await mcp.call("worker_reply", {
     workerId,
     requestId: needAllow.data.pendingRequests[0].requestId,
     action: "accept",
@@ -530,12 +530,12 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(approvedAlways.data.settled, true);
   assert.ok(approvedAlways.data.report.includes("PERM=selected:allow-always"));
 
-  const later = await mcp.call("worker_output", { workerId });
+  const later = await mcp.call("worker_result", { workerId });
   assert.ok(later.data.report.includes("queued after approval"));
 
   // A slow reader must receive its own result even if the next turn finishes first.
-  const slowReader = mcp.call("worker_request", { workerId, message: "DELAY:500 First observed turn" });
-  const nextTurn = await mcp.call("worker_request", { workerId, message: "DELAY:150 Second observed turn", waitMs: 0 });
+  const slowReader = mcp.call("worker_send", { workerId, message: "DELAY:500 First observed turn" });
+  const nextTurn = await mcp.call("worker_send", { workerId, message: "DELAY:150 Second observed turn", waitMs: 0 });
   assert.equal(nextTurn.isError, false, nextTurn.text);
   child.kill("SIGSTOP");
   try {
@@ -550,22 +550,22 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.ok(ownOutput.data.report.includes("First observed turn"));
 
   // Default accept / decline / cancel without optionId.
-  const needDeny = await mcp.call("worker_request", { workerId, message: "REQUEST_PERMISSION" });
+  const needDeny = await mcp.call("worker_send", { workerId, message: "REQUEST_PERMISSION" });
   assert.equal(needDeny.data.needsResponse, true);
-  const denied = await mcp.call("worker_response", { workerId, action: "decline" });
+  const denied = await mcp.call("worker_reply", { workerId, action: "decline" });
   assert.equal(denied.isError, false, denied.text);
   assert.equal(denied.data.settled, true);
   assert.ok(denied.data.report.includes("PERM=selected:reject"));
 
-  const needCancel = await mcp.call("worker_request", { workerId, message: "REQUEST_PERMISSION" });
+  const needCancel = await mcp.call("worker_send", { workerId, message: "REQUEST_PERMISSION" });
   assert.equal(needCancel.data.needsResponse, true);
-  const cancelled = await mcp.call("worker_response", { workerId, action: "cancel" });
+  const cancelled = await mcp.call("worker_reply", { workerId, action: "cancel" });
   assert.equal(cancelled.isError, false, cancelled.text);
   assert.equal(cancelled.data.settled, true);
   assert.ok(cancelled.data.report.includes("PERM=cancelled"));
 
-  // ACP elicitation/create (mode="form", AskUserQuestion-style) -> needsResponse + pendingRequests[kind="form"] -> worker_response.
-  const needForm = await mcp.call("worker_request", { workerId, message: "REQUEST_FORM" });
+  // ACP elicitation/create (mode="form", AskUserQuestion-style) -> needsResponse + pendingRequests[kind="form"] -> worker_reply.
+  const needForm = await mcp.call("worker_send", { workerId, message: "REQUEST_FORM" });
   assert.equal(needForm.isError, false, needForm.text);
   assert.equal(needForm.data.settled, false);
   assert.equal(needForm.data.needsResponse, true);
@@ -574,9 +574,9 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(needForm.data.pendingRequests[0].message, "请选择实现方案");
   assert.ok(needForm.data.pendingRequests[0].schema.properties.question_0);
   // Validation rejects optionId on form elicitation and content on decline.
-  assert.equal((await mcp.call("worker_response", { workerId, action: "accept", optionId: "allow" })).isError, true);
-  assert.equal((await mcp.call("worker_response", { workerId, action: "decline", content: { question_0: "Plan A" } })).isError, true);
-  const answeredForm = await mcp.call("worker_response", {
+  assert.equal((await mcp.call("worker_reply", { workerId, action: "accept", optionId: "allow" })).isError, true);
+  assert.equal((await mcp.call("worker_reply", { workerId, action: "decline", content: { question_0: "Plan A" } })).isError, true);
+  const answeredForm = await mcp.call("worker_reply", {
     workerId,
     requestId: needForm.data.pendingRequests[0].requestId,
     action: "accept",
@@ -587,22 +587,22 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.ok(answeredForm.data.report.includes('ELICIT=accept:{"question_0":"Plan B","question_0_custom":"Port 8080"}'));
 
   // Form elicitation declined.
-  const needFormDecline = await mcp.call("worker_request", { workerId, message: "REQUEST_FORM" });
+  const needFormDecline = await mcp.call("worker_send", { workerId, message: "REQUEST_FORM" });
   assert.equal(needFormDecline.data.needsResponse, true);
-  const declinedForm = await mcp.call("worker_response", { workerId, action: "decline" });
+  const declinedForm = await mcp.call("worker_reply", { workerId, action: "decline" });
   assert.equal(declinedForm.isError, false, declinedForm.text);
   assert.equal(declinedForm.data.settled, true);
   assert.ok(declinedForm.data.report.includes("ELICIT=decline"));
 
-  // ACP elicitation/create (mode="url") -> needsResponse + pendingRequests[kind="url"] -> worker_response.
-  const needUrl = await mcp.call("worker_request", { workerId, message: "REQUEST_URL" });
+  // ACP elicitation/create (mode="url") -> needsResponse + pendingRequests[kind="url"] -> worker_reply.
+  const needUrl = await mcp.call("worker_send", { workerId, message: "REQUEST_URL" });
   assert.equal(needUrl.isError, false, needUrl.text);
   assert.equal(needUrl.data.settled, false);
   assert.equal(needUrl.data.needsResponse, true);
   assert.equal(needUrl.data.pendingRequests[0].kind, "url");
   assert.equal(needUrl.data.pendingRequests[0].url, "https://example.test/auth");
-  assert.equal((await mcp.call("worker_response", { workerId, action: "accept", content: { ok: true } })).isError, true);
-  const acceptedUrl = await mcp.call("worker_response", { workerId, action: "accept" });
+  assert.equal((await mcp.call("worker_reply", { workerId, action: "accept", content: { ok: true } })).isError, true);
+  const acceptedUrl = await mcp.call("worker_reply", { workerId, action: "accept" });
   assert.equal(acceptedUrl.isError, false, acceptedUrl.text);
   assert.equal(acceptedUrl.data.settled, true);
   assert.ok(acceptedUrl.data.report.includes("ELICIT_URL=accept"));
@@ -615,21 +615,21 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   }
   assert.deepEqual((await readdir(join(controlDir, workerId))).sort(), ["output.json", "state.json", "worker.json"]);
 
-  // Long report returns nextOffset and paginates immediately via worker_output + offset.
-  const longTurn = await mcp.call("worker_request", { workerId, message: "LONG_REPORT" });
+  // Long report returns nextOffset and paginates immediately via worker_result + offset.
+  const longTurn = await mcp.call("worker_send", { workerId, message: "LONG_REPORT" });
   assert.equal(longTurn.isError, false, longTurn.text);
   assert.equal(longTurn.data.settled, true);
   assert.equal(longTurn.data.nextOffset, 16_000);
   assert.ok(longTurn.data.totalLength > 17_000);
-  const page2 = await mcp.call("worker_output", { workerId, offset: longTurn.data.nextOffset });
+  const page2 = await mcp.call("worker_result", { workerId, offset: longTurn.data.nextOffset });
   assert.equal(page2.isError, false, page2.text);
   assert.equal(page2.data.settled, true);
   assert.equal(Object.hasOwn(page2.data, "nextOffset"), false);
   assert.ok((longTurn.data.report + page2.data.report).includes(":LONG_END"));
 
   assert.equal(typeof longTurn.data.cycleId, "string");
-  await mcp.call("worker_request", { workerId, message: "Another short report" });
-  const retained = await mcp.call("worker_output", { workerId, cycleId: longTurn.data.cycleId, offset: longTurn.data.nextOffset });
+  await mcp.call("worker_send", { workerId, message: "Another short report" });
+  const retained = await mcp.call("worker_result", { workerId, cycleId: longTurn.data.cycleId, offset: longTurn.data.nextOffset });
   assert.equal(retained.isError, false, retained.text);
   assert.equal(retained.data.report, page2.data.report);
 
@@ -638,14 +638,14 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(allowWorker.isError, false, allowWorker.text);
   assert.equal(allowWorker.data.selection.model, "acme-sonnet-4-5");
   assert.equal(allowWorker.data.selection.thinking, "medium");
-  const autoAllow = await mcp.call("worker_request", { workerId: allowWorker.data.workerId, message: "REQUEST_PERMISSION" });
+  const autoAllow = await mcp.call("worker_send", { workerId: allowWorker.data.workerId, message: "REQUEST_PERMISSION" });
   assert.equal(autoAllow.isError, false, autoAllow.text);
   assert.equal(autoAllow.data.settled, true);
   assert.ok(autoAllow.data.report.includes("PERM=selected:allow"));
 
   const denyWorker = await mcp.call("worker_create", restricted.create);
   assert.equal(denyWorker.isError, false, denyWorker.text);
-  const autoDeny = await mcp.call("worker_request", { workerId: denyWorker.data.workerId, message: "REQUEST_PERMISSION" });
+  const autoDeny = await mcp.call("worker_send", { workerId: denyWorker.data.workerId, message: "REQUEST_PERMISSION" });
   assert.equal(autoDeny.isError, false, autoDeny.text);
   assert.equal(autoDeny.data.settled, true);
   assert.ok(autoDeny.data.report.includes("PERM=selected:reject"));
@@ -663,18 +663,18 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
 
   // Explicit background dispatch and a bounded wait still return control to the caller.
   const asyncWorker = await mcp.call("worker_create", { workspace, backend: "local-acp" });
-  const asyncReq = await mcp.call("worker_request", { workerId: asyncWorker.data.workerId, message: "DELAY:1500 Async work", waitMs: 0 });
+  const asyncReq = await mcp.call("worker_send", { workerId: asyncWorker.data.workerId, message: "DELAY:1500 Async work", waitMs: 0 });
   assert.equal(asyncReq.isError, false, asyncReq.text);
   assert.equal(Object.hasOwn(asyncReq.data, "report"), false);
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: "observer", method: "tools/call",
-    params: { name: "worker_output", arguments: { workerId: asyncWorker.data.workerId } } }) + "\n");
-  const shortWait = await mcp.call("worker_output", { workerId: asyncWorker.data.workerId, waitMs: 100 }, { progressToken: "tok-wait" });
+    params: { name: "worker_result", arguments: { workerId: asyncWorker.data.workerId } } }) + "\n");
+  const shortWait = await mcp.call("worker_result", { workerId: asyncWorker.data.workerId, waitMs: 100 }, { progressToken: "tok-wait" });
   assert.equal(shortWait.isError, false, shortWait.text);
   assert.equal(shortWait.data.timedOut, true);
   assert.equal(shortWait.data.report, undefined);
   // Cancel one observer while another waits on the same work.
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: "observer" } }) + "\n");
-  const finished = await mcp.call("worker_output", { workerId: asyncWorker.data.workerId }, { progressToken: "tok-wait" });
+  const finished = await mcp.call("worker_result", { workerId: asyncWorker.data.workerId }, { progressToken: "tok-wait" });
   assert.equal(finished.isError, false, finished.text);
   assert.equal(finished.data.settled, true);
   assert.ok(finished.data.report.includes("Async work"));
@@ -684,14 +684,14 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     mcp.call("worker_create", { workspace, backend: "local-acp" }, { progressToken: "startup" }),
     mcp.call("worker_create", { workspace, backend: "local-acp" }),
   ]);
-  const approval = await mcp.call("worker_request", { workerId: parWorkerB.data.workerId, message: "REQUEST_PERMISSION AFTER_REPLY:51500" });
+  const approval = await mcp.call("worker_send", { workerId: parWorkerB.data.workerId, message: "REQUEST_PERMISSION AFTER_REPLY:51500" });
   assert.equal(approval.data.needsResponse, true);
-  const background = await mcp.call("worker_request", { workerId: asyncWorker.data.workerId, message: "DELAY:51500 Background", waitMs: 0 });
+  const background = await mcp.call("worker_send", { workerId: asyncWorker.data.workerId, message: "DELAY:51500 Background", waitMs: 0 });
   assert.equal(background.isError, false, background.text);
   const [parA, parB, report] = await Promise.all([
-    mcp.call("worker_request", { workerId: parWorkerA.data.workerId, message: "DELAY:51500 Parallel A" }, { progressToken: "task" }),
-    mcp.call("worker_response", { workerId: parWorkerB.data.workerId, action: "accept" }, { progressToken: "approval" }),
-    mcp.call("worker_output", { workerId: asyncWorker.data.workerId }, { progressToken: "output" }),
+    mcp.call("worker_send", { workerId: parWorkerA.data.workerId, message: "DELAY:51500 Parallel A" }, { progressToken: "task" }),
+    mcp.call("worker_reply", { workerId: parWorkerB.data.workerId, action: "accept" }, { progressToken: "approval" }),
+    mcp.call("worker_result", { workerId: asyncWorker.data.workerId }, { progressToken: "output" }),
   ]);
   assert.equal(parA.data.settled, true);
   assert.equal(parB.data.settled, true);
@@ -702,10 +702,10 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.deepEqual(mcp.notifications, []);
   assert.deepEqual(mcp.unexpectedReplies, []);
 
-  // worker_request on a closed resumable worker automatically resumes it.
+  // worker_send on a closed resumable worker automatically resumes it.
   const resumable = await mcp.call("worker_create", { workspace, backend: "local-resume" });
   assert.equal(resumable.data.capabilities.resume, true);
-  const beforeClose = await mcp.call("worker_request", { workerId: resumable.data.workerId, message: "Before close" });
+  const beforeClose = await mcp.call("worker_send", { workerId: resumable.data.workerId, message: "Before close" });
   assert.equal(beforeClose.data.settled, true);
   await mcp.call("worker_close", { workerId: resumable.data.workerId });
   for (let i = 0; i < 50; i++) {
@@ -713,7 +713,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     if (!check.data.workers[0].alive) break;
     await new Promise(resolveDelay => setTimeout(resolveDelay, 100));
   }
-  const autoResumed = await mcp.call("worker_request", { workerId: resumable.data.workerId, message: "After close" });
+  const autoResumed = await mcp.call("worker_send", { workerId: resumable.data.workerId, message: "After close" });
   assert.equal(autoResumed.isError, false, autoResumed.text);
   assert.equal(autoResumed.data.settled, true);
   assert.ok(autoResumed.data.report.includes("After close"));
@@ -727,13 +727,13 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     assert.equal(closed.isError, false);
   }
   // EOF must release a pending default wait and its worker.
-  const inFlight = await mcp.call("worker_request", { workerId: asyncWorker.data.workerId, message: "DELAY:60000", waitMs: 0 });
+  const inFlight = await mcp.call("worker_send", { workerId: asyncWorker.data.workerId, message: "DELAY:60000", waitMs: 0 });
   assert.equal(inFlight.isError, false, inFlight.text);
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: "on-disconnect", method: "tools/call",
-    params: { name: "worker_output", arguments: { workerId: asyncWorker.data.workerId } } }) + "\n");
-  const running = await mcp.call("worker_output", { workerId: asyncWorker.data.workerId, waitMs: 100 });
+    params: { name: "worker_result", arguments: { workerId: asyncWorker.data.workerId } } }) + "\n");
+  const running = await mcp.call("worker_result", { workerId: asyncWorker.data.workerId, waitMs: 100 });
   assert.equal(running.data.timedOut, true);
-  const bounded = mcp.call("worker_output", { workerId: asyncWorker.data.workerId, waitMs: 150 });
+  const bounded = mcp.call("worker_result", { workerId: asyncWorker.data.workerId, waitMs: 150 });
   await mcp.close();
   assert.equal((await bounded).data.timedOut, true);
   assert.equal(child.exitCode, 0);
@@ -764,12 +764,12 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(record.acp.permission, "allow");
   const plainWorkers = await hosted.call("worker_discover", { target: "workers", workerId: plainId });
   assert.equal(plainWorkers.data.workers[0].workerId, plainId);
-  const reply = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  const reply = await hosted.call("worker_send", { workerId: plainId, message: "REPORT_CWD" });
   assert.equal(reply.data.report, disabledWorkspace);
   await assert.rejects(access(join(disabledWorkspace, ".pbot")), { code: "ENOENT" });
   await mkdir(join(disabledWorkspace, ".pbot"));
   await writeFile(join(disabledWorkspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false } }));
-  const disabledInput = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  const disabledInput = await hosted.call("worker_send", { workerId: plainId, message: "REPORT_CWD" });
   assert.equal(disabledInput.isError, true);
   assert.ok(disabledInput.text.includes(disabledWorkspace));
   const sourceConfig = join(source, ".pbot/config.json");
@@ -785,12 +785,12 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     if (!check.data.workers[0].alive) break;
     await new Promise(resolveDelay => setTimeout(resolveDelay, 100));
   }
-  const blockedResume = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  const blockedResume = await hosted.call("worker_send", { workerId: plainId, message: "REPORT_CWD" });
   assert.equal(blockedResume.isError, true);
   assert.ok(blockedResume.text.includes(disabledWorkspace));
   assert.ok(!blockedResume.text.includes(".pbot"));
   await writeFile(join(disabledWorkspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false } }));
-  const disabledResume = await hosted.call("worker_request", { workerId: plainId, message: "REPORT_CWD" });
+  const disabledResume = await hosted.call("worker_send", { workerId: plainId, message: "REPORT_CWD" });
   assert.equal(disabledResume.isError, true);
   assert.equal(disabledResume.text, disabledInput.text);
   assert.notEqual(disabledResume.text, blockedResume.text);
@@ -810,7 +810,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   const workspaceConfig = join(workspace, ".pbot/config.json");
   const workspaceSettings = await readFile(workspaceConfig);
   await writeFile(workspaceConfig, JSON.stringify({ enabled: true, features: { workers: false } }));
-  assert.equal((await hosted.call("worker_request", { ...owned, message: "REPORT_CWD" })).isError, true);
+  assert.equal((await hosted.call("worker_send", { ...owned, message: "REPORT_CWD" })).isError, true);
   assert.equal((await hosted.call("worker_close", owned)).isError, true);
   await writeFile(workspaceConfig, workspaceSettings);
   const otherSession = new McpWorkerRuntime(undefined, "another-session");

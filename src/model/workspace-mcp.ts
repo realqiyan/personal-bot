@@ -1,6 +1,6 @@
 export const workspaceMcpToolNames = [
-  "workspace_mcp_discover",
-  "workspace_mcp_call",
+  "shared_tool_discover",
+  "shared_tool_call",
 ] as const;
 export type WorkspaceMcpToolName = typeof workspaceMcpToolNames[number];
 

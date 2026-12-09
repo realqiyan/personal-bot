@@ -35,7 +35,7 @@ pbot status
 
 插件通过 MCP 的 `roots/list` 取得宿主当前打开的工作区，按该目录的 `.pbot/config.json` 提供工具。多根工作区需要明确选择协调者目录。可在启动 CLI 时指定，例如 `PBOT_WORKSPACE_ROOT="$PWD" agy`。宿主未提供唯一工作区时，工具列表为空。
 
-- 工作区共享 MCP 统一写入 `.pbot/mcp.json`（通过 `pbot mcp add|remove|list` 管理），经内置 `pbot` MCP 的 `workspace_mcp_discover` / `workspace_mcp_call` 在当前工作区按需调用；全局或需交互式 OAuth 的 MCP 使用原生 `agy mcp add|remove|list`（管理 `~/.gemini/config/mcp_config.json`），两者可同时使用。
+- 工作区共享 MCP 统一写入 `.pbot/mcp.json`（通过 `pbot mcp add|remove|list` 管理），经内置 `pbot` MCP 的 `shared_tool_discover` / `shared_tool_call` 在当前工作区按需调用；全局或需交互式 OAuth 的 MCP 使用原生 `agy mcp add|remove|list`（管理 `~/.gemini/config/mcp_config.json`），两者可同时使用。
 - 开发校验命令：
 
 ```sh

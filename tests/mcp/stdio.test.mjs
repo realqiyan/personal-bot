@@ -73,7 +73,7 @@ for (const operation of ["stdio bridge", "http bridge", "ACP model probe"]) {
         : { url };
       await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
       await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: { local: { ...server, timeout: 60 } } }));
-      params = { name: "workspace_mcp_call", arguments: { server: "local", tool: "wait" } };
+      params = { name: "shared_tool_call", arguments: { server: "local", tool: "wait" } };
     }
 
     const entry = new URL("../../dist/extension/mcp/stdio.js", import.meta.url);

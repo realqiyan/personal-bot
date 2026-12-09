@@ -251,7 +251,7 @@ async function startHttpMcpServer(t, beforeInitialize, beforeCall) {
   };
 }
 
-test("workspace_mcp_call handles a downstream request and reads its own SSE response before EOF", async t => {
+test("shared_tool_call handles a downstream request and reads its own SSE response before EOF", async t => {
   const root = await mkdtemp(join(tmpdir(), "pbot-bridge-stream-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const http = await startHttpMcpServer(t);
@@ -262,7 +262,7 @@ test("workspace_mcp_call handles a downstream request and reads its own SSE resp
     cwd: root, env: { PATH: process.env.PATH, PBOT_WORKSPACE_ROOT: root }, stdio: ["pipe", "pipe", "pipe"],
   }));
   try {
-    const reply = await client.call("workspace_mcp_call", { server: "http", tool: "ping_stream" });
+    const reply = await client.call("shared_tool_call", { server: "http", tool: "ping_stream" });
     assert.equal(reply.isError, false, reply.text);
     assert.deepEqual(reply.data.content, [{ type: "text", text: "{}" }]);
   } finally { await client.close(); }
@@ -389,7 +389,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   await mcp.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
 
   // 1. Discover servers without connecting.
-  const listedServers = await mcp.call("workspace_mcp_discover", { workspace });
+  const listedServers = await mcp.call("shared_tool_discover", { workspace });
   assert.equal(listedServers.isError, false, listedServers.text);
   assert.deepEqual(listedServers.data.servers.map(item => item.name), ["local-stdio", "local-http", "disabled"]);
   assert.equal(listedServers.data.servers.find(item => item.name === "local-stdio").transport, "stdio");
@@ -397,13 +397,13 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.equal(listedServers.data.servers.find(item => item.name === "disabled").enabled, false);
 
   // 2. Discover stdio server tools (follows pagination, no filtering).
-  const stdioTools = await mcp.call("workspace_mcp_discover", { workspace, server: "local-stdio" });
+  const stdioTools = await mcp.call("shared_tool_discover", { workspace, server: "local-stdio" });
   assert.equal(stdioTools.isError, false, stdioTools.text);
   assert.deepEqual(stdioTools.data.tools.map(item => item.name), ["echo_env", "fail_tool"]);
   assert.equal(stdioTools.data.instructions, "LOCAL_STDIO_USAGE");
 
   // 3. Call stdio tool with env expansion and relative cwd.
-  const stdioResult = await mcp.call("workspace_mcp_call", {
+  const stdioResult = await mcp.call("shared_tool_call", {
     workspace,
     server: "local-stdio",
     tool: "echo_env",
@@ -414,19 +414,19 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const stdioEcho = JSON.parse(stdioResult.data.content[0].text);
   assert.deepEqual(stdioEcho, { tag: "v1", msg: "hello-stdio", secret: "stdio-secret-123", cwd: subdir });
 
-  const stdioFail = await mcp.call("workspace_mcp_call", { workspace, server: "local-stdio", tool: "fail_tool" });
+  const stdioFail = await mcp.call("shared_tool_call", { workspace, server: "local-stdio", tool: "fail_tool" });
   assert.equal(stdioFail.isError, true);
   const failure = JSON.parse(stdioFail.text);
   assert.equal(failure.isError, true);
   assert.equal(failure.content[0].text, "EXPECTED_DOWNSTREAM_ERROR");
 
   // 4. Discover & call Streamable HTTP server (both JSON and SSE + session ID + expanded headers).
-  const httpTools = await mcp.call("workspace_mcp_discover", { workspace, server: "local-http" });
+  const httpTools = await mcp.call("shared_tool_discover", { workspace, server: "local-http" });
   assert.equal(httpTools.isError, false, httpTools.text);
   assert.deepEqual(httpTools.data.tools.map(item => item.name), ["http_json", "http_sse"]);
   assert.equal(httpTools.data.instructions, httpServer.instructions);
 
-  const httpJson = await mcp.call("workspace_mcp_call", { workspace, server: "local-http", tool: "http_json", arguments: { n: 1 } });
+  const httpJson = await mcp.call("shared_tool_call", { workspace, server: "local-http", tool: "http_json", arguments: { n: 1 } });
   assert.equal(httpJson.isError, false, httpJson.text);
   assert.deepEqual(JSON.parse(httpJson.data.content[0].text), {
     auth: "Bearer http-token-456",
@@ -435,7 +435,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
     args: { n: 1 },
   });
 
-  const httpSse = await mcp.call("workspace_mcp_call", { workspace, server: "local-http", tool: "http_sse", arguments: { n: 2 } });
+  const httpSse = await mcp.call("shared_tool_call", { workspace, server: "local-http", tool: "http_sse", arguments: { n: 2 } });
   assert.equal(httpSse.isError, false, httpSse.text);
   assert.deepEqual(JSON.parse(httpSse.data.content[0].text), {
     auth: "Bearer http-token-456",
@@ -459,16 +459,16 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
       },
     },
   }));
-  const reloaded = await mcp.call("workspace_mcp_call", { workspace, server: "local-stdio", tool: "echo_env", arguments: { msg: "after-edit" } });
+  const reloaded = await mcp.call("shared_tool_call", { workspace, server: "local-stdio", tool: "echo_env", arguments: { msg: "after-edit" } });
   assert.equal(reloaded.isError, false, reloaded.text);
   assert.equal(JSON.parse(reloaded.data.content[0].text).tag, "v2");
-  const updatedTools = await mcp.call("workspace_mcp_discover", { workspace, server: "local-stdio" });
+  const updatedTools = await mcp.call("shared_tool_discover", { workspace, server: "local-stdio" });
   assert.equal(Object.hasOwn(updatedTools.data, "instructions"), false);
 
   // 6. ACP workers receive workspace MCP servers via ACP v1 session/new mcpServers + S1 skills index.
   const workerWithHttp = await mcp.call("worker_create", { workspace, backend: "echo-http" });
   assert.equal(workerWithHttp.isError, false, workerWithHttp.text);
-  const replyHttp = await mcp.call("worker_request", { workerId: workerWithHttp.data.workerId, message: "inspect" });
+  const replyHttp = await mcp.call("worker_send", { workerId: workerWithHttp.data.workerId, message: "inspect" });
   assert.equal(replyHttp.isError, false, replyHttp.text);
   const parsedHttp = JSON.parse(replyHttp.data.report);
   assert.deepEqual(parsedHttp.mcpServers.map(item => item.name), ["local-stdio", "local-http"]);
@@ -484,7 +484,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   // Inspect the outbound session for the Codex preset with an ACP peer that accepts only stdio MCP.
   const workerStdioOnly = await mcp.call("worker_create", { workspace, backend: "codex" });
   assert.equal(workerStdioOnly.isError, false, workerStdioOnly.text);
-  const replyStdio = await mcp.call("worker_request", { workerId: workerStdioOnly.data.workerId, message: "inspect" });
+  const replyStdio = await mcp.call("worker_send", { workerId: workerStdioOnly.data.workerId, message: "inspect" });
   assert.equal(replyStdio.isError, false, replyStdio.text);
   const parsedStdio = JSON.parse(replyStdio.data.report);
   assert.deepEqual(parsedStdio.mcpServers.map(item => item.name), ["local-stdio"]);
@@ -493,14 +493,14 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   await mcp.call("worker_close", { workerId: workerStdioOnly.data.workerId });
 
   // 7. Worker-only mode (features: { prompts: false, skills: false, mcp: false }).
-  const deniedBridge = await mcp.call("workspace_mcp_discover", { workspace: workerOnlyWorkspace });
+  const deniedBridge = await mcp.call("shared_tool_discover", { workspace: workerOnlyWorkspace });
   assert.equal(deniedBridge.isError, true);
   assert.ok(deniedBridge.text.includes(workerOnlyWorkspace));
   assert.ok(!deniedBridge.text.includes(".pbot"));
 
   const pureWorker = await mcp.call("worker_create", { workspace: workerOnlyWorkspace, backend: "echo-http" });
   assert.equal(pureWorker.isError, false, pureWorker.text);
-  const pureReply = await mcp.call("worker_request", { workerId: pureWorker.data.workerId, message: "pure-worker-task" });
+  const pureReply = await mcp.call("worker_send", { workerId: pureWorker.data.workerId, message: "pure-worker-task" });
   assert.equal(pureReply.isError, false, pureReply.text);
   const parsedPure = JSON.parse(pureReply.data.report);
   assert.deepEqual(parsedPure.mcpServers, []);
@@ -508,7 +508,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.equal(parsedPure.prompt, "pure-worker-task");
   await mcp.call("worker_close", { workerId: pureWorker.data.workerId });
 
-  // Bound worker-only MCP process omits workspace_mcp_* from tools/list while keeping all 6 worker_* tools.
+  // Bound worker-only MCP process omits shared_tool_* from tools/list while keeping all 6 worker_* tools.
   const boundChild = spawn(process.execPath, [join(pluginDir, "lib/extension/mcp.js")], {
     cwd: pluginDir,
     env: { PATH: process.env.PATH, HOME: join(root, "home"), PBOT_MCP_AGENT_DIR: controlDir, PBOT_WORKSPACE_ROOT: workerOnlyWorkspace },
@@ -519,9 +519,9 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const boundInit = await bound.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
   assert.equal(boundInit.result.instructions, mcpWorkerOnlyInstructions);
   const boundTools = (await bound.request("tools/list")).result.tools.map(tool => tool.name);
-  assert.deepEqual(boundTools, ["worker_create", "worker_close", "worker_request", "worker_response", "worker_output", "worker_discover"]);
+  assert.deepEqual(boundTools, ["worker_create", "worker_close", "worker_send", "worker_reply", "worker_result", "worker_discover"]);
 
-  // Native-mount host (PBOT_NATIVE_WORKSPACE_MCP=1, e.g. Pi/dsh) omits workspace_mcp_* and rejects bridge calls even when features.mcp is true.
+  // Native-mount host (PBOT_NATIVE_WORKSPACE_MCP=1, e.g. Pi/dsh) omits shared_tool_* and rejects bridge calls even when features.mcp is true.
   const nativeChild = spawn(process.execPath, [join(pluginDir, "lib/extension/mcp.js")], {
     cwd: pluginDir,
     env: {
@@ -539,13 +539,13 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const nativeInit = await nativeMcp.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
   assert.equal(nativeInit.result.instructions, mcpWorkerOnlyInstructions);
   const nativeTools = (await nativeMcp.request("tools/list")).result.tools.map(tool => tool.name);
-  assert.deepEqual(nativeTools, ["worker_create", "worker_close", "worker_request", "worker_response", "worker_output", "worker_discover"]);
-  const rejectedNativeCall = await nativeMcp.call("workspace_mcp_discover", { workspace });
+  assert.deepEqual(nativeTools, ["worker_create", "worker_close", "worker_send", "worker_reply", "worker_result", "worker_discover"]);
+  const rejectedNativeCall = await nativeMcp.call("shared_tool_discover", { workspace });
   assert.equal(rejectedNativeCall.isError, true);
   const rejectedHistory = await nativeMcp.call("history_search", { workspace });
   assert.equal(rejectedHistory.isError, true);
   assert.ok(rejectedHistory.text.includes("pbot_history"));
-  for (const name of ["workspace_mcp_discover", "history_search"]) {
+  for (const name of ["shared_tool_discover", "history_search"]) {
     const disabled = await nativeMcp.call(name, { workspace: workerOnlyWorkspace });
     assert.equal(disabled.isError, true);
     assert.equal(disabled.text, (await mcp.call(name, { workspace: workerOnlyWorkspace })).text);
@@ -600,7 +600,7 @@ test("cancelling one bridged call reaches the downstream server and preserves th
   const bridge = new WorkspaceMcpBridge();
   try {
     const controller = new AbortController();
-    const call = (tool, signal) => bridge.call(root, "stdio", "workspace_mcp_call", { server: "http", tool }, signal);
+    const call = (tool, signal) => bridge.call(root, "stdio", "shared_tool_call", { server: "http", tool }, signal);
     const waiting = call("wait", controller.signal);
     await started.promise;
     assert.equal((await call("http_json")).isError, false);
@@ -687,13 +687,13 @@ test("bound MCP discovery and direct calls honor each feature in both workspaces
         await configure(root, { workers, mcp, history });
         const names = (await client.request("tools/list")).result.tools.map(tool => tool.name);
         assert.equal(names.filter(name => name.startsWith("worker_")).length, workers ? 6 : 0);
-        assert.equal(names.filter(name => name.startsWith("workspace_mcp_")).length, mcp ? 2 : 0);
+        assert.equal(names.filter(name => name.startsWith("shared_tool_")).length, mcp ? 2 : 0);
         assert.equal(names.filter(name => name.startsWith("history_")).length, history ? 2 : 0);
         const instructions = (await client.request("initialize")).result.instructions;
         assert.equal(Boolean(instructions), workers || mcp || history);
         for (const workspace of [root, other]) {
           assert.equal((await client.call("worker_discover", { target: "templates", workspace })).isError, !workers);
-          assert.equal((await client.call("workspace_mcp_discover", { workspace })).isError, !mcp);
+          assert.equal((await client.call("shared_tool_discover", { workspace })).isError, !mcp);
           assert.equal((await client.call("history_search", { workspace })).isError, !history);
         }
       }
@@ -708,7 +708,7 @@ test("bound MCP discovery and direct calls honor each feature in both workspaces
   await configure(root, { workers: false, mcp: false, history: false });
   assert.equal((await standalone.request("initialize")).result.instructions, mcpInstructions);
   const advertised = (await standalone.request("tools/list")).result.tools.map(tool => tool.name);
-  for (const name of ["worker_discover", "workspace_mcp_discover", "history_search"]) {
+  for (const name of ["worker_discover", "shared_tool_discover", "history_search"]) {
     assert.ok(advertised.includes(name));
     assert.equal((await standalone.call(name, {})).isError, true);
     assert.equal((await standalone.call(name, { workspace: other })).isError, false);

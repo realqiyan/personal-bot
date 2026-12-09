@@ -122,7 +122,7 @@ test("discovery leaves owned records alone and worker lifecycle only uses the ne
   assert.equal(runtime.nativeServer(root).env.PBOT_MCP_AGENT_DIR, newDirectory);
   const listed = await runtime.callTool("worker_discover", { target: "workers", workspace: root }, undefined, root);
   assert.deepEqual(listed.workers.map(worker => worker.workerId), ["current"]);
-  await assert.rejects(runtime.callTool("worker_request", { workerId: "previous", message: "resume" }, undefined, root), { code: "ENOENT" });
+  await assert.rejects(runtime.callTool("worker_send", { workerId: "previous", message: "resume" }, undefined, root), { code: "ENOENT" });
   await runtime.close();
   assert.deepEqual(await readdir(join(root, ".pbot/worker")), ["templates.json"]);
   assert.equal(await readFile(file, "utf8"), "{}");

@@ -77,7 +77,7 @@ pbot update [--workspace <目录>]
 | `enabled: true` | 启用工作区，各模块开关省略时默认为 `true` |
 | `features.prompts: false` | 关闭工作区提示词与角色上下文注入 |
 | `features.skills: false` | 关闭 Personal Bot 的工作区与内置方法索引及 Pi/dsh 技能注册。插件宿主仍可显示原生入口 |
-| `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`workspace_mcp_*` 桥接与 ACP `mcpServers` 透传 |
+| `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`shared_tool_*` 桥接与 ACP `mcpServers` 透传 |
 | `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板。历史摘要仍可使用配置的 ACP 后端 |
 | `features.history: false` | 关闭跨宿主历史归档采集、摘要生成及历史查询工具（`pbot_history` / `history_search` / `history_read`） |
 | 文件不存在、缺少 `enabled` 或 `enabled: false` | 工作区保持停用。CLI 可查询状态和初始化。已安装的插件可显示技能入口，新会话的 Personal Bot 方法索引为空 |
@@ -114,7 +114,7 @@ pbot update [--workspace <目录>]
 启用 `features.mcp` 后（默认开启），各宿主按以下方式使用共享服务。
 
 - Pi 与 dsh 原生挂载 `.pbot/mcp.json` 中的服务，可直接调用其工具。
-- Claude Code、Antigravity、Codex、Qoder CLI 和其他独立 MCP 客户端可用 `workspace_mcp_discover` 列出服务。传入 `server` 会返回该服务提供的使用说明和工具定义。`workspace_mcp_call` 调用所选工具，并将下游工具报告的错误标为 `isError: true`。修改服务配置后，下次调用即生效。
+- Claude Code、Antigravity、Codex、Qoder CLI 和其他独立 MCP 客户端可用 `shared_tool_discover` 列出服务。传入 `server` 会返回该服务提供的使用说明和工具定义。`shared_tool_call` 调用所选工具，并将下游工具报告的错误标为 `isError: true`。修改服务配置后，下次调用即生效。
 - ACP worker 通过 `mcpServers` 获得工作区服务，Pi 和 dsh 受管成员使用原生挂载。
 
 ## ACP Harness 配置（`acp`）

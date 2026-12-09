@@ -73,11 +73,11 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
     assert.equal(session.systemPrompt.split(updated).length - 1, 1);
     assert.equal(session.systemPrompt.includes(role), false);
     assert.deepEqual(session.getActiveToolNames().filter(name => name.startsWith("pbot_")), []);
-    for (const blocked of ["worker_create", "worker_request", "mcp__pbot__worker_discover", "pbot_worker", "pbot_history"]) {
+    for (const blocked of ["worker_create", "worker_send", "mcp__pbot__worker_discover", "pbot_worker", "pbot_history"]) {
       const denied = await session.extensionRunner.emitToolCall({ type: "tool_call", toolCallId: "recursive-" + blocked, toolName: blocked, input: {} });
       assert.equal(denied.block, true, blocked);
     }
-    for (const allowed of ["workspace_mcp_discover", "workspace_mcp_call", "mcp__pbot__workspace_mcp_call", "mcp__sqlite__query"]) {
+    for (const allowed of ["shared_tool_discover", "shared_tool_call", "mcp__pbot__shared_tool_call", "mcp__sqlite__query"]) {
       const passed = await session.extensionRunner.emitToolCall({ type: "tool_call", toolCallId: "allowed-" + allowed, toolName: allowed, input: {} });
       assert.equal(passed?.block, undefined, allowed);
     }

@@ -57,7 +57,7 @@ pbot init
 pbot status
 ```
 
-两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook 与管理命令共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录；Qoder MCP 在 `QODER_PROJECT_DIR` 和 `PBOT_WORKSPACE_ROOT` 均缺失时依赖 MCP `roots/list`（不回退工作目录）。
+两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook 与管理命令共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录；Qoder CLI（`QODER_CLI=1`）的插件 MCP 在 `QODER_PROJECT_DIR` 和 `PBOT_WORKSPACE_ROOT` 缺失时绑定会话工作目录，Qoder 桌面应用与 IDE 则依赖 MCP `roots/list`（不回退工作目录）。
 
 主会话在 `SessionStart`（包括新建、恢复与压缩）按配置加载协调者上下文，以及 `.pbot/skills/` 和内置专业技能的索引。Codex 的技能选择器和 Qoder 的 `qodercli skills list` 均列出 `personal-bot:project-maintenance`、`personal-bot:provider-connections` 和 `personal-bot:workspace-maintenance`。入口从当前会话的索引读取同名方法。在已有会话中执行 `init`、升级插件或修改角色文件后，新开或恢复会话即可加载。
 
@@ -65,7 +65,7 @@ pbot status
 
 宿主原生发现根 `AGENTS.md` 与 `.agents/skills/`。包内方法按 `features.skills` 提供。
 
-插件清单通过 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp`。在启用的工作区可通过 `worker_discover` 查询后端、使用 `worker_create` 指定目标，并通过 `worker_request` 派发任务。调用时使用上下文给出的 `workspaceRoot` 作为 `workspace`。原生子代理由宿主管理。
+插件清单通过 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp`。在启用的工作区可通过 `worker_discover` 查询后端、使用 `worker_create` 指定目标，并通过 `worker_send` 派发任务。调用时使用上下文给出的 `workspaceRoot` 作为 `workspace`。原生子代理由宿主管理。
 
 作为 ACP 目标使用时，`codex` 需要单独安装 `@agentclientprotocol/codex-acp`，`qoder` 使用 `qodercli --acp`（也接受 `qodercli` 和 `qoder-cli` 后端别名）。模型调用沿用目标程序的登录配置。安装原生宿主插件和配置 ACP 后端可以分别进行。
 
@@ -81,4 +81,4 @@ env = { PBOT_HOST = "codex" }
 env_vars = ["INTERNAL_MCP_TOKEN"]
 ```
 
-将示例变量名替换为工作区实际引用的名称，值留在宿主环境中。重启 Codex 后，可用 `codex mcp list --json` 核对 `pbot.transport.env_vars`，并用 `workspace_mcp_discover` 指定服务名验证连接。同一环境也供 ACP worker 解析共享 MCP 配置。详见 [Codex MCP 配置](https://developers.openai.com/codex/mcp)。
+将示例变量名替换为工作区实际引用的名称，值留在宿主环境中。重启 Codex 后，可用 `codex mcp list --json` 核对 `pbot.transport.env_vars`，并用 `shared_tool_discover` 指定服务名验证连接。同一环境也供 ACP worker 解析共享 MCP 配置。详见 [Codex MCP 配置](https://developers.openai.com/codex/mcp)。

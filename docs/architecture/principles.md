@@ -5,7 +5,7 @@
 Personal Bot 不绑定单一宿主，所有能力按两条正交主线组织：
 
 1. **工作区与上下文层**：所有宿主共享同一份 `.pbot/config.json`、资料布局、公共约定、协调者职责与专业技能。轻插件宿主通过窄协议接口 `PluginHostAdapter` 与动态注册表 `PluginHostRegistry` 接入，共享同一套插件运行时与上下文拼装逻辑。
-2. **统一 MCP 跨 Harness 专家调度层**：所有宿主（Pi、dsh、Claude Code、Antigravity、Codex 及任意 MCP 客户端）统一通过同一份薄 stdio MCP 服务（`lib/extension/mcp.js` / `pbot mcp`）调用 6 个读写分离的 **`worker_*`** 工具（`worker_create`、`worker_close`、`worker_request`、`worker_response`、`worker_output`、`worker_discover`；Pi/dsh 另提供 `/pbot worker` 命令），基于共享 `AgentService` 与可扩展 `AcpHarnessRegistry` 经标准 ACP v1（含权限与 `elicitation` 交互）调度任意目标 Harness。
+2. **统一 MCP 跨 Harness 专家调度层**：所有宿主（Pi、dsh、Claude Code、Antigravity、Codex 及任意 MCP 客户端）统一通过同一份薄 stdio MCP 服务（`lib/extension/mcp.js` / `pbot mcp`）调用 6 个读写分离的 **`worker_*`** 工具（`worker_create`、`worker_close`、`worker_send`、`worker_reply`、`worker_result`、`worker_discover`；Pi/dsh 另提供 `/pbot worker` 命令），基于共享 `AgentService` 与可扩展 `AcpHarnessRegistry` 经标准 ACP v1（含权限与 `elicitation` 交互）调度任意目标 Harness。
 
 ## 与宿主原生能力互补，不干扰原生 Subagent
 

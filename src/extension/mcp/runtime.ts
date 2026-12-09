@@ -128,7 +128,7 @@ export class McpWorkerRuntime {
     this.#lifetime.signal.throwIfAborted();
     const bound = defaultWorkspace ?? this.#workspaceRoot;
     requireThat(bound !== null, "宿主尚未提供可绑定的工作区。");
-    const isWorkerScoped = name === "worker_close" || name === "worker_request" || name === "worker_response" || name === "worker_output";
+    const isWorkerScoped = name === "worker_close" || name === "worker_send" || name === "worker_reply" || name === "worker_result";
     const isTemplateQuery = name === "worker_discover" && rawArgs.target === "templates";
     const workspace = isWorkerScoped
       ? (this.#workers.workspaceFor(stringArgument(rawArgs, "workerId", true), bound) ?? await this.resolveWorkspace(bound))
@@ -154,10 +154,10 @@ export class McpWorkerRuntime {
     }
 
     switch (name) {
-      case "workspace_mcp_discover":
-      case "workspace_mcp_call": {
+      case "shared_tool_discover":
+      case "shared_tool_call": {
         requireThat(!this.#nativeWorkspaceMcp, `请在工作区 ${root} 直接使用宿主提供的共享 MCP 工具。`);
-        if (name === "workspace_mcp_discover") return this.#bridge.discover(root, stringArgument(rawArgs, "server"), signal);
+        if (name === "shared_tool_discover") return this.#bridge.discover(root, stringArgument(rawArgs, "server"), signal);
         const server = stringArgument(rawArgs, "server", true);
         const tool = stringArgument(rawArgs, "tool", true);
         const toolArgs = rawArgs.arguments === undefined ? {} : rawArgs.arguments;

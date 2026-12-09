@@ -5,7 +5,7 @@
 在工作区运行 `pbot mcp list` 查看共享服务。使用 `pbot mcp add` 和 `pbot mcp remove` 更新清单。配置保存在 `.pbot/mcp.json`，凭据可以通过 `${ENV_VAR}` 从启动进程的环境读取。[配置示例与功能开关](workspace-configuration.md)
 
 - **Pi 和 dsh** 将启用的服务直接挂载到宿主，可直接调用对应工具。
-- **插件宿主和其他 MCP 客户端** 调用 `workspace_mcp_discover` 列出服务，再传入 `server` 读取服务说明和工具参数。将所选的 `server`、`tool` 和 `arguments` 交给 `workspace_mcp_call`。工具失败时检查返回的 `isError` 与内容。HTTP 会话过期后，下次调用会重新连接；重试前先确认前次操作的结果。
+- **插件宿主和其他 MCP 客户端** 调用 `shared_tool_discover` 列出服务，再传入 `server` 读取服务说明和工具参数。将所选的 `server`、`tool` 和 `arguments` 交给 `shared_tool_call`。工具失败时检查返回的 `isError` 与内容。HTTP 会话过期后，下次调用会重新连接；重试前先确认前次操作的结果。
 - **ACP worker** 从执行工作区取得启用的服务。通用 ACP 程序按声明的传输能力接收服务描述，Pi 和 dsh 的受管成员使用原生挂载。
 
 宿主专用或需要交互式认证的服务可直接在宿主的 MCP 配置中管理。将同一服务配置在一个位置即可。外部系统的接入方法见 [provider-connections](../../resources/skills/provider-connections/SKILL.md)。

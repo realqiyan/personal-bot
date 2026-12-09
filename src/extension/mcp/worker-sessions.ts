@@ -303,7 +303,7 @@ export class WorkerSessions {
           capabilities: { resume: ready.capabilities.resume },
         };
       }
-      case "worker_request": {
+      case "worker_send": {
         const workerId = stringArgument(rawArgs, "workerId", true);
         const message = stringArgument(rawArgs, "message", true);
         const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
@@ -326,7 +326,7 @@ export class WorkerSessions {
         const response = presentWorker(ready, requestId);
         return { ...response, ...(response.pendingRequests?.length ? { settled: false, needsResponse: true } : {}) };
       }
-      case "worker_response": {
+      case "worker_reply": {
         const workerId = stringArgument(rawArgs, "workerId", true);
         const action = stringArgument(rawArgs, "action", true);
         requireThat(isOneOf(action, acpElicitationActions),
@@ -349,7 +349,7 @@ export class WorkerSessions {
         if (waitMs > 0) return await this.waitFor(service, owner, workerId, messageId, waitMs, 0, signal, observation?.read);
         return presentWorker(updated, messageId);
       }
-      case "worker_output": {
+      case "worker_result": {
         const workerId = stringArgument(rawArgs, "workerId", true);
         const offset = integerArgument(rawArgs, "offset", 0, maxOffset) ?? 0;
         const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;

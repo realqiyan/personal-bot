@@ -54,7 +54,7 @@ for (const { backend, model, thinking } of cases) test(`real ACP E2E: ${backend}
     ...(thinking ? { thinking } : {}),
   });
   const workerId = created.workerId;
-  await call("worker_request", {
+  await call("worker_send", {
     workerId,
     message: 'Read input.json in the current directory. Sum its values and write output.json as a JSON object with the original nonce and the computed total. Work only in this directory. Reply briefly after the file is written.',
     waitMs: 0,
@@ -98,7 +98,7 @@ for (const { backend, model, thinking } of cases) test(`real ACP E2E: ${backend}
   }
   let offset = 0, report = "";
   do {
-    const page = await call("worker_output", { workerId, offset });
+    const page = await call("worker_result", { workerId, offset });
     report += page.report; offset = page.nextOffset ?? null;
   } while (offset !== null);
   assert.ok(report.trim());

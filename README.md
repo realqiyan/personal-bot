@@ -36,7 +36,7 @@ Run `pbot status` in the workspace root shown in your session context as `worksp
 | --- | --- |
 | Resume a project | Look up the project name in `AGENTS.md` at the workspace root and open the linked project. If it has no entry, search by topic or deliverable name. |
 | Find a previous decision or quotation | In Pi or dsh, use `pbot_history` with `search`, then `read`. In other hosts, use `history_search` with a keyword and pass a matching `id` to `history_read`. From a terminal, use `pbot history search "review decision" --dimension raw`, pick the exchange by date, then read it with `pbot history read <id>`. Run `pbot history summary` to generate summaries. [History and summaries](docs/guides/history.md) |
-| Use a shared MCP tool | In Pi or dsh, call the tool listed by the host. In other hosts, use `workspace_mcp_discover` to list servers, specify `server` to see its tools and parameters, then use `workspace_mcp_call`. Run `pbot mcp list` to see which servers the workspace has registered. [Connect a shared MCP server](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson) |
+| Use a shared MCP tool | In Pi or dsh, call the tool listed by the host. In other hosts, use `shared_tool_discover` to list servers, specify `server` to see its tools and parameters, then use `shared_tool_call`. Run `pbot mcp list` to see which servers the workspace has registered. [Connect a shared MCP server](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson) |
 | Share a reusable procedure | Save a Personal Bot workspace skill in `.pbot/skills/<name>/SKILL.md`. File deliverables under the linked project according to its instructions. [Workspace skills and tools](docs/guides/capabilities.md) |
 
 ### Delegate to a named assistant
@@ -44,9 +44,9 @@ Run `pbot status` in the workspace root shown in your session context as `worksp
 Suppose the user asks Payments Reviewer to review a refund change. In the coordinating session, use the following MCP tools.
 
 1. Call `worker_discover({"target":"templates"})`. Find Payments Reviewer by name and responsibility, then pass its `create` arguments to `worker_create`. If the user specifies a host directly, such as Codex, use `worker_create({"backend":"codex"})`.
-2. Pass the returned `workerId` to `worker_request`. Include the context, paths, scope, and deliverable in `message`. For example, “Review the uncommitted changes in `src/refunds/` for duplicate refund risks. Report file locations and triggering conditions. Leave the files as they are.”
-3. By default, the call waits quietly for the result or a request for input or authorization. When it returns `needsResponse`, show the request to the user and submit their decision with `worker_response`. To work in parallel, dispatch with `waitMs: 0` and collect the result later with `worker_output`.
-4. Read the report. If it includes `nextOffset`, pass the returned `cycleId` and use `nextOffset` as the `offset` in `worker_output` for the next page. Use `worker_request` for follow-up questions and `worker_close` when the task is complete.
+2. Pass the returned `workerId` to `worker_send`. Include the context, paths, scope, and deliverable in `message`. For example, “Review the uncommitted changes in `src/refunds/` for duplicate refund risks. Report file locations and triggering conditions. Leave the files as they are.”
+3. By default, the call waits quietly for the result or a request for input or authorization. When it returns `needsResponse`, show the request to the user and submit their decision with `worker_reply`. To work in parallel, dispatch with `waitMs: 0` and collect the result later with `worker_result`.
+4. Read the report. If it includes `nextOffset`, pass the returned `cycleId` and use `nextOffset` as the `offset` in `worker_result` for the next page. Use `worker_send` for follow-up questions and `worker_close` when the task is complete.
 
 Use `worker_discover({"target":"backends"})` to check local targets. To set up a new target, install its ACP program and configure the target host's authentication. Pi and dsh also accept `/pbot worker` commands in chat. [Backend setup, worker templates, and examples](docs/guides/cross-harness-workers.md)
 

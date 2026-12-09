@@ -428,7 +428,7 @@ export class AgentService {
       : current.cycle;
     const stopped = current.state === "stopped" || current.state === "error";
     requireThat(!requestId || queued || cycle || stopped || current.state === "stopping",
-      "该请求的结果已不可用。用 worker_output 读取最近一轮结果。");
+      "该请求的结果已不可用。用 worker_result 读取最近一轮结果。");
     const terminal = request ? stopped && !cycle : stopped || (current.state === "idle" && !cycle);
     if (requestId && !current.cycle?.requestIds.includes(requestId)) {
       delete current.pendingRequests;
