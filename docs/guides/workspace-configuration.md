@@ -119,17 +119,13 @@ pbot update [--workspace <目录>]
 
 ## ACP Harness 配置（`acp`）
 
-`acp` 字段可覆盖已注册预设目标的命令/权限策略，或直接接入**任意**符合 ACP v1 的自定义 Harness（键名匹配 `^[a-z0-9][a-z0-9-]{0,63}$`），无需改动运行时代码：
+通常只需把 ACP 程序和目标 CLI 加入启动宿主的 `PATH`。工作区可省略 `acp`。需要指定程序、环境变量或权限时按后端配置。自定义后端的键名须匹配 `^[a-z0-9][a-z0-9-]{0,63}$`。
 
 ```json
 {
   "enabled": true,
   "acp": {
-    "pi": { "command": "/absolute/path/to/pi-acp", "args": [] },
-    "dsh": { "command": "/absolute/path/to/dsh", "args": ["--profile", "acp"] },
-    "claude": { "permission": "ask" },
-    "antigravity": { "command": "/absolute/path/to/agy", "args": ["acp"] },
-    "codex": { "permission": "allow" },
+    "codex": { "permission": "ask" },
     "my-harness": {
       "command": "/absolute/path/to/my-acp",
       "args": ["--stdio"],
@@ -144,6 +140,20 @@ pbot update [--workspace <目录>]
 - `permission` 可选值为 `"ask"`（默认）、`"allow"`、`"deny"`：未配置或为 `"ask"` 时保持目标 Harness 自身默认权限策略，遇到 `session/request_permission` 时转发给主会话确认；`"allow"` 自动放行；`"deny"` 自动拒绝。
 - 命令不经过 shell 展开；参数中的相对路径按 worker 的 `cwd` 解析。凭据与模型认证由目标宿主自行管理，不写入此文件。
 - 新建 worker 时固定解析后的可执行路径、参数与权限策略；修改 `.pbot/config.json` 后，MCP 下次 `worker_discover` / `worker_create` 调用自动读取最新 `acp` 配置。
+
+### 选择目标 CLI
+
+`command` 指定提供 ACP 服务的程序。dsh、Antigravity 和 Qoder CLI 自身提供 ACP 服务。下列适配器还需要启动一个 CLI。
+
+| 后端 | ACP 程序 | 查找的 CLI | 可选的路径变量 | 找不到 CLI 时 |
+| --- | --- | --- | --- | --- |
+| `codex` | `codex-acp` | `codex` | `CODEX_PATH` | 使用适配器自带的 Codex |
+| `claude` | `claude-agent-acp` | `claude` | `CLAUDE_CODE_EXECUTABLE` | 使用 Claude Agent SDK 自带的 Claude Code |
+| `pi` | `pi-acp` | `pi` | `PI_ACP_PI_COMMAND` | 报告缺少 Pi |
+
+pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中的同名变量。两处都省略时，按 `PATH` 顺序选择第一个可执行文件。默认继承宿主的 `PATH`，可在后端的 `env` 中覆盖。CLI 相对路径和 `PATH` 中的相对目录均以提供配置的工作区根目录为准。只有自动查找未命中时才使用自带版本。显式指定的文件不可执行、CLI 启动失败、认证或模型配置出错时，pbot 直接报告错误。
+
+模型探测、新建 worker 和历史摘要使用相同规则。恢复 worker 时优先复用已保存的 CLI 路径。更换 CLI 后可[查询来源和版本](cross-harness-workers.md#检查实际使用的-cli)，再新建 worker。
 
 ## 历史目录布局与摘要配置（`history` / `summary`）
 

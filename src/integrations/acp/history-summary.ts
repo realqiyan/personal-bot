@@ -36,7 +36,7 @@ export function createAcpHistorySummarizer(options: AcpHistorySummarizerOptions)
 
   return async (request, signal) => {
     signal.throwIfAborted();
-    const reference = (resolvedReference ??= acpLaunch(backend, commands, {}));
+    const reference = (resolvedReference ??= acpLaunch(backend, commands, {}, options.cwd));
     return await new Promise<string>((resolveAnswer, reject) => {
       const child = fork(workerPath, ["--prompt"], {
         cwd: options.cwd,

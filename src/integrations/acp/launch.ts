@@ -1,5 +1,6 @@
 import { isAcpBackend, requireThat } from "../../common/validation.js";
 import type { AcpBackend, AcpCommand, AcpCommands, AcpPermissionPolicy, AcpSessionReference, AcpStartOptions } from "../../model/acp.js";
+import { cliWithVersion, inspectCli, withAcpCli } from "./cli.js";
 import { acpExecutable, findAcpExecutable } from "./executable.js";
 import { acpHarnesses, resolveAcpHarness } from "./registry.js";
 
@@ -27,16 +28,20 @@ export function canonicalAcpBackend(name: string, commands: AcpCommands = {}): A
   return acpHarnesses.canonical(name, Object.keys(commands));
 }
 
-export function inspectAcpBackends(commands: AcpCommands = {}) {
+export function inspectAcpBackends(commands: AcpCommands = {}, cwd = process.cwd()) {
   return knownAcpBackends(commands).map(backend => {
     const harness = acpHarnesses.get(backend);
     const selected = configuredAcpCommand(backend, commands)!;
-    const resolved = findAcpExecutable(selected.command);
+    const resolved = findAcpExecutable(selected.command, process.env.PATH, cwd);
+    const cli = harness?.cli && resolved
+      ? inspectCli(harness.cli, { ...selected, command: resolved }, !!commands[backend]?.command, cwd)
+      : undefined;
     return {
       backend,
       ...(harness?.label ? { label: harness.label } : {}),
       ...(harness?.aliases?.length ? { aliases: [...harness.aliases] } : {}),
-      available: Boolean(resolved),
+      available: Boolean(resolved) && !cli?.error,
+      ...(cli ? { cli } : {}),
       builtin: Boolean(harness?.defaultCommand),
       configured: Object.hasOwn(commands, backend),
       permission: acpPermissionPolicy(backend, commands),
@@ -47,12 +52,20 @@ export function inspectAcpBackends(commands: AcpCommands = {}) {
   });
 }
 
+export async function discoverAcpBackends(commands: AcpCommands = {}, cwd = process.cwd(), signal?: AbortSignal) {
+  return Promise.all(inspectAcpBackends(commands, cwd).map(async item => {
+    const harness = acpHarnesses.get(item.backend);
+    if (!item.cli || !harness) return item;
+    return { ...item, cli: await cliWithVersion(item.cli, harness, cwd, signal) };
+  }));
+}
+
 export function filterAcpStartOptions(backend: AcpBackend, options: AcpStartOptions): AcpStartOptions {
   const harness = resolveAcpHarness(backend);
   return harness.filterStartOptions ? harness.filterStartOptions(options) : { ...options };
 }
 
-export function acpLaunch(backend: AcpBackend, commands: AcpCommands, options: AcpStartOptions): AcpSessionReference {
+export function acpLaunch(backend: AcpBackend, commands: AcpCommands, options: AcpStartOptions, cwd = process.cwd()): AcpSessionReference {
   requireThat(isAcpBackend(backend), "未知子代理程序：" + String(backend));
   const harness = resolveAcpHarness(backend);
   const selected = configuredAcpCommand(backend, commands);
@@ -60,13 +73,13 @@ export function acpLaunch(backend: AcpBackend, commands: AcpCommands, options: A
   requireThat(!options.provider || options.model, "provider 需要同时指定目标 model。");
   harness.validateStartOptions?.(options);
   const permission = acpPermissionPolicy(backend, commands);
-  return {
+  return withAcpCli({
     host: "acp",
     backend,
-    command: acpExecutable(selected.command, backend, harness),
+    command: acpExecutable(selected.command, backend, harness, cwd),
     args: [...selected.args],
     ...(selected.env ? { env: { ...selected.env } } : {}),
     ...(permission !== "ask" ? { permission } : {}),
     sessionId: null,
-  };
+  }, harness.cli, cwd);
 }

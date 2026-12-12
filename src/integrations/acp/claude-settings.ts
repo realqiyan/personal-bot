@@ -1,9 +1,8 @@
-import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { basename, resolve } from "node:path";
 import type { AcpCommand } from "../../model/acp.js";
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
+import { adapterRequire } from "./executable.js";
 
 const levels = ["low", "medium", "high", "xhigh", "max"];
 export interface ClaudeConfiguration {
@@ -19,9 +18,7 @@ export async function claudeOptions(
 ): Promise<ClaudeConfiguration> {
   const normalized = supplied?.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
   const requested = normalized === "extrahigh" ? "xhigh" : normalized;
-  const script = command.args[0];
-  const anchor = ["node", "node.exe"].includes(basename(command.command)) && script && !script.startsWith("-") ? resolve(cwd, script) : command.command;
-  const require = createRequire(pathToFileURL(anchor));
+  const require = adapterRequire(command, cwd);
   const sdk: unknown = await import(pathToFileURL(require.resolve("@anthropic-ai/claude-agent-sdk")).href);
   requireThat(object(sdk) && typeof sdk.resolveSettings === "function", "Claude ACP 需要提供 resolveSettings 的原生 SDK。");
   const resolved: unknown = await sdk.resolveSettings({ cwd });

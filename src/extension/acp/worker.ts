@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { AgentFiles, status, toDescriptor } from "../../storage/agent-files.js";
 import { acpReference } from "../../storage/acp-files.js";
@@ -7,7 +7,7 @@ import type { AcpModelSelection, AcpSessionReference } from "../../model/acp.js"
 import { AcpAgentRun } from "../../services/agents/acp-run.js";
 import { AgentRun } from "../../services/agents/agent-run.js";
 import { openAcp } from "../../integrations/acp/connection.js";
-import { acpExecutable } from "../../integrations/acp/executable.js";
+import { withAcpCli } from "../../integrations/acp/cli.js";
 import { acpContent } from "../../integrations/acp/input.js";
 import { toAcpMcpServers } from "../../integrations/acp/mcp.js";
 import { resolveAcpHarness } from "../../integrations/acp/registry.js";
@@ -92,7 +92,7 @@ async function runWorker(args: string[]) {
   const files = new AgentFiles(dirname(directory));
   requireThat(files.directory(id) === directory, "ACP worker 目录不匹配。");
   const record = files.worker(id);
-  const d = toDescriptor(record), reference = files.reference(id);
+  const d = toDescriptor(record), saved = files.reference(id);
   requireThat(d.agentId === id && releaseLine(d.release) === releaseLine(packageVersion), "ACP worker 身份或版本不匹配。");
   const validating = args.includes("--validate"), lifetime = new AbortController();
   const agentRun = validating ? undefined : new AgentRun(files, id, generation);
@@ -102,11 +102,13 @@ async function runWorker(args: string[]) {
 
   async function main() {
     requireThat(files.worker(id!).generation === generation, "ACP worker 启动代次已失效。");
-    const harness = resolveAcpHarness(reference.backend);
+    const harness = resolveAcpHarness(saved.backend);
     const exactAnswer = Boolean(harness.exactAnswer);
     const packageRoot = resolve(resourceRoot, "..");
     const configuration = await readWorkspaceConfig(d.workspace);
     if (configuration.present || record.ownerWorkspace === undefined) requireWorkspaceWorkers(configuration, d.workspace);
+    // Restored records may predate CLI selection. A saved explicit path still wins.
+    const reference = withAcpCli(saved, harness.cli, record.ownerWorkspace ?? d.workspace);
     const features = workspaceFeatures(configuration);
     const baseEnv: NodeJS.ProcessEnv = {
       ...process.env,
@@ -298,17 +300,12 @@ async function runOneShotPrompt() {
     const harness = resolveAcpHarness(reference.backend);
     const packageRoot = resolve(resourceRoot, "..");
     // Mark as managed subagent so no host (Pi, dsh, Claude, Antigravity) ever records raw history for summary runs.
-    const env: NodeJS.ProcessEnv = {
+    const baseEnv: NodeJS.ProcessEnv = {
       ...process.env,
       ...(reference.env ?? {}),
       PBOT_SUBAGENT_RUN_ID: "pbot-summary-" + randomUUID(),
-      ...(reference.backend === "pi" ? {
-        PBOT_SUMMARY_WORKER: "1",
-        PI_OFFLINE: "1",
-        PBOT_ACP_PI_COMMAND: process.env.PI_ACP_PI_COMMAND ?? acpExecutable("pi", "pi"),
-        PI_ACP_PI_COMMAND: join(packageRoot, "bin/pbot-pi-acp.mjs"),
-      } : {}),
     };
+    const env = harness.prepareSummaryEnv?.(baseEnv, packageRoot) ?? baseEnv;
     let collecting = false;
     let text = "";
     const connection = await openAcp(

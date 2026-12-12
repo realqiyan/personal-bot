@@ -102,7 +102,7 @@ export class McpWorkerRuntime {
   async toolDefinitions(defaultWorkspace?: string) {
     const { commands, workers, workspaceMcp, history, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
     return [
-      ...this.#workers.toolDefinitions(commands, workspaceBound, workers),
+      ...this.#workers.toolDefinitions(commands, workspaceBound, workers, defaultWorkspace ?? this.#workspaceRoot ?? undefined),
       ...(workspaceMcp ? buildWorkspaceMcpTools(workspaceBound) : []),
       ...(history ? buildHistoryMcpTools(workspaceBound) : []),
     ];

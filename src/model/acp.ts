@@ -18,6 +18,13 @@ export interface AcpCommand {
   args: string[];
   env?: Record<string, string>;
 }
+/** Native ACP servers are the CLI. Bridges run a separate CLI selected through an environment variable. */
+export type AcpCli = "native" | {
+  readonly command: string;
+  readonly envKey: string;
+  /** Diagnostic lookup only. The adapter owns the bundled fallback. */
+  bundledPath?(adapter: AcpCommand, cwd: string): string | undefined;
+};
 /** ask: forward target permission requests to the parent session; allow/deny: answer them automatically. */
 export const acpPermissionPolicies = ["ask", "allow", "deny"] as const;
 export type AcpPermissionPolicy = typeof acpPermissionPolicies[number];
@@ -125,6 +132,7 @@ export interface AcpHarnessAdapter {
   /** Alternative backend names accepted from callers; configured custom names take precedence. */
   readonly aliases?: readonly string[];
   readonly defaultCommand?: AcpCommand;
+  readonly cli?: AcpCli;
   readonly installHint?: string;
   readonly configureHint?: string;
   readonly exactAnswer?: boolean;
@@ -137,6 +145,7 @@ export interface AcpHarnessAdapter {
   filterStartOptions?(options: AcpStartOptions): AcpStartOptions;
   validateStartOptions?(options: AcpStartOptions): void;
   prepareLaunch?(context: AcpLaunchContext): Promise<AcpPreparedLaunch> | AcpPreparedLaunch;
+  prepareSummaryEnv?(env: NodeJS.ProcessEnv, packageRoot: string): NodeJS.ProcessEnv;
   parseModelValue?(value: string): { provider?: string; model: string };
   formatModelQuery?(model: string, provider?: string): string | undefined;
   parseCustomNotification?(params: unknown, sessionId: string): { resolvedModel?: string } | undefined;

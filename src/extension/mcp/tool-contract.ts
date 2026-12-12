@@ -16,8 +16,8 @@ function workspaceProperty(workspaceBound: boolean, directory = "已启用的工
   };
 }
 
-export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?: string, workspaceBound = false) {
-  const available = inspectAcpBackends(commands).filter(item => item.available).map(item => item.backend);
+export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?: string, workspaceBound = false, root?: string) {
+  const available = inspectAcpBackends(commands, root).filter(item => item.available).map(item => item.backend);
   const backendDescription = available.length
     ? `程序名或别名。当前工作区可用 ${available.join("、")}。`
     : "程序名或别名。当前未找到可用程序，用 worker_discover 查 backends。";
@@ -192,7 +192,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
           target: {
             type: "string",
             enum: [...discoverTargets],
-            description: "templates 列所选工作区的成员模板，把匹配项的 create 原样传给 worker_create。overview（默认）列程序和会话，workers 查会话状态，backends 查程序可用性，models 临时启动程序查模型与思考深度。",
+            description: "templates 列所选工作区的成员模板，把匹配项的 create 原样传给 worker_create。overview（默认）列程序和会话，workers 查会话状态，backends 查程序可用性和 CLI 来源、路径、版本，models 临时启动程序查模型与思考深度。",
           },
           workerId: {
             type: "string",

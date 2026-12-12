@@ -50,7 +50,7 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 宿主绑定的 MCP 服务按协调者工作区的开关列出工具。工作区缺少配置、已停用或配置无效时，工具列表为空。关闭委派同样会隐藏 worker 工具，主会话退出时清理所属实例。使用 `pbot mcp --standalone` 时，服务列出各类工具，再按每次调用指定的工作区检查开关。
 
-`worker_create` 的 `backend` 参数列出当前可用的程序标识。用 `worker_discover` 查 `backends` 可以查看各程序的名称、别名和可用状态。
+`worker_create` 的 `backend` 参数列出当前可用的程序标识。用 `worker_discover` 查 `backends` 可以查看各程序的名称、别名、可用状态和[目标 CLI](#检查实际使用的-cli)。
 
 | 工具 | 读写属性 | 必填参数 | 可选参数 | 职责与行为 |
 | --- | --- | --- | --- | --- |
@@ -67,10 +67,12 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 
 典型调用示例
 
-```json
+```js
 // 1. 发现可用后端与当前会话 worker（本地即时）
 worker_discover({})
-// 或探测目标可选模型与思考力度
+// 查询实际 CLI 的来源、路径和版本
+worker_discover({ "target": "backends" })
+// 探测目标可选模型与思考力度
 worker_discover({ "target": "models", "backend": "claude" })
 
 // 2. 创建 worker（实时创建，返回 workerId 与生效 selection）
@@ -109,6 +111,14 @@ worker_close({ "workerId": "<workerId>" })
 | 自定义名 | `.pbot/config.json` `acp.<name>` | 自定义命令 | 任意符合 ACP v1 的 stdio 程序，无需修改 Personal Bot 代码 |
 
 从旧版 Codex 适配器迁移时，先执行 `npm uninstall -g @zed-industries/codex-acp`，再安装 `@agentclientprotocol/codex-acp`。两个包都提供 `codex-acp` 命令。
+
+### 检查实际使用的 CLI
+
+用 `worker_discover({"target":"backends"})` 或 Pi、dsh 中的 `/pbot worker backends` 查看新建 worker 会使用的程序。`resolvedCommand` 是 ACP 服务入口，`cli.path` 和 `cli.version` 是目标 CLI 的路径和版本。查询会优先读取包清单，只有工作区配置能定位的程序不会被执行。无法确认的路径或版本会省略。默认的 `overview` 只查路径和来源，跳过版本查询。
+
+`cli.source` 为 `workspace` 时使用工作区指定的程序，为 `environment` 时使用宿主环境变量，为 `path` 时通过 `PATH` 找到程序，为 `bundled` 时交给适配器使用自带版本。缺少必需的 CLI 或显式路径无效时查看 `cli.error`。[选择规则和变量名](workspace-configuration.md#选择目标-cli)
+
+如果终端和 worker 列出的模型或思考等级不同，先核对上述 CLI 路径和版本。更新启动宿主的 `PATH` 后重启宿主，再用 `worker_discover({"target":"models","backend":"codex"})` 查看模型和思考等级。
 
 ## 执行与安全边界
 

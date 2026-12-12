@@ -31,6 +31,7 @@ export function createGenericAcpHarness(
     label?: string;
     aliases?: readonly string[];
     defaultCommand?: AcpCommand;
+    cli?: AcpHarnessAdapter["cli"];
     installHint?: string;
     configureHint?: string;
     nativeRootAgents?: boolean;
@@ -42,6 +43,7 @@ export function createGenericAcpHarness(
     ...(preset.label ? { label: preset.label } : {}),
     ...(preset.aliases ? { aliases: preset.aliases } : {}),
     ...(preset.defaultCommand ? { defaultCommand: preset.defaultCommand } : {}),
+    ...(preset.cli ? { cli: preset.cli } : {}),
     ...(preset.installHint ? { installHint: preset.installHint } : {}),
     ...(preset.configureHint ? { configureHint: preset.configureHint } : {}),
     nativeRootAgents: preset.nativeRootAgents ?? false,

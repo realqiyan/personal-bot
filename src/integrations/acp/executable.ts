@@ -1,24 +1,36 @@
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, resolve } from "node:path";
-import type { AcpBackend, AcpHarnessAdapter } from "../../model/acp.js";
+import { createRequire } from "node:module";
+import { basename, delimiter, isAbsolute, resolve } from "node:path";
+import type { AcpBackend, AcpCommand, AcpHarnessAdapter } from "../../model/acp.js";
 
-export function findAcpExecutable(command: string): string | undefined {
-  const candidates = isAbsolute(command)
-    ? [command]
-    : (process.env.PATH ?? "").split(delimiter).filter(Boolean).map(directory => resolve(directory, command));
+/** For node script.js, the script owns the CLI version and npm dependencies. */
+export function adapterEntry(adapter: AcpCommand, cwd: string) {
+  const script = adapter.args[0];
+  return ["node", "node.exe"].includes(basename(adapter.command)) && script && !script.startsWith("-")
+    ? resolve(cwd, script) : adapter.command;
+}
+
+export function adapterRequire(adapter: AcpCommand, cwd: string) {
+  return createRequire(adapterEntry(adapter, cwd));
+}
+
+export function findAcpExecutable(command: string, path = process.env.PATH, cwd = process.cwd()): string | undefined {
+  const candidates = isAbsolute(command) || command.includes("/")
+    ? [resolve(cwd, command)]
+    : (path ?? "").split(delimiter).filter(Boolean).map(directory => resolve(cwd, directory, command));
   for (const candidate of candidates) {
     try {
       accessSync(candidate, constants.X_OK);
       if (statSync(candidate).isFile()) return realpathSync(candidate);
     } catch (error) {
-      if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
     }
   }
   return undefined;
 }
 
-export function acpExecutable(command: string, backend: AcpBackend, harness?: AcpHarnessAdapter): string {
-  const found = findAcpExecutable(command);
+export function acpExecutable(command: string, backend: AcpBackend, harness?: AcpHarnessAdapter, cwd = process.cwd()): string {
+  const found = findAcpExecutable(command, process.env.PATH, cwd);
   if (found) return found;
   const nativePi = backend === "pi" && command === "pi";
   const targetCommand = harness?.defaultCommand?.command ?? command;

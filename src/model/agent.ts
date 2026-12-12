@@ -116,7 +116,7 @@ export interface AgentResponseInput {
 export interface AgentHost {
   available(backend: AcpBackend): void;
   filterOptions?(backend: AcpBackend, options: AgentOptions): AgentOptions;
-  prepare(backend: AcpBackend, options: AgentOptions): AcpSessionReference;
+  prepare(backend: AcpBackend, options: AgentOptions, configRoot: string): AcpSessionReference;
   alive(id: string): boolean;
   validateSession(value: AgentDescriptor, reference: AgentSessionReference): void | Promise<void>;
   launch(value: AgentDescriptor, directory: string, generation: string, reference: AgentSessionReference, resume: boolean, signal: AbortSignal): void | Promise<void>;

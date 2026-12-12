@@ -6,7 +6,7 @@ import { object } from "../../common/json.js";
 import { resourceRoot } from "../../common/paths.js";
 import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
 import { AcpWorkerHost } from "../../integrations/acp/agents.js";
-import { canonicalAcpBackend, inspectAcpBackends, knownAcpBackends } from "../../integrations/acp/launch.js";
+import { canonicalAcpBackend, discoverAcpBackends, inspectAcpBackends, knownAcpBackends } from "../../integrations/acp/launch.js";
 import {
   acpElicitationActions, isAcpElicitationValue, type AcpCommands, type AcpElicitationContent,
   type AcpModelSelection, type McpWorkerToolName,
@@ -107,10 +107,10 @@ export class WorkerSessions {
     };
   }
 
-  toolDefinitions(commands: AcpCommands | undefined, workspaceBound: boolean, enabled: boolean) {
+  toolDefinitions(commands: AcpCommands | undefined, workspaceBound: boolean, enabled: boolean, root?: string) {
     if (!enabled) return [];
     const backend = this.defaultBackend ? canonicalAcpBackend(this.defaultBackend, commands) : undefined;
-    return buildPbotWorkerTools(commands, backend, workspaceBound);
+    return buildPbotWorkerTools(commands, backend, workspaceBound, root);
   }
 
   private resolveBackend(rawArgs: Record<string, unknown>, commands: AcpCommands | undefined, allowDefault: boolean): string {
@@ -248,11 +248,10 @@ export class WorkerSessions {
     if (target !== "models") {
       requireThat(backend === undefined && model === undefined, '参数 backend / model 仅在 target="models" 时可用。');
     }
-    if (target === "backends") return { target, backends: inspectAcpBackends(commands) };
-
-    if (target === "models") {
-      const selected = this.resolveBackend(args, commands, true);
+    if (target === "backends" || target === "models") {
       const cancel = signal ? AbortSignal.any([signal, this.lifetime]) : this.lifetime;
+      if (target === "backends") return { target, backends: await discoverAcpBackends(commands, root, cancel) };
+      const selected = this.resolveBackend(args, commands, true);
       return { target, ...(await host.inspectModels(selected, root, model ? { model } : {}, cancel)) };
     }
     const workers: AgentView[] = [];
@@ -272,7 +271,7 @@ export class WorkerSessions {
     }
     return {
       target,
-      ...(target === "overview" ? { backends: inspectAcpBackends(commands) } : {}),
+      ...(target === "overview" ? { backends: inspectAcpBackends(commands, root) } : {}),
       workers: workers.map(worker => presentWorker(worker)),
     };
   }

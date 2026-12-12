@@ -196,7 +196,7 @@ export class AgentService {
     this.host.available(backend);
     const clean = Object.fromEntries(Object.entries(supplied).filter(([, v]) => v !== undefined)) as AgentOptions;
     const options = this.host.filterOptions ? this.host.filterOptions(backend, clean) : clean;
-    const reference = this.host.prepare(backend, options);
+    const reference = this.host.prepare(backend, options, this.root);
     const prepared = this.files.control(() => {
       requireThat(this.list(owner).filter(v => v.alive).length < 50, "最多 50 个存活或启动中 worker；请先停止一个空闲会话。");
       const agentId = randomUUID();

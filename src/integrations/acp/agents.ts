@@ -28,8 +28,8 @@ export class AcpWorkerHost implements AgentHost {
     return filterAcpStartOptions(backend, options);
   }
 
-  prepare(backend: AcpBackend, options: AgentOptions) {
-    return acpLaunch(backend, this.commands, options);
+  prepare(backend: AcpBackend, options: AgentOptions, configRoot: string) {
+    return acpLaunch(backend, this.commands, options, configRoot);
   }
 
   /** Probe a backend's advertised model and thinking choices in an isolated ACP process without prompting. */
@@ -37,7 +37,7 @@ export class AcpWorkerHost implements AgentHost {
     signal?.throwIfAborted();
     this.available(backend);
     const filtered = this.filterOptions(backend, options);
-    const reference = this.prepare(backend, filtered);
+    const reference = this.prepare(backend, filtered, workspace);
     return await new Promise<AcpModelsResult>((resolveResult, reject) => {
       const child = fork(this.worker, ["--probe"], {
         cwd: workspace, env: { ...process.env }, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
