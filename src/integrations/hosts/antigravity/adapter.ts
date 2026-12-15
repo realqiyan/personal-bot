@@ -1,5 +1,6 @@
 import { readFile, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { object } from "../../../common/json.js";
 import { requireThat } from "../../../common/validation.js";
 import type { HistoryExchange, HistorySession } from "../../../model/history.js";
@@ -95,8 +96,35 @@ export async function antigravityWorkspaceRoot(cwd: string, payload?: unknown): 
   return root;
 }
 
+export function antigravityProjectPluginWorkspaceRoot(candidate?: string): string | undefined {
+  if (!candidate) return undefined;
+  let current = resolve(candidate);
+  for (;;) {
+    const parent = dirname(current);
+    const grandParent = dirname(parent);
+    const workspace = dirname(grandParent);
+    if (
+      basename(current) === "personal-bot" &&
+      basename(parent) === "plugins" &&
+      basename(grandParent) === ".agents" &&
+      workspace !== grandParent
+    ) {
+      return workspace;
+    }
+    if (parent === current) return undefined;
+    current = parent;
+  }
+}
+
+const boundWorkspaceRoot = () =>
+  process.env.PBOT_WORKSPACE_ROOT ||
+  antigravityProjectPluginWorkspaceRoot(fileURLToPath(import.meta.url)) ||
+  antigravityProjectPluginWorkspaceRoot(process.argv[1]) ||
+  antigravityProjectPluginWorkspaceRoot(process.cwd());
+
 export const antigravityAdapter: PluginHostAdapter = {
   host: "antigravity",
+  boundWorkspaceRoot,
   mcpClientRoots: true,
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,

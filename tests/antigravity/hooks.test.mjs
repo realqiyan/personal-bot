@@ -302,3 +302,49 @@ test("Antigravity SessionStart injects a summary reminder when raw history is 7+
   const cleanMessage = afterSummary.injectSteps[0].systemMessage.systemMessage;
   assert.equal(cleanMessage.includes("/pbot history summary"), false);
 });
+
+test("project-installed Antigravity MCP binds its workspace without waiting for MCP client roots", async t => {
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), "pbot-antigravity-project-mcp-")));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const pluginDir = join(workspace, ".agents", "plugins", "personal-bot");
+  await cp(builtBundle, pluginDir, { recursive: true });
+  const mcpEntry = join(pluginDir, "lib", "extension", "mcp.js");
+
+  const startClient = (extraEnv = {}) => {
+    const child = spawn(process.execPath, [mcpEntry], {
+      cwd: pluginDir,
+      env: { ...process.env, PBOT_HOST: "antigravity", PBOT_WORKSPACE_ROOT: "", ...extraEnv },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const client = new McpClient(child);
+    t.after(() => client.close());
+    return client;
+  };
+
+  // Disabled / uninitialized workspace still stays silent without client roots.
+  const disabledClient = startClient();
+  const disabledInit = await disabledClient.request("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+  assert.equal(disabledInit.result.instructions, "");
+  assert.deepEqual((await disabledClient.request("tools/list")).result.tools, []);
+  await disabledClient.close();
+
+  // Enabled workspace exposes instructions and tools immediately even without capabilities.roots.
+  await mkdir(join(workspace, ".pbot"), { recursive: true });
+  await writeFile(join(workspace, ".pbot", "config.json"), JSON.stringify({ enabled: true }));
+  const enabledClient = startClient();
+  const enabledInit = await enabledClient.request("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+  assert.ok(enabledInit.result.instructions.length > 0);
+  const tools = (await enabledClient.request("tools/list")).result.tools;
+  const names = tools.map(tool => tool.name);
+  assert.ok(names.includes("worker_create"));
+  assert.ok(names.includes("shared_tool_call"));
+  assert.ok(names.includes("history_search"));
+  await enabledClient.close();
+
+  // Explicit PBOT_WORKSPACE_ROOT overrides the inferred project plugin workspace.
+  const otherWorkspace = await realpath(await mkdtemp(join(tmpdir(), "pbot-antigravity-override-")));
+  t.after(() => rm(otherWorkspace, { recursive: true, force: true }));
+  const overrideClient = startClient({ PBOT_WORKSPACE_ROOT: otherWorkspace });
+  await overrideClient.request("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+  assert.deepEqual((await overrideClient.request("tools/list")).result.tools, []);
+});

@@ -33,7 +33,7 @@ pbot status
 
 ## MCP 与开发校验
 
-插件通过 MCP 的 `roots/list` 取得宿主当前打开的工作区，按该目录的 `.pbot/config.json` 提供工具。多根工作区需要明确选择协调者目录。可在启动 CLI 时指定，例如 `PBOT_WORKSPACE_ROOT="$PWD" agy`。宿主未提供唯一工作区时，工具列表为空。
+项目级安装的插件会直接按所在工作区（`.agents/plugins/personal-bot` 的上级目录）绑定 `.pbot/config.json` 并提供工具，不依赖启动时的 `roots/list` 握手；非项目级安装或未命中工作区目录时，回退通过 MCP 的 `roots/list` 取得宿主当前打开的工作区。多根工作区或需覆盖目标目录时，可在启动 CLI 时指定 `PBOT_WORKSPACE_ROOT="$PWD" agy`。未启用或未提供唯一工作区时，工具列表为空。
 
 - 工作区共享 MCP 统一写入 `.pbot/mcp.json`（通过 `pbot mcp add|remove|list` 管理），经内置 `pbot` MCP 的 `shared_tool_discover` / `shared_tool_call` 在当前工作区按需调用；全局或需交互式 OAuth 的 MCP 使用原生 `agy mcp add|remove|list`（管理 `~/.gemini/config/mcp_config.json`），两者可同时使用。
 - 开发校验命令：
