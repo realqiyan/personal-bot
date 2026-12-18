@@ -18,7 +18,10 @@ pbot search "评审决定" --json
 pbot search "Tailscale 出口节点" --scope docs --json
 pbot search "invalid_grant" --scope messages --exact --host dsh --limit 10 --json
 pbot message thread pi-18-01a28a1d --view user_only --json
+pbot message index --json
 ```
+
+如需为历史对话启用语义混合检索（复用本机已配置的 `qmd` 与本地嵌入服务），可执行 `pbot message index` 在仓外受限目录增量构建隔离消息索引（不触碰仓库文件与正式文档 `qmd` 索引）；未构建索引时自动使用词法检索。构建后，新写入尚未同步的对话仍通过热尾实时补扫即时可见。可用 `pbot message index --status` 查看索引状态、`--rebuild` 重建、`--no-embed` 仅建 BM25，或 `--clear` 一键清理仓外缓存。
 
 | `workspace_search` 参数 | 说明 |
 | --- | --- |

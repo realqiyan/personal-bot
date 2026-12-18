@@ -13,6 +13,7 @@ export interface CommandRunOptions {
   cwd: string;
   timeoutMs: number;
   maxBuffer: number;
+  env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
 
@@ -22,7 +23,7 @@ export function runCommandAsync(
   args: readonly string[],
   options: CommandRunOptions,
 ): Promise<CommandRunResult> {
-  const { cwd, timeoutMs, maxBuffer, signal } = options;
+  const { cwd, timeoutMs, maxBuffer, env, signal } = options;
   if (signal?.aborted) {
     return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error("搜索已取消。"));
   }
@@ -38,6 +39,7 @@ export function runCommandAsync(
 
     const child = spawn(command, args, {
       cwd,
+      ...(env ? { env } : {}),
       stdio: ["ignore", "pipe", "pipe"],
     });
 

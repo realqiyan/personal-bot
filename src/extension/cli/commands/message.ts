@@ -11,6 +11,7 @@ const messageUsage = `用法：
   pbot message migrate [--dry-run]
   pbot message search [关键词] [--exact] [--host <来源>] [--from <时间>] [--to <时间>] [--limit N]
   pbot message thread <ID> [--view turns|user_only] [--branch N] [--before N] [--after N] [--from-turn N] [--limit N]
+  pbot message index [--status|--clear|--rebuild] [--no-embed]
 所有消息命令支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
 
 function parseMessageAction(args: string[]): ParsedMessageCommand {
@@ -70,6 +71,25 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
       }
     }
     return { kind: "thread", input };
+  }
+
+  if (action === "index") {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: false,
+      options: {
+        status: boolean,
+        clear: boolean,
+        rebuild: boolean,
+        "no-embed": boolean,
+      },
+    });
+    requireThat(positionals.length === 0, messageUsage);
+    const modeCount = [values.status, values.clear, values.rebuild].filter(Boolean).length;
+    requireThat(modeCount <= 1, "pbot message index 的 --status、--clear、--rebuild 不能同时使用。");
+    if (values.status) return { kind: "index", mode: "status" };
+    if (values.clear) return { kind: "index", mode: "clear" };
+    return { kind: "index", mode: "sync", rebuild: values.rebuild === true, embed: values["no-embed"] !== true };
   }
 
   return parseMessageCommand(args);

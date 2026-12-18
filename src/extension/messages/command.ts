@@ -1,6 +1,11 @@
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { inspectWorkspaceMessages, migrateWorkspaceMessages } from "../../services/messages/message-migrate.js";
+import {
+  clearWorkspaceMessageIndex,
+  inspectWorkspaceMessageIndex,
+  syncWorkspaceMessageIndex,
+} from "../../services/search/message-qmd-backend.js";
 import { executeSearch, executeThread } from "../../tools/search/actions.js";
 import { searchInput, threadInput } from "../../tools/search/contract.js";
 
@@ -10,7 +15,10 @@ export type ParsedMessageCommand =
   | { kind: "status" }
   | { kind: "migrate"; dryRun: boolean }
   | { kind: "search"; input: unknown }
-  | { kind: "thread"; input: unknown };
+  | { kind: "thread"; input: unknown }
+  | { kind: "index"; mode: "status" }
+  | { kind: "index"; mode: "clear" }
+  | { kind: "index"; mode: "sync"; rebuild: boolean; embed: boolean };
 
 function parseJsonObjectOrQuery(text: string): unknown {
   const trimmed = text.trim();
@@ -104,6 +112,12 @@ export async function runMessageCommand(
       return executeSearch(root, { ...searchInput(command.input), scope: "messages" }, { includeMessages: true }, signal);
     case "thread":
       return executeThread(root, threadInput(command.input), signal);
+    case "index": {
+      if (command.mode === "status") return inspectWorkspaceMessageIndex(root);
+      if (command.mode === "clear") return clearWorkspaceMessageIndex(root);
+      requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
+      return syncWorkspaceMessageIndex(root, { rebuild: command.rebuild, embed: command.embed, signal });
+    }
   }
 }
 

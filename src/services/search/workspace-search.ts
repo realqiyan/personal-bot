@@ -11,8 +11,9 @@ import {
   type WorkspaceSearchResult,
   type WorkspaceSearchScope,
 } from "../../model/search.js";
-import { conversationSearchSource } from "./conversation-search.js";
+import { createConversationSearchSource } from "./conversation-search.js";
 import { docsSearchSource } from "./docs-search.js";
+import { qmdMessageBackend } from "./message-qmd-backend.js";
 
 export { discoverWorkspaceQmdCollections, sanitizeQmdLine } from "./docs-search.js";
 
@@ -53,8 +54,10 @@ const emptyConversationsGroup = (): WorkspaceSearchConversationsGroup => ({
  * Create a unified workspace search facade that orchestrates independent source adapters in parallel.
  * New sources or pluggable backends can be composed here without coupling docs and conversation logic.
  */
+const defaultConversationSearchSource = createConversationSearchSource(qmdMessageBackend);
+
 export function createWorkspaceSearch(
-  sources: WorkspaceSearchSources = { docs: docsSearchSource, conversations: conversationSearchSource },
+  sources: WorkspaceSearchSources = { docs: docsSearchSource, conversations: defaultConversationSearchSource },
 ) {
   return async function runWorkspaceSearch(
     root: string,

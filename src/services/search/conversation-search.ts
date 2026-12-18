@@ -25,8 +25,15 @@ const maxHitsPerConversation = 3;
 const maxInlineFollowUps = 5;
 const workspaceMessagePath = (relPath: string) => `.pbot/messages/${relPath}`;
 
-/** Internal cache attached by the built-in lexical backend to avoid re-reading/re-parsing matched YAML files. */
+/** Internal cache attached by search backends to avoid re-reading/re-parsing matched YAML files. */
 const backendArchiveCache = new WeakMap<MessageSearchBackendResult, Map<string, LocatedMessageArchive>>();
+
+export function attachBackendArchiveCache(
+  result: MessageSearchBackendResult,
+  cache: Map<string, LocatedMessageArchive>,
+): void {
+  backendArchiveCache.set(result, cache);
+}
 
 function compactPreview(text: string, maxChars: number): string {
   const collapsed = text.replace(/\s+/g, " ").trim();
@@ -253,6 +260,73 @@ function evaluateExchangeMatch(
   return { matched: true, score, speaker, matchedTokens, partialTokens: allHitTokens, partialScore: score };
 }
 
+/** Score a list of already-loaded archives lexically (reused by both the baseline backend and hot-tail merge). */
+export function scoreArchivesLexically(
+  items: readonly LocatedMessageArchive[],
+  request: Pick<MessageSearchBackendRequest, "query" | "exact" | "host" | "afterMs" | "beforeMs" | "signal">,
+): { candidates: MessageBackendCandidate[]; locatedByArchiveId: Map<string, LocatedMessageArchive> } {
+  const lexical = analyzeLexicalQuery(request.query, request.exact);
+  const candidates: MessageBackendCandidate[] = [];
+  const locatedByArchiveId = new Map<string, LocatedMessageArchive>();
+
+  for (const located of items) {
+    request.signal?.throwIfAborted();
+    const { archive } = located;
+    if (request.host && archive.host !== request.host) continue;
+    const titleLower = messageSessionTitle(archive).toLowerCase();
+    const archiveDirect: MessageBackendCandidate[] = [];
+    const archivePartials: { exchangeId: string; tokens: string[]; speaker: ConversationHitSpeaker; score: number }[] = [];
+
+    for (const item of orderedMessageExchanges(archive)) {
+      if (!inTimeRange(item.from, item.to, request.afterMs, request.beforeMs)) continue;
+      const evaluated = evaluateExchangeMatch(titleLower, item, lexical);
+      if (evaluated.matched) {
+        archiveDirect.push({
+          archiveId: archive.id,
+          exchangeId: item.id,
+          score: evaluated.score,
+          speaker: evaluated.speaker,
+          matchedTokens: evaluated.matchedTokens,
+        });
+      } else if (evaluated.partialTokens.length > 0) {
+        archivePartials.push({
+          exchangeId: item.id,
+          tokens: evaluated.partialTokens,
+          speaker: evaluated.speaker,
+          score: evaluated.partialScore,
+        });
+      }
+    }
+
+    if (archiveDirect.length > 0) {
+      locatedByArchiveId.set(archive.id, located);
+      candidates.push(...archiveDirect);
+    } else if (!request.exact && lexical.terms.length >= 2 && archivePartials.length >= 2) {
+      const unionTokens = new Set(archivePartials.flatMap(entry => entry.tokens));
+      const unionWeight = lexical.terms
+        .filter(term => unionTokens.has(term.text))
+        .reduce((sum, term) => sum + term.weight, 0);
+      const meetsSessionThreshold = lexical.terms.length >= 3
+        ? unionTokens.size >= 2
+        : unionWeight >= lexical.minScore;
+      if (meetsSessionThreshold) {
+        locatedByArchiveId.set(archive.id, located);
+        for (const partial of archivePartials) {
+          candidates.push({
+            archiveId: archive.id,
+            exchangeId: partial.exchangeId,
+            score: partial.score,
+            speaker: partial.speaker,
+            matchedTokens: partial.tokens,
+          });
+        }
+      }
+    }
+  }
+
+  return { candidates, locatedByArchiveId };
+}
+
 /** Stage-1 baseline lexical backend: rg OR pre-filter + Intl.Segmenter tokenization + speaker-weighted scoring. */
 export const lexicalMessageBackend: MessageSearchBackend = {
   name: "lexical",
@@ -269,72 +343,14 @@ export const lexicalMessageBackend: MessageSearchBackend = {
       : files.searchCandidateAnyWithPaths(lexical.prefilterTerms);
     warnings.push(...files.warnings);
 
-    const candidates: MessageBackendCandidate[] = [];
-    const locatedByArchiveId = new Map<string, LocatedMessageArchive>();
-
-    for (const located of prefiltered.items) {
-      request.signal?.throwIfAborted();
-      const { archive } = located;
-      if (request.host && archive.host !== request.host) continue;
-      const titleLower = messageSessionTitle(archive).toLowerCase();
-      const archiveDirect: MessageBackendCandidate[] = [];
-      const archivePartials: { exchangeId: string; tokens: string[]; speaker: ConversationHitSpeaker; score: number }[] = [];
-
-      for (const item of orderedMessageExchanges(archive)) {
-        if (!inTimeRange(item.from, item.to, request.afterMs, request.beforeMs)) continue;
-        const evaluated = evaluateExchangeMatch(titleLower, item, lexical);
-        if (evaluated.matched) {
-          archiveDirect.push({
-            archiveId: archive.id,
-            exchangeId: item.id,
-            score: evaluated.score,
-            speaker: evaluated.speaker,
-            matchedTokens: evaluated.matchedTokens,
-          });
-        } else if (evaluated.partialTokens.length > 0) {
-          archivePartials.push({
-            exchangeId: item.id,
-            tokens: evaluated.partialTokens,
-            speaker: evaluated.speaker,
-            score: evaluated.partialScore,
-          });
-        }
-      }
-
-      if (archiveDirect.length > 0) {
-        locatedByArchiveId.set(archive.id, located);
-        candidates.push(...archiveDirect);
-      } else if (!request.exact && lexical.terms.length >= 2 && archivePartials.length >= 2) {
-        // Session-level cross-turn coverage: e.g. turn 1 mentions "手册" and turn 3 says "维护".
-        const unionTokens = new Set(archivePartials.flatMap(entry => entry.tokens));
-        const unionWeight = lexical.terms
-          .filter(term => unionTokens.has(term.text))
-          .reduce((sum, term) => sum + term.weight, 0);
-        const meetsSessionThreshold = lexical.terms.length >= 3
-          ? unionTokens.size >= 2
-          : unionWeight >= lexical.minScore;
-        if (meetsSessionThreshold) {
-          locatedByArchiveId.set(archive.id, located);
-          for (const partial of archivePartials) {
-            candidates.push({
-              archiveId: archive.id,
-              exchangeId: partial.exchangeId,
-              score: partial.score,
-              speaker: partial.speaker,
-              matchedTokens: partial.tokens,
-            });
-          }
-        }
-      }
-    }
-
+    const { candidates, locatedByArchiveId } = scoreArchivesLexically(prefiltered.items, request);
     const engine = request.exact ? prefiltered.engine : prefiltered.engine === "rg" ? "lexical" : "node";
     const result: MessageSearchBackendResult = {
       candidates,
       engine,
       warnings: [...new Set(warnings)],
     };
-    backendArchiveCache.set(result, locatedByArchiveId);
+    attachBackendArchiveCache(result, locatedByArchiveId);
     return result;
   },
 };
