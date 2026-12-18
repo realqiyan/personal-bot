@@ -87,6 +87,9 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
     requireThat(positionals.length === 0, messageUsage);
     const modeCount = [values.status, values.clear, values.rebuild].filter(Boolean).length;
     requireThat(modeCount <= 1, "pbot message index 的 --status、--clear、--rebuild 不能同时使用。");
+    if (values.status || values.clear) {
+      requireThat(!values["no-embed"], "pbot message index 的 --no-embed 仅用于同步或重建，不能与 --status 或 --clear 同时使用。");
+    }
     if (values.status) return { kind: "index", mode: "status" };
     if (values.clear) return { kind: "index", mode: "clear" };
     return { kind: "index", mode: "sync", rebuild: values.rebuild === true, embed: values["no-embed"] !== true };
@@ -102,17 +105,23 @@ export const messageCommand: CliCommand = {
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,
   supportsJsonFlag: true,
-  beforeUpdate(_ctx, _root, configuration) {
+  beforeUpdate(ctx, _root, configuration) {
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
-    requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
+    const allowWhenMessagesDisabled = ctx.args[0] === "index" && (ctx.args.includes("--status") || ctx.args.includes("--clear"));
+    if (!allowWhenMessagesDisabled) {
+      requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
+    }
   },
   async run(ctx) {
     const root = await resolveCliWorkspace(ctx.workspace, ctx.cwd);
     const configuration = await readWorkspaceConfig(root);
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
-    requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
     requireThat((await stat(root)).isDirectory(), "工作区必须是目录。");
     const command = parseMessageAction(ctx.args);
+    const allowWhenMessagesDisabled = command.kind === "index" && (command.mode === "status" || command.mode === "clear");
+    if (!allowWhenMessagesDisabled) {
+      requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
+    }
     const outcome = await withSignals(
       async controller => {
         const { runMessageCommand } = await import("../../messages/command.js");

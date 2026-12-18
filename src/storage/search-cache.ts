@@ -1,14 +1,17 @@
-import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { object } from "../common/json.js";
+import { requireThat } from "../common/validation.js";
+import { formatYaml } from "../common/yaml.js";
 import type { MessageArchive, MessageExchange } from "../model/message.js";
 import { writeJsonFile } from "./atomic-json.js";
 
 const manifestVersion = 1;
 const assistantChunkChars = 2_500;
 const maxAssistantChunks = 6;
+const staleLockMs = 60_000;
 const yearPattern = /^\d{4}$/;
 const monthPattern = /^(?:0[1-9]|1[0-2])$/;
 
@@ -43,12 +46,14 @@ export interface MessageSearchCachePaths {
   qmdConfigFile: string;
   qmdSqliteFile: string;
   manifestFile: string;
+  lockDir: string;
 }
 
 export interface MessageSearchCacheStatus {
   cacheDir: string;
   exists: boolean;
   indexed: boolean;
+  embedded: boolean;
   indexedAt?: string;
   embedModel?: string;
   fileCount: number;
@@ -99,11 +104,95 @@ export function messageSearchCachePaths(realRoot: string): MessageSearchCachePat
     qmdConfigFile: join(xdgConfigDir, "qmd", "index.yml"),
     qmdSqliteFile: join(xdgCacheDir, "qmd", "index.sqlite"),
     manifestFile: join(cacheDir, "manifest.json"),
+    lockDir: join(base, `.lock-${hash}`),
   };
 }
 
 function ensurePrivateDir(dir: string) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function readLockOwner(lockDir: string): { pid?: unknown; startedAt?: unknown; token?: unknown } | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(join(lockDir, "owner.json"), "utf8")) as unknown;
+    return object(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function tryReclaimStaleLock(lockDir: string): boolean {
+  const stat = lstatSync(lockDir, { throwIfNoEntry: false });
+  if (!stat) return true;
+  if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+  const ageMs = Date.now() - stat.mtimeMs;
+  const owner = readLockOwner(lockDir);
+  let stale = false;
+  if (owner) {
+    if (typeof owner.pid === "number") {
+      if (isProcessAlive(owner.pid)) return false;
+      stale = true;
+    } else if (typeof owner.startedAt === "number") {
+      stale = Date.now() - owner.startedAt > staleLockMs;
+    } else {
+      stale = ageMs > staleLockMs;
+    }
+  } else {
+    stale = ageMs > staleLockMs;
+  }
+  if (!stale) return false;
+  const reclaimed = `${lockDir}.stale-${randomUUID().slice(0, 8)}`;
+  try { renameSync(lockDir, reclaimed); }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT"; }
+  try { rmSync(reclaimed, { recursive: true, force: true }); } catch { /* Best-effort cleanup. */ }
+  return true;
+}
+
+/** Exclusive directory lock serializing message index sync and clear operations per workspace. */
+export async function withSearchCacheLock<T>(
+  paths: MessageSearchCachePaths,
+  operation: () => Promise<T> | T,
+): Promise<T> {
+  ensurePrivateDir(dirname(paths.lockDir));
+  const token = randomUUID();
+  const acquire = () => { mkdirSync(paths.lockDir, { mode: 0o700 }); };
+  try {
+    acquire();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!tryReclaimStaleLock(paths.lockDir)) {
+      throw Object.assign(new Error("消息搜索索引正在更新中，请稍后再试。"), { code: "PBOT_SEARCH_INDEX_BUSY" });
+    }
+    try {
+      acquire();
+    } catch (retryError) {
+      if ((retryError as NodeJS.ErrnoException).code === "EEXIST") {
+        throw Object.assign(new Error("消息搜索索引正在更新中，请稍后再试。"), { code: "PBOT_SEARCH_INDEX_BUSY" });
+      }
+      throw retryError;
+    }
+  }
+  try {
+    try {
+      writeFileSync(join(paths.lockDir, "owner.json"), JSON.stringify({ pid: process.pid, startedAt: Date.now(), token }), { mode: 0o600 });
+    } catch { /* Lock directory already grants mutual exclusion. */ }
+    return await operation();
+  } finally {
+    const owner = readLockOwner(paths.lockDir);
+    if (!owner || owner.token === token) {
+      rmSync(paths.lockDir, { recursive: true, force: true });
+    }
+  }
 }
 
 function validateManifest(value: unknown): MessageSearchCacheManifest {
@@ -116,12 +205,22 @@ function validateManifest(value: unknown): MessageSearchCacheManifest {
   return value as unknown as MessageSearchCacheManifest;
 }
 
-export function readSearchCacheManifest(paths: MessageSearchCachePaths): MessageSearchCacheManifest | undefined {
+export function readSearchCacheManifest(
+  paths: MessageSearchCachePaths,
+  expectedWorkspaceRoot?: string,
+): MessageSearchCacheManifest | undefined {
   let raw: string;
   try { raw = readFileSync(paths.manifestFile, "utf8"); }
   catch { return undefined; }
-  try { return validateManifest(JSON.parse(raw)); }
-  catch { return undefined; }
+  try {
+    const manifest = validateManifest(JSON.parse(raw));
+    if (expectedWorkspaceRoot !== undefined && manifest.workspaceRoot !== expectedWorkspaceRoot) {
+      return undefined;
+    }
+    return manifest;
+  } catch {
+    return undefined;
+  }
 }
 
 export function writeSearchCacheManifest(paths: MessageSearchCachePaths, manifest: MessageSearchCacheManifest): void {
@@ -130,25 +229,38 @@ export function writeSearchCacheManifest(paths: MessageSearchCachePaths, manifes
 }
 
 /** Ensure the isolated qmd config points strictly to this workspace's derived docsDir and inherits user model settings. */
-export function writeIsolatedQmdConfig(paths: MessageSearchCachePaths, modelsBlock?: string): void {
+export function writeIsolatedQmdConfig(paths: MessageSearchCachePaths, models?: Record<string, unknown>): void {
   ensurePrivateDir(dirname(paths.qmdConfigFile));
   ensurePrivateDir(paths.docsDir);
   ensurePrivateDir(paths.xdgCacheDir);
-  const lines = [
-    "collections:",
-    "  messages:",
-    `    path: ${JSON.stringify(paths.docsDir)}`,
-    '    pattern: "**/*.md"',
-  ];
-  if (modelsBlock?.trim()) {
-    lines.push(modelsBlock.trimEnd());
+  const configObj: Record<string, unknown> = {
+    collections: {
+      messages: {
+        path: paths.docsDir,
+        pattern: "**/*.md",
+      },
+    },
+    ...(models && Object.keys(models).length > 0 ? { models } : {}),
+  };
+  writeFileSync(paths.qmdConfigFile, formatYaml(configObj), { mode: 0o600 });
+}
+
+export function removeIsolatedQmdSqlite(paths: MessageSearchCachePaths): void {
+  for (const suffix of ["", "-wal", "-shm"]) {
+    try { rmSync(paths.qmdSqliteFile + suffix, { force: true }); } catch { /* Best-effort cleanup. */ }
   }
-  writeFileSync(paths.qmdConfigFile, lines.join("\n") + "\n", { mode: 0o600 });
 }
 
 function compactTitle(text: string): string {
   const cleaned = text.replace(/\s+/g, " ").trim();
   return cleaned.length > 80 ? cleaned.slice(0, 79) + "…" : cleaned;
+}
+
+function safeInsideDir(baseDir: string, relPath: string): string | undefined {
+  const base = resolve(baseDir);
+  const target = resolve(base, relPath);
+  if (!target.startsWith(base + sep)) return undefined;
+  return target;
 }
 
 function exchangeProjectionDocs(
@@ -170,7 +282,6 @@ function exchangeProjectionDocs(
 
   const docs: { relDocPath: string; content: string; chunk: number }[] = [];
 
-  // Chunk 0 (primary): full user inputs first so user intent dominates embedding semantics, plus opening assistant text.
   const primaryParts = [...headerLines];
   if (userText) {
     primaryParts.push("## User", "", userText, "");
@@ -185,7 +296,6 @@ function exchangeProjectionDocs(
     chunk: 0,
   });
 
-  // Additional assistant chunks for long replies, preserving archiveId/exchangeId attribution and avoiding qmd embed timeouts.
   if (assistantText.length > assistantChunkChars) {
     let offset = assistantChunkChars;
     let chunk = 1;
@@ -213,21 +323,26 @@ function exchangeProjectionDocs(
 }
 
 function removeProjectedDocs(paths: MessageSearchCachePaths, docPaths: readonly string[]) {
+  const base = resolve(paths.docsDir);
   const dirs = new Set<string>();
   for (const relDoc of docPaths) {
-    const abs = join(paths.docsDir, relDoc);
+    const abs = safeInsideDir(base, relDoc);
+    if (!abs) continue;
     try { rmSync(abs, { force: true }); } catch { /* Best-effort cleanup. */ }
     dirs.add(dirname(abs));
   }
   for (const dir of dirs) {
-    if (dir === paths.docsDir) continue;
+    if (dir === base || !dir.startsWith(base + sep)) continue;
     try {
       if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true, force: true });
     } catch { /* Directory already removed or non-empty. */ }
   }
 }
 
-/** Incrementally project workspace `.pbot/messages/` YAML archives into isolated out-of-repo Markdown chunks. */
+/**
+ * Incrementally project workspace `.pbot/messages/` YAML archives into isolated out-of-repo Markdown chunks.
+ * Returns the prepared manifest in memory without committing `manifest.json` until `qmd update` succeeds.
+ */
 export function syncMessageProjections(
   realRoot: string,
   paths: MessageSearchCachePaths,
@@ -236,11 +351,12 @@ export function syncMessageProjections(
 ): ProjectionSyncReport {
   if (rebuild) {
     try { rmSync(paths.docsDir, { recursive: true, force: true }); } catch { /* Best-effort cleanup. */ }
+    removeIsolatedQmdSqlite(paths);
   }
   ensurePrivateDir(paths.cacheDir);
   ensurePrivateDir(paths.docsDir);
 
-  const prev = rebuild ? undefined : readSearchCacheManifest(paths);
+  const prev = rebuild ? undefined : readSearchCacheManifest(paths, realRoot);
   const nextFiles: Record<string, ProjectedFileMeta> = {};
   const nextDocs: Record<string, ProjectedDocMeta> = {};
 
@@ -277,14 +393,19 @@ export function syncMessageProjections(
       removeProjectedDocs(paths, existing.docPaths);
     }
     changedFiles++;
-    const archiveDir = join(paths.docsDir, input.archive.id);
+    const archiveDir = safeInsideDir(paths.docsDir, input.archive.id);
+    requireThat(archiveDir, `无效的归档目录标识：${input.archive.id}`);
     ensurePrivateDir(archiveDir);
 
     const docPaths: string[] = [];
     for (const exchange of input.archive.exchanges) {
       const projected = exchangeProjectionDocs(input.archive, exchange);
       for (const doc of projected) {
-        writeFileSync(join(paths.docsDir, doc.relDocPath), doc.content, { mode: 0o600 });
+        const target = safeInsideDir(paths.docsDir, doc.relDocPath);
+        requireThat(target, `无效的投影文件路径：${doc.relDocPath}`);
+        const st = lstatSync(target, { throwIfNoEntry: false });
+        if (st?.isSymbolicLink()) rmSync(target, { force: true });
+        writeFileSync(target, doc.content, { mode: 0o600 });
         docPaths.push(doc.relDocPath);
         nextDocs[doc.relDocPath] = {
           archiveId: input.archive.id,
@@ -310,7 +431,6 @@ export function syncMessageProjections(
     files: nextFiles,
     docs: nextDocs,
   };
-  writeSearchCacheManifest(paths, manifest);
   return {
     changedFiles,
     removedFiles,
@@ -391,7 +511,7 @@ export function inspectMessageCacheStaleness(
 
 export function inspectMessageSearchCache(realRoot: string): MessageSearchCacheStatus {
   const paths = messageSearchCachePaths(realRoot);
-  const manifest = readSearchCacheManifest(paths);
+  const manifest = readSearchCacheManifest(paths, realRoot);
   const sqliteStat = lstatSync(paths.qmdSqliteFile, { throwIfNoEntry: false });
   const sqliteBytes = sqliteStat?.isFile() ? sqliteStat.size : 0;
   const exists = Boolean(manifest || sqliteStat);
@@ -399,6 +519,7 @@ export function inspectMessageSearchCache(realRoot: string): MessageSearchCacheS
     cacheDir: paths.cacheDir,
     exists,
     indexed: Boolean(manifest?.indexedAt && sqliteBytes > 0),
+    embedded: Boolean(manifest?.indexedAt && sqliteBytes > 0 && manifest.embedded),
     ...(manifest?.indexedAt ? { indexedAt: manifest.indexedAt } : {}),
     ...(manifest?.embedModel ? { embedModel: manifest.embedModel } : {}),
     fileCount: manifest ? Object.keys(manifest.files).length : 0,
@@ -408,11 +529,13 @@ export function inspectMessageSearchCache(realRoot: string): MessageSearchCacheS
 }
 
 /** Remove all derived message search projections and SQLite index for this workspace without touching original YAML archives. */
-export function clearMessageSearchCache(realRoot: string): { cacheDir: string; cleared: boolean } {
+export function clearMessageSearchCache(realRoot: string): Promise<{ cacheDir: string; cleared: boolean }> {
   const paths = messageSearchCachePaths(realRoot);
-  const existed = Boolean(lstatSync(paths.cacheDir, { throwIfNoEntry: false }));
-  if (existed) {
-    rmSync(paths.cacheDir, { recursive: true, force: true });
-  }
-  return { cacheDir: paths.cacheDir, cleared: existed };
+  return withSearchCacheLock(paths, () => {
+    const existed = Boolean(lstatSync(paths.cacheDir, { throwIfNoEntry: false }));
+    if (existed) {
+      rmSync(paths.cacheDir, { recursive: true, force: true });
+    }
+    return { cacheDir: paths.cacheDir, cleared: existed };
+  });
 }

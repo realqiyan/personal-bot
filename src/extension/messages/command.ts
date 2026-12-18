@@ -9,7 +9,7 @@ import {
 import { executeSearch, executeThread } from "../../tools/search/actions.js";
 import { searchInput, threadInput } from "../../tools/search/contract.js";
 
-const usage = '用法：/pbot message status | migrate [--dry-run] | search [关键词] | thread <ID> | {"query":…}';
+const usage = '用法：/pbot message status | migrate [--dry-run] | search [关键词] | thread <ID> | index [--status|--clear|--rebuild] [--no-embed] | {"query":…}';
 
 export type ParsedMessageCommand =
   | { kind: "status" }
@@ -86,6 +86,24 @@ export function parseMessageCommand(input: string | readonly string[]): ParsedMe
   if (sub === "thread") {
     return { kind: "thread", input: parseJsonObjectOrThreadId(rest.join(" ")) };
   }
+  if (sub === "index") {
+    let status = false;
+    let clear = false;
+    let rebuild = false;
+    let noEmbed = false;
+    for (const token of rest) {
+      if (token === "--status") status = true;
+      else if (token === "--clear") clear = true;
+      else if (token === "--rebuild") rebuild = true;
+      else if (token === "--no-embed") noEmbed = true;
+      else throw new Error(usage);
+    }
+    requireThat([status, clear, rebuild].filter(Boolean).length <= 1, "index 的 --status、--clear、--rebuild 不能同时使用。");
+    if (status || clear) requireThat(!noEmbed, "index 的 --no-embed 不能与 --status 或 --clear 同时使用。");
+    if (status) return { kind: "index", mode: "status" };
+    if (clear) return { kind: "index", mode: "clear" };
+    return { kind: "index", mode: "sync", rebuild, embed: !noEmbed };
+  }
   throw new Error(usage);
 }
 
@@ -101,8 +119,11 @@ export async function runMessageCommand(
 ) {
   const { root } = workspace;
   signal.throwIfAborted();
-  requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
   const command = typeof argument === "string" ? parseMessageCommand(argument) : argument;
+  const allowWhenMessagesDisabled = command.kind === "index" && (command.mode === "status" || command.mode === "clear");
+  if (!allowWhenMessagesDisabled) {
+    requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
+  }
   switch (command.kind) {
     case "status":
       return inspectWorkspaceMessages(root);

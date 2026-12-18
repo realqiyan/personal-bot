@@ -18,6 +18,7 @@ import {
   messageSearchCachePaths,
   readSearchCacheManifest,
   syncMessageProjections,
+  withSearchCacheLock,
   writeIsolatedQmdConfig,
   writeSearchCacheManifest,
   type ArchiveProjectionInput,
@@ -63,7 +64,7 @@ export interface MessageIndexSyncResult {
   warnings: string[];
 }
 
-function readUserQmdModels(indexName?: string): { modelsBlock?: string; embedModel?: string } {
+function readUserQmdModels(indexName?: string): { models?: Record<string, unknown>; embedModel?: string } {
   const configHome = process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config");
   const name = indexName?.trim() || "index";
   const cfgPath = join(configHome, "qmd", `${name}.yml`);
@@ -71,19 +72,18 @@ function readUserQmdModels(indexName?: string): { modelsBlock?: string; embedMod
   try { raw = readFileSync(cfgPath, "utf8"); }
   catch { return {}; }
 
-  let embedModel: string | undefined;
   try {
     const parsed = parseYaml(raw);
-    if (object(parsed) && object(parsed.models) && typeof parsed.models.embed === "string" && parsed.models.embed.trim()) {
-      embedModel = parsed.models.embed.trim();
-    }
-  } catch { /* Fall back to raw text slice below if needed. */ }
-
-  const match = /(?:^|\r?\n)(models:\r?\n(?:[ \t]+[^\r\n]*\r?\n?)*)/.exec(raw);
-  return {
-    ...(match?.[1] ? { modelsBlock: match[1].trimEnd() } : {}),
-    ...(embedModel ? { embedModel } : {}),
-  };
+    if (!object(parsed) || !object(parsed.models)) return {};
+    const models = parsed.models as Record<string, unknown>;
+    const embedModel = typeof models.embed === "string" && models.embed.trim() ? models.embed.trim() : undefined;
+    return {
+      models,
+      ...(embedModel ? { embedModel } : {}),
+    };
+  } catch {
+    return {};
+  }
 }
 
 function isolatedQmdEnv(paths: MessageSearchCachePaths): NodeJS.ProcessEnv {
@@ -173,7 +173,6 @@ function classifyExchangeSpeaker(
   if (userHits.length) return { speaker: "user", matchedTokens };
   if (asstHits.length) return { speaker: "assistant", matchedTokens };
   if (titleHits.length) return { speaker: "title", matchedTokens };
-  // Pure semantic paraphrase match (no literal token overlap): attribute to user when user input is present.
   return { speaker: userLower ? "user" : "assistant", matchedTokens: [] };
 }
 
@@ -187,90 +186,107 @@ export async function syncWorkspaceMessageIndex(
   const startedAt = Date.now();
   const realRoot = realpathSync(root);
   const paths = messageSearchCachePaths(realRoot);
-  const searchConfig = readWorkspaceSearchConfigSync(realRoot);
-  const { modelsBlock, embedModel } = readUserQmdModels(searchConfig.qmdIndex);
 
-  const files = workspaceMessageFiles(realRoot);
-  const warnings: string[] = [];
-  const listed = files.listWithPaths();
-  warnings.push(...files.warnings);
-
-  const inputs: ArchiveProjectionInput[] = [];
-  for (const { archive, relPath } of listed) {
+  return withSearchCacheLock(paths, async () => {
     signal?.throwIfAborted();
-    const st = lstatSync(join(files.directory, relPath), { throwIfNoEntry: false });
-    if (!st || !st.isFile() || st.isSymbolicLink()) continue;
-    inputs.push({ relPath, mtimeMs: st.mtimeMs, size: st.size, archive });
-  }
+    const searchConfig = readWorkspaceSearchConfigSync(realRoot);
+    const { models, embedModel } = readUserQmdModels(searchConfig.qmdIndex);
 
-  writeIsolatedQmdConfig(paths, modelsBlock);
-  const projection = syncMessageProjections(realRoot, paths, inputs, rebuild);
+    const files = workspaceMessageFiles(realRoot);
+    const warnings: string[] = [];
+    const listed = files.listWithPaths();
+    warnings.push(...files.warnings);
 
-  const sqliteBefore = lstatSync(paths.qmdSqliteFile, { throwIfNoEntry: false });
-  const needsUpdate = rebuild || !sqliteBefore || projection.changedFiles > 0 || projection.removedFiles > 0;
-  let embedded = Boolean(!rebuild && !needsUpdate && projection.manifest.embedded);
-
-  if (needsUpdate) {
-    const upd = await runCommandAsync("qmd", ["update"], {
-      cwd: paths.cacheDir,
-      env: isolatedQmdEnv(paths),
-      timeoutMs: qmdUpdateTimeoutMs,
-      maxBuffer: maxBufferBytes,
-      ...(signal ? { signal } : {}),
-    });
-    if (upd.error || upd.status !== 0) {
-      throw new Error(`消息索引更新失败（qmd update）：${upd.error || upd.stderr.trim() || `exit ${upd.status}`}`);
+    const inputs: ArchiveProjectionInput[] = [];
+    for (const { archive, relPath } of listed) {
+      signal?.throwIfAborted();
+      const st = lstatSync(join(files.directory, relPath), { throwIfNoEntry: false });
+      if (!st || !st.isFile() || st.isSymbolicLink()) continue;
+      inputs.push({ relPath, mtimeMs: st.mtimeMs, size: st.size, archive });
     }
-  }
 
-  const needsEmbed = embed && projection.totalDocs > 0 && (needsUpdate || !projection.manifest.embedded);
-  if (needsEmbed) {
-    const embedArgs = rebuild
-      ? ["embed", "-f", "--max-docs-per-batch", String(qmdEmbedBatchDocs)]
-      : ["embed", "--max-docs-per-batch", String(qmdEmbedBatchDocs)];
-    const emb = await runCommandAsync("qmd", embedArgs, {
-      cwd: paths.cacheDir,
-      env: isolatedQmdEnv(paths),
-      timeoutMs: qmdEmbedTimeoutMs,
-      maxBuffer: maxBufferBytes,
-      ...(signal ? { signal } : {}),
-    });
-    if (!emb.error && emb.status === 0) {
-      embedded = true;
-    } else {
-      embedded = false;
-      warnings.push(`消息向量化未完成（已保留 BM25 索引）：${(emb.error || emb.stderr.trim() || `exit ${emb.status}`).slice(0, 200)}`);
+    const prevManifest = rebuild ? undefined : readSearchCacheManifest(paths, realRoot);
+    writeIsolatedQmdConfig(paths, models);
+    const projection = syncMessageProjections(realRoot, paths, inputs, rebuild);
+
+    const sqliteBefore = lstatSync(paths.qmdSqliteFile, { throwIfNoEntry: false });
+    const needsUpdate = rebuild || !sqliteBefore || !prevManifest?.indexedAt || projection.changedFiles > 0 || projection.removedFiles > 0;
+    const embedModelChanged = Boolean(embed && embedModel && prevManifest?.embedModel && prevManifest.embedModel !== embedModel);
+    const needsEmbed = embed && projection.totalDocs > 0 && (needsUpdate || !prevManifest?.embedded || embedModelChanged);
+
+    if (needsUpdate) {
+      const upd = await runCommandAsync("qmd", ["update"], {
+        cwd: paths.cacheDir,
+        env: isolatedQmdEnv(paths),
+        timeoutMs: qmdUpdateTimeoutMs,
+        maxBuffer: maxBufferBytes,
+        ...(signal ? { signal } : {}),
+      });
+      if (upd.error || upd.status !== 0) {
+        throw new Error(`消息索引更新失败（qmd update）：${upd.error || upd.stderr.trim() || `exit ${upd.status}`}`);
+      }
     }
-  }
 
-  const indexedManifest = {
-    ...projection.manifest,
-    indexedAt: new Date().toISOString(),
-    embedded,
-    ...(embedModel ? { embedModel } : {}),
-  };
-  writeSearchCacheManifest(paths, indexedManifest);
+    // Commit manifest only AFTER `qmd update` succeeds so failed/aborted updates never advance the watermark.
+    const postUpdateEmbedded = needsEmbed ? false : Boolean(prevManifest?.embedded && !needsUpdate);
+    const postUpdateEmbedModel = postUpdateEmbedded ? prevManifest?.embedModel : undefined;
+    writeSearchCacheManifest(paths, {
+      ...projection.manifest,
+      indexedAt: new Date().toISOString(),
+      embedded: postUpdateEmbedded,
+      ...(postUpdateEmbedModel ? { embedModel: postUpdateEmbedModel } : {}),
+    });
 
-  const sqliteAfter = lstatSync(paths.qmdSqliteFile, { throwIfNoEntry: false });
-  return {
-    cacheDir: paths.cacheDir,
-    changedFiles: projection.changedFiles,
-    removedFiles: projection.removedFiles,
-    totalFiles: inputs.length,
-    totalDocs: projection.totalDocs,
-    embedded,
-    ...(embedModel ? { embedModel } : {}),
-    sqliteBytes: sqliteAfter?.isFile() ? sqliteAfter.size : 0,
-    durationMs: Date.now() - startedAt,
-    warnings: [...new Set(warnings)],
-  };
+    let embedded = postUpdateEmbedded;
+    let activeEmbedModel = postUpdateEmbedModel;
+    if (needsEmbed) {
+      const forceEmbed = rebuild || embedModelChanged;
+      const embedArgs = forceEmbed
+        ? ["embed", "-f", "--max-docs-per-batch", String(qmdEmbedBatchDocs)]
+        : ["embed", "--max-docs-per-batch", String(qmdEmbedBatchDocs)];
+      const emb = await runCommandAsync("qmd", embedArgs, {
+        cwd: paths.cacheDir,
+        env: isolatedQmdEnv(paths),
+        timeoutMs: qmdEmbedTimeoutMs,
+        maxBuffer: maxBufferBytes,
+        ...(signal ? { signal } : {}),
+      });
+      if (!emb.error && emb.status === 0) {
+        embedded = true;
+        activeEmbedModel = embedModel;
+        writeSearchCacheManifest(paths, {
+          ...projection.manifest,
+          indexedAt: new Date().toISOString(),
+          embedded: true,
+          ...(activeEmbedModel ? { embedModel: activeEmbedModel } : {}),
+        });
+      } else {
+        embedded = false;
+        warnings.push(`消息向量化未完成（已保留 BM25 索引）：${(emb.error || emb.stderr.trim() || `exit ${emb.status}`).slice(0, 200)}`);
+      }
+    }
+
+    const sqliteAfter = lstatSync(paths.qmdSqliteFile, { throwIfNoEntry: false });
+    return {
+      cacheDir: paths.cacheDir,
+      changedFiles: projection.changedFiles,
+      removedFiles: projection.removedFiles,
+      totalFiles: inputs.length,
+      totalDocs: projection.totalDocs,
+      embedded,
+      ...(activeEmbedModel ? { embedModel: activeEmbedModel } : {}),
+      sqliteBytes: sqliteAfter?.isFile() ? sqliteAfter.size : 0,
+      durationMs: Date.now() - startedAt,
+      warnings: [...new Set(warnings)],
+    };
+  });
 }
 
 export function inspectWorkspaceMessageIndex(root: string): MessageSearchCacheStatus {
   return inspectMessageSearchCache(realpathSync(root));
 }
 
-export function clearWorkspaceMessageIndex(root: string): { cacheDir: string; cleared: boolean } {
+export function clearWorkspaceMessageIndex(root: string): Promise<{ cacheDir: string; cleared: boolean }> {
   return clearMessageSearchCache(realpathSync(root));
 }
 
@@ -278,7 +294,8 @@ export function clearWorkspaceMessageIndex(root: string): { cacheDir: string; cl
  * Isolated qmd semantic + BM25 message backend with zero-lag hot-tail lexical merge:
  * - Falls back transparently to `lexicalMessageBackend` when `exact: true`, `search.engine === "rg"`,
  *   no isolated index has been built yet, or `qmd` is unavailable.
- * - Filters out deleted/modified stale archives from qmd hits and merges real-time lexical matches
+ * - Uses `qmd query` only when embeddings were built (`manifest.embedded === true`), otherwise calls `qmd search` directly.
+ * - Filters out deleted/modified stale archives from qmd hits and merges normalized real-time lexical matches
  *   from newly written YAML files since the last index watermark.
  */
 export const qmdMessageBackend: MessageSearchBackend = {
@@ -294,7 +311,7 @@ export const qmdMessageBackend: MessageSearchBackend = {
     }
 
     const paths = messageSearchCachePaths(request.realRoot);
-    const manifest = readSearchCacheManifest(paths);
+    const manifest = readSearchCacheManifest(paths, request.realRoot);
     const sqliteStat = lstatSync(paths.qmdSqliteFile, { throwIfNoEntry: false });
     if (!manifest?.indexedAt || !sqliteStat?.isFile() || sqliteStat.size === 0) {
       return lexicalMessageBackend.search(request);
@@ -308,7 +325,7 @@ export const qmdMessageBackend: MessageSearchBackend = {
     // 1. Fast stat-only watermark check (<2ms) to detect hot-tail edits and deletions.
     const staleness = inspectMessageCacheStaleness(files.directory, manifest);
 
-    // 2. Run isolated qmd query (with BM25 fallback) in parallel with hot-tail lexical scan on modified/new YAMLs.
+    // 2. Run isolated qmd (query if embedded, search if BM25-only) in parallel with hot-tail lexical scan.
     const hotTailPromise = staleness.staleFiles.length > 0
       ? Promise.resolve().then(() => {
         const staleLocated = files.listWithPaths(request.host, staleness.staleFiles);
@@ -319,14 +336,19 @@ export const qmdMessageBackend: MessageSearchBackend = {
 
     const [qmdAttempt, hotTail] = await Promise.all([
       (async (): Promise<{ ok: true; engine: "qmd-query" | "qmd-search"; hits: { relDocPath: string; score: number }[] } | { ok: false; reason: string }> => {
-        const hybrid = await runIsolatedQmd(paths, "query", request.query, request.signal);
-        if (hybrid.ok) return { ok: true, engine: "qmd-query", hits: hybrid.hits };
-        const bm25 = await runIsolatedQmd(paths, "search", request.query, request.signal);
-        if (bm25.ok) {
-          warnings.push(`消息语义检索（qmd query）不可用，已降级为 qmd search：${hybrid.reason}`);
-          return { ok: true, engine: "qmd-search", hits: bm25.hits };
+        if (manifest.embedded) {
+          const hybrid = await runIsolatedQmd(paths, "query", request.query, request.signal);
+          if (hybrid.ok) return { ok: true, engine: "qmd-query", hits: hybrid.hits };
+          const bm25 = await runIsolatedQmd(paths, "search", request.query, request.signal);
+          if (bm25.ok) {
+            warnings.push(`消息语义检索（qmd query）不可用，已降级为 qmd search：${hybrid.reason}`);
+            return { ok: true, engine: "qmd-search", hits: bm25.hits };
+          }
+          return { ok: false, reason: hybrid.reason };
         }
-        return { ok: false, reason: hybrid.reason };
+        const bm25 = await runIsolatedQmd(paths, "search", request.query, request.signal);
+        if (bm25.ok) return { ok: true, engine: "qmd-search", hits: bm25.hits };
+        return { ok: false, reason: bm25.reason };
       })(),
       hotTailPromise,
     ]);
@@ -343,10 +365,18 @@ export const qmdMessageBackend: MessageSearchBackend = {
     const locatedByArchiveId = new Map<string, LocatedMessageArchive>(hotTail.locatedByArchiveId);
     const bestByExchange = new Map<string, MessageBackendCandidate>();
 
-    // Seed with hot-tail real-time lexical matches (guarantees zero lag for brand-new overrides).
+    // Map archiveId -> relPath from manifest for direct reads without scanning date buckets.
+    const relPathByArchiveId = new Map<string, string>();
+    for (const [relPath, fileMeta] of Object.entries(manifest.files)) {
+      relPathByArchiveId.set(fileMeta.archiveId, relPath);
+    }
+
+    // Seed with normalized hot-tail lexical matches (calibrated to qmd's <=1.45 scale).
     for (const candidate of hotTail.candidates) {
-      const prev = bestByExchange.get(candidate.exchangeId);
-      if (!prev || candidate.score > prev.score) bestByExchange.set(candidate.exchangeId, candidate);
+      const normalizedScore = Math.min(1.45, Number((candidate.score * 0.55).toFixed(4)));
+      const normalized: MessageBackendCandidate = { ...candidate, score: normalizedScore };
+      const prev = bestByExchange.get(normalized.exchangeId);
+      if (!prev || normalized.score > prev.score) bestByExchange.set(normalized.exchangeId, normalized);
     }
 
     // Merge non-stale, non-deleted qmd hits verified against current YAML archives.
@@ -360,7 +390,8 @@ export const qmdMessageBackend: MessageSearchBackend = {
 
       let located = locatedByArchiveId.get(meta.archiveId);
       if (!located) {
-        located = files.readWithPath(meta.archiveId);
+        const knownRelPath = relPathByArchiveId.get(meta.archiveId);
+        located = knownRelPath ? files.listWithPaths(undefined, [knownRelPath])[0] : files.readWithPath(meta.archiveId);
         if (!located) continue;
         locatedByArchiveId.set(meta.archiveId, located);
       }
