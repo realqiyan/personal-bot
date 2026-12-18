@@ -35,7 +35,7 @@ Run `pbot status` in the workspace root shown in your session context as `worksp
 | Task | Where to start |
 | --- | --- |
 | Resume a project | Look up the project name in `AGENTS.md` at the workspace root and open the linked project. If it has no entry, search by topic or deliverable name. |
-| Find a previous decision or quotation | In Pi or dsh, use `pbot_history` with `search`, then `read`. In other hosts, use `history_search` with a keyword and pass a matching `id` to `history_read`. From a terminal, use `pbot history search "review decision" --dimension raw`, pick the exchange by date, then read it with `pbot history read <id>`. Run `pbot history summary` to generate summaries. [History and summaries](docs/guides/history.md) |
+| Search workspace knowledge and past conversations | Use `workspace_search` in any host (or `pbot search "review decision"` from a terminal) to search workspace documents via `qmd query` / `rg` and message YAML archives under `.pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml`, then read matched files directly by returned path and line number. [Search and messages](docs/guides/messages.md) |
 | Use a shared MCP tool | In Pi or dsh, call the tool listed by the host. In other hosts, use `shared_tool_discover` to list servers, specify `server` to see its tools and parameters, then use `shared_tool_call`. Run `pbot mcp list` to see which servers the workspace has registered. [Connect a shared MCP server](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson) |
 | Share a reusable procedure | Save a Personal Bot workspace skill in `.pbot/skills/<name>/SKILL.md`. File deliverables under the linked project according to its instructions. [Workspace skills and tools](docs/guides/capabilities.md) |
 
@@ -52,10 +52,10 @@ Use `worker_discover({"target":"backends"})` to check local targets. To set up a
 
 ## Configure, upgrade, or disable
 
-- Set `prompts`, `skills`, `mcp`, `history`, or `workers` under `features` in `.pbot/config.json` to turn individual features on or off. Each defaults to `true`. Set `"enabled": false` to disable Personal Bot in this workspace and keep its materials. [Workspace configuration](docs/guides/workspace-configuration.md)
+- Set `prompts`, `skills`, `mcp`, `messages`, `workers`, or `search` under `features` in `.pbot/config.json` to turn individual features on or off. Each defaults to `true`. Set `"enabled": false` to disable Personal Bot in this workspace and keep its materials. [Workspace configuration](docs/guides/workspace-configuration.md)
 - Run `pbot doctor` to inspect the workspace and host installations. Run `pbot upgrade` to update the CLI and installed plugins. Use `--hosts` to select which hosts to update, for example `pbot upgrade --hosts codex`. [Upgrade options](docs/guides/workspace-configuration.md#安装与统一升级多宿主插件)
 
-For the default installation, run the removal commands from the same workspace. If you selected a different scope or dsh profile, use it for removal. Workspace materials and local history stay in the workspace.
+For the default installation, run the removal commands from the same workspace. If you selected a different scope or dsh profile, use it for removal. Workspace materials and archived messages stay in the workspace.
 
 | Component | Removal |
 | --- | --- |

@@ -12,7 +12,7 @@
 
 ### CLI 解析与发现
 
-`AcpHarnessAdapter.cli` 声明目标是原生 ACP 程序，或给出适配器调用的 CLI 名称、路径变量和可选的自带程序定位方法。无此声明的自定义后端沿用自己的启动命令。[启动参数解析](../../src/integrations/acp/launch.ts)在模型探测、实例创建和历史摘要中共用[同一选择规则](../../src/integrations/acp/cli.ts)。选择外部 CLI 后，仅把它的绝对路径合入已有的环境覆盖。恢复时复用该路径，未记录路径的实例按相同规则解析。Pi 的受管入口将实际 CLI 传给启动脚本，模型探测直接使用该 CLI。
+`AcpHarnessAdapter.cli` 声明目标是原生 ACP 程序，或给出适配器调用的 CLI 名称、路径变量和可选的自带程序定位方法。无此声明的自定义后端沿用自己的启动命令。[启动参数解析](../../src/integrations/acp/launch.ts)在模型探测和实例创建中共用[同一选择规则](../../src/integrations/acp/cli.ts)。选择外部 CLI 后，仅把它的绝对路径合入已有的环境覆盖。恢复时复用该路径，未记录路径的实例按相同规则解析。Pi 的受管入口将实际 CLI 传给启动脚本，模型探测直接使用该 CLI。
 
 只有 `worker_discover` 的 `backends` 查询会读取 CLI 版本。Node 脚本与 npm 包的 `bin` 入口匹配时读取该包版本。需要执行 `--version` 时，pbot 独立地从宿主环境和默认适配器定位 CLI，核对路径一致且在工作区之外，再用受限环境查询。工作区单独指定的程序不会因版本查询而执行。自带程序的路径由适配器按其安装布局定位，仅供诊断。诊断失败不改变启动选择。[使用说明](../guides/workspace-configuration.md#选择目标-cli)
 

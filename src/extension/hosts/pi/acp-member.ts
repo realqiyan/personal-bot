@@ -11,7 +11,7 @@ import { authorizeMutation } from "../../../services/workspace/workspace-files.j
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import { requireThat } from "../../../common/validation.js";
 
-const isBlockedTool = (name: string) => name === "pbot_history" || isMcpWorkerTool(name);
+const isBlockedTool = (name: string) => name === "workspace_search" || isMcpWorkerTool(name);
 
 /** Member resources and authoritative final answers; ACP owns input delivery. */
 export default async function piAcpMember(pi: ExtensionAPI) {

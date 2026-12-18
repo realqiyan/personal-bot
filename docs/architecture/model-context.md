@@ -6,7 +6,7 @@
 
 宿主把已绑定的根目录传给 `readWorkspaceConfig(root)`。服务只读该目录的 `.pbot/config.json`，返回路径、文件是否存在、启用状态、已校验的设置，以及读取失败时的错误。只有有效对象且 `enabled === true` 时启用。缺失与停用都关闭工作区功能，错误还可由状态命令查看。各入口共享 [配置模型](../../src/model/workspace-config.ts) 和 [配置读取与默认值解析](../../src/services/workspace/workspace-config.ts)。
 
-启用后，`prompts`、`skills`、`mcp`、`history` 和 `workers` 的有效默认值均为 `true`。宿主按有效值挂载各项能力。MCP 调用还会重新读取配置，检查本次访问。配置示例、`init` 写入格式及重新加载方法见[工作区配置](../guides/workspace-configuration.md)。
+启用后，`prompts`、`skills`、`mcp`、`messages`、`search` 和 `workers` 的有效默认值均为 `true`。宿主按有效值挂载各项能力。MCP 调用还会重新读取配置，检查本次访问。配置示例、`init` 写入格式及重新加载方法见[工作区配置](../guides/workspace-configuration.md)。
 
 | 归属 | 内容与写入时机 |
 | --- | --- |
@@ -23,12 +23,12 @@
 | 内容 | 加载条件与来源 |
 | --- | --- |
 | 工作区说明 | 支持原生发现的宿主自行加载根目录的 `AGENTS.md`。对其他宿主，Personal Bot 在 `prompts` 开启时补入根文件。该开关也控制包内约定、角色和工作区的 `agents/coordinator.md` 或 `agents/general-purpose.md` 职责补充 |
-| 主会话成员与历史提示 | `workers` 开启时，协调者角色附上有效 worker 模板的名称、ID 和职责。创建参数在派发时查询。内置宿主在 `history` 开启时附上摘要命令。worker 只接收专家角色 |
+| 主会话成员提示 | `workers` 开启时，协调者角色附上有效 worker 模板的名称、ID 和职责。创建参数在派发时查询。worker 只接收专家角色 |
 | 工作区技能 | `skills` 控制 `.pbot/skills/<name>/SKILL.md` 的发现。支持 `.agents/skills/` 的宿主还可自行发现用户技能。Claude Code 与未声明原生发现的标准 ACP harness 通过索引取得这些技能 |
 | 技能索引 | 索引记录 YAML frontmatter 中的 `name`、`description` 和正文路径。工作区路径相对 `workspaceRoot`，包内路径为绝对路径。插件的原生技能入口按本次会话索引读取同名正文，工作区的同名条目优先于包内方法 |
 | 环境标识 | `host`、`workspaceRoot`、`resourceRoot` 指明上下文的宿主、资料根和包内资源根 |
 
-`prompts` 与 `skills` 可独立启用。即使关闭角色注入，插件启动 hook 仍可提供技能索引和适用的历史维护提醒。摘要后端的专用提示仅在历史服务生成摘要时使用。
+`prompts` 与 `skills` 可独立启用。即使关闭角色注入，插件启动 hook 仍可提供技能索引和适用的消息归档迁移提醒。
 
 ## 协调者加载时机
 
@@ -40,7 +40,7 @@
 | Codex、Qoder CLI | Codex 使用事件目录。Qoder 优先使用 `QODER_PROJECT_DIR`，其次使用 `PBOT_WORKSPACE_ROOT`，再回退到事件目录。主会话在 `SessionStart`（含恢复与压缩）刷新上下文，根指令由宿主加载 |
 | Antigravity | 显式 `PBOT_WORKSPACE_ROOT` 或唯一工作区用于绑定。载荷缺少工作区列表时使用事件目录。`SessionStart` 通过 `injectSteps` 注入角色和索引。宿主负责根指令 |
 
-Claude Code、Codex 和 Qoder 带 `agent_id` 的事件跳过协调者注入；`resume` 与 `compact` 的 `SessionStart` 会刷新角色提示和技能索引，但不重复附加历史维护提醒。运行中的 Pi/dsh 主会话在提示段刷新时看到修改后的材料和模板。插件宿主在新会话或恢复会话时读取，派发时可用 `worker_discover` 获取最新模板。
+Claude Code、Codex 和 Qoder 带 `agent_id` 的事件跳过协调者注入；`resume` 与 `compact` 的 `SessionStart` 会刷新角色提示和技能索引，但不重复附加消息维护提醒。运行中的 Pi/dsh 主会话在提示段刷新时看到修改后的材料和模板。插件宿主在新会话或恢复会话时读取，派发时可用 `worker_discover` 获取最新模板。
 
 ## ACP worker 的执行目录
 

@@ -3,8 +3,8 @@ import { packageVersion } from "../../common/version.js";
 import { requireThat } from "../../common/validation.js";
 import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
 import type { PluginHostAdapter } from "../../model/plugin-host.js";
-import { recordHistoryCapture } from "../../services/history/history-capture.js";
-import { historyStartupNotices } from "../../services/history/summary-runner.js";
+import { recordMessageCapture } from "../../services/messages/message-capture.js";
+import { messageStartupNotices } from "../../services/messages/message-migrate.js";
 import { readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { initializeWorkspace } from "../../services/workspace/workspace-preparation.js";
@@ -47,19 +47,34 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
   const root = await adapter.resolveRoot(event.cwd, event.raw);
   if (!root) return adapter.formatPass(payload);
   const configuration = await readWorkspaceConfig(root);
-  if (!configuration.enabled) return adapter.formatPass(payload);
+  if (!configuration.enabled) {
+    if (configuration.error && event.kind === "inject-context" && event.isSessionStart) {
+      const context = await loadWorkspaceContext({
+        host: adapter.host,
+        root,
+        role: event.role,
+        coordinatorPrompt: null,
+        includePrompts: false,
+        includeRootAgents: false,
+        workspaceSkills: [],
+        notices: [`Personal Bot 工作区配置错误，功能已停用：${configuration.error}`],
+      });
+      return adapter.formatContext(event, context);
+    }
+    return adapter.formatPass(payload);
+  }
   if (replay) {
     const code = await replay(root);
     if (code !== undefined) return code;
   }
   const features = workspaceFeatures(configuration);
-  if (features.history && adapter.extractHistory) {
+  if (features.messages && adapter.extractMessages) {
     try {
-      const capture = await adapter.extractHistory(event);
-      if (capture) await recordHistoryCapture(root, adapter.host, capture);
-    } catch (error) { console.warn(`[personal-bot] 历史归档失败：${error}`); }
+      const capture = await adapter.extractMessages(event);
+      if (capture) await recordMessageCapture(root, adapter.host, capture);
+    } catch (error) { console.warn(`[personal-bot] 消息归档失败：${error}`); }
   }
-  if (event.kind === "record-history") return adapter.formatPass(payload);
+  if (event.kind === "record-message") return adapter.formatPass(payload);
   const includePrompts = features.prompts && !event.noticesOnly;
   const includeSkills = features.skills && !event.noticesOnly;
   const workspaceSkills = includeSkills ? await discoverManagedWorkspaceSkills(root) : [];
@@ -72,14 +87,14 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
       if (!existing.has(skill.name)) workspaceSkills.push(skill);
     }
   }
-  const notices = event.isSessionStart && features.history ? [...historyStartupNotices(root)] : [];
+  const notices = event.isSessionStart && features.messages ? [...messageStartupNotices(root)] : [];
   if (!includePrompts && !workspaceSkills.length && !notices.length) return adapter.formatPass(payload);
   const context = await loadWorkspaceContext({
     host: adapter.host,
     root,
     role: event.role,
     ...(features.workers ? { readWorkerTemplates } : {}),
-    coordinatorPrompt: adapter.coordinatorPrompt ?? (features.history ? "plugin-coordinator.md" : null),
+    coordinatorPrompt: adapter.coordinatorPrompt ?? null,
     includePrompts,
     includeRootAgents: includePrompts && !adapter.nativeRootAgents,
     ...(event.localRoleOnly ? { localRoleOnly: true } : {}),

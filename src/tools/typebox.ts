@@ -1,1 +1,1 @@
-export { Array, Boolean, Integer, Literal, Null, Object, Optional, String, Union, Unknown } from "typebox";
+export { Array, Boolean, Integer, Literal, Null, Number, Object, Optional, String, Union, Unknown } from "typebox";

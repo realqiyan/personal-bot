@@ -1,13 +1,13 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-api-remotes/client";
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
-import { historyPageLimits } from "../../model/history.js";
+import { messagePageLimits } from "../../model/message.js";
 import { object, json } from "../../common/json.js";
 import { block, details, element, empty, facts, field, group, note, pageTitle, record, rows, select, text, time } from "./elements.js";
 import { managementStyles } from "./styles.js";
 import type {} from "./remote.js";
 
-/** The view owns workspace and history queries. Accepted commands belong to the server workspace. */
+/** The view owns workspace and message queries. Accepted commands belong to the server workspace. */
 export function showManagement(ctx: Context, parentSessionId: SessionId) {
   const opener = document.activeElement, dialog = element("dialog"), style = element("style");
   dialog.className = "pbot-management"; dialog.setAttribute("aria-label", "Personal Bot 工作台"); style.textContent = managementStyles;
@@ -20,7 +20,7 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
   main.append(notice); footer.append(connection); shell.append(nav, main, footer); dialog.prepend(style);
   const lifetime = new AbortController(); let closed = false, timer: number | undefined, tab = "status";
   let snapshot: Record<string, unknown> | undefined;
-  let snapshotRevision = 0, historyRevision = 0, pollError = false;
+  let snapshotRevision = 0, messageRevision = 0, pollError = false;
   const sections = new Map<string, HTMLElement>(), tabs = new Map<string, HTMLButtonElement>();
 
   function inform(message: string, tone = "info") {
@@ -72,7 +72,7 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
     activate(id);
     control.focus();
   });
-  async function query(method: "snapshot" | "history", input?: unknown) {
+  async function query(method: "snapshot" | "messages", input?: unknown) {
     lifetime.signal.throwIfAborted();
     const result = await ctx.remote.pbot[method](json({ parentSessionId, ...(input === undefined ? {} : { input }) }), lifetime.signal);
     if (!result.ok) throw new Error(result.error.message);
@@ -93,73 +93,73 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
   const initializeButton = button(materials, "准备目录", initializeWorkspace);
   const diagnostic = details(status, "环境详情"), statusBody = block(""); statusBody.classList.add("pbot-raw"); diagnostic.append(statusBody);
 
-  const history = section("history", "历史"); pageTitle(history, "历史");
-  const historyTab = tabs.get("history")!;
-  enabled(historyTab, false);
-  const searchForm = form(history); searchForm.className = "pbot-search";
-  const historyQuery = field(searchForm, "关键词"), host = select(searchForm, "来源", [["", "全部"], ["pi", "Pi"], ["dsh", "dsh"], ["claude", "Claude Code"], ["antigravity", "Antigravity"], ["codex", "Codex"], ["qoder", "Qoder CLI"]]);
-  historyQuery.placeholder = "留空查看最近会话"; submit(searchForm, "查询", () => searchHistory());
-  const dateFilters = details(history, "时间范围"), dateGrid = group(dateFilters, "pbot-grid");
-  const historyFrom = field(dateGrid, "开始时间"), historyTo = field(dateGrid, "结束时间");
-  for (const input of [historyFrom, historyTo]) input.type = "datetime-local";
-  const historyBody = group(history, "pbot-history-results"), historyPaging = group(history, "pbot-pagination"), historyNode = group(history, "pbot-card"); historyNode.hidden = true;
-  historyBody.append(empty("查询历史", "输入关键词，或留空查看最近会话。"));
-  let historySearch: Record<string, unknown> = {};
+  const messages = section("messages", "消息"); pageTitle(messages, "消息");
+  const messagesTab = tabs.get("messages")!;
+  enabled(messagesTab, false);
+  const searchForm = form(messages); searchForm.className = "pbot-search";
+  const messageQuery = field(searchForm, "关键词"), host = select(searchForm, "来源", [["", "全部"], ["pi", "Pi"], ["dsh", "dsh"], ["claude", "Claude Code"], ["antigravity", "Antigravity"], ["codex", "Codex"], ["qoder", "Qoder CLI"]]);
+  messageQuery.placeholder = "留空查看最近会话"; submit(searchForm, "查询", () => searchMessages());
+  const dateFilters = details(messages, "时间范围"), dateGrid = group(dateFilters, "pbot-grid");
+  const messageFrom = field(dateGrid, "开始时间"), messageTo = field(dateGrid, "结束时间");
+  for (const input of [messageFrom, messageTo]) input.type = "datetime-local";
+  const messageBody = group(messages, "pbot-message-results"), messagePaging = group(messages, "pbot-pagination"), messageNode = group(messages, "pbot-card"); messageNode.hidden = true;
+  messageBody.append(empty("查询消息", "输入关键词，或留空查看最近会话。"));
+  let messageSearch: Record<string, unknown> = {};
   function warnings(parent: HTMLElement, values: unknown) {
     if (Array.isArray(values)) for (const warning of values) if (warning) parent.append(element("p", text(warning), "pbot-warning"));
   }
-  async function searchHistory(offset = 0, keepFilters = false) {
-    if (!keepFilters) historySearch = {
-      query: historyQuery.value,
+  async function searchMessages(offset = 0, keepFilters = false) {
+    if (!keepFilters) messageSearch = {
+      query: messageQuery.value,
       ...(host.value ? { host: host.value } : {}),
-      ...(historyFrom.value ? { from: new Date(historyFrom.value).toISOString() } : {}),
-      ...(historyTo.value ? { to: new Date(historyTo.value).toISOString() } : {}),
+      ...(messageFrom.value ? { from: new Date(messageFrom.value).toISOString() } : {}),
+      ...(messageTo.value ? { to: new Date(messageTo.value).toISOString() } : {}),
     };
-    const revision = ++historyRevision, data = await query("history", { action: "search", ...historySearch, offset });
-    if (revision !== historyRevision) return;
-    historyNode.hidden = true; historyBody.replaceChildren(note(`共 ${data.total} 项`)); warnings(historyBody, data.warnings); historyPaging.replaceChildren();
+    const revision = ++messageRevision, data = await query("messages", { action: "search", ...messageSearch, offset });
+    if (revision !== messageRevision) return;
+    messageNode.hidden = true; messageBody.replaceChildren(note(`共 ${data.total} 项`)); warnings(messageBody, data.warnings); messagePaging.replaceChildren();
     for (const match of rows(data.matches)) {
       const item = element("article"), meta = group(item, "pbot-between"); item.dataset.id = text(match.id); item.dataset.host = text(match.host);
       meta.append(element("h4", text(match.name)), element("span", text(match.host), "pbot-badge"));
-      const kindLabel = match.kind === "session" ? "会话" : match.kind === "summary" ? `摘要${match.dimension ? "·" + text(match.dimension) : ""}` : "问答";
+      const kindLabel = match.kind === "session" ? "会话" : "问答";
       item.append(note(`${time(match.from)} · ${kindLabel}`), block(match.snippet || match.preview));
-      button(item, "读取", () => readHistory(text(match.id), text(match.host)), "pbot-quiet"); historyBody.append(item);
+      button(item, "读取", () => readMessage(text(match.id), text(match.host)), "pbot-quiet"); messageBody.append(item);
     }
-    if (!rows(data.matches).length) historyBody.append(empty("没有找到匹配内容", "试试更短的关键词，或调整来源和时间范围。"));
-    if (offset) button(historyPaging, "上一页", () => searchHistory(Math.max(0, offset - historyPageLimits.search.default), true));
-    if (typeof data.nextOffset === "number") button(historyPaging, "下一页", () => searchHistory(data.nextOffset as number, true));
+    if (!rows(data.matches).length) messageBody.append(empty("没有找到匹配内容", "试试更短的关键词，或调整来源和时间范围。"));
+    if (offset) button(messagePaging, "上一页", () => searchMessages(Math.max(0, offset - messagePageLimits.search.default), true));
+    if (typeof data.nextOffset === "number") button(messagePaging, "下一页", () => searchMessages(data.nextOffset as number, true));
   }
-  async function readHistory(id: string, source: string, offset = 0, childrenOffset = 0) {
-    const revision = ++historyRevision, data = await query("history", { action: "read", id, host: source, offset, childrenOffset });
-    if (revision !== historyRevision) return;
-    const node = record(data.node); historyNode.hidden = false;
-    historyNode.replaceChildren(
+  async function readMessage(id: string, source: string, offset = 0, childrenOffset = 0) {
+    const revision = ++messageRevision, data = await query("messages", { action: "read", id, host: source, offset, childrenOffset });
+    if (revision !== messageRevision) return;
+    const node = record(data.node); messageNode.hidden = false;
+    messageNode.replaceChildren(
       element("h3", text(node.name)),
       note(`${text(node.host)} · ${time(node.from)} · ${node.completed ? "原交互已完成" : "原交互未确认完成"}`),
-      block(node.text || "摘要尚未生成，可展开下级记录阅读原文。"),
+      block(node.text || "无正文内容，可展开下级记录阅读原文。"),
     );
-    warnings(historyNode, data.warnings);
-    for (const item of historyBody.querySelectorAll<HTMLElement>("article")) item.setAttribute("aria-current", String(item.dataset.id === id && item.dataset.host === source));
-    const paging = group(historyNode, "pbot-pagination");
-    if (offset) button(paging, "正文开头", () => readHistory(id, source, 0, childrenOffset));
-    if (typeof node.nextOffset === "number") button(paging, "继续正文", () => readHistory(id, source, node.nextOffset as number, childrenOffset));
-    for (const [label, values] of [["上级摘要", node.parents], ["下级记录", node.children]] as const) {
+    warnings(messageNode, data.warnings);
+    for (const item of messageBody.querySelectorAll<HTMLElement>("article")) item.setAttribute("aria-current", String(item.dataset.id === id && item.dataset.host === source));
+    const paging = group(messageNode, "pbot-pagination");
+    if (offset) button(paging, "正文开头", () => readMessage(id, source, 0, childrenOffset));
+    if (typeof node.nextOffset === "number") button(paging, "继续正文", () => readMessage(id, source, node.nextOffset as number, childrenOffset));
+    for (const [label, values] of [["所属会话", node.parents], ["问答记录", node.children]] as const) {
       if (!rows(values).length) continue;
-      const related = group(historyNode, "pbot-stack"); related.append(element("h4", label));
-      for (const item of rows(values)) button(related, text(item.preview || item.name), () => readHistory(text(item.id), text(item.host)), "pbot-quiet");
+      const related = group(messageNode, "pbot-stack"); related.append(element("h4", label));
+      for (const item of rows(values)) button(related, text(item.preview || item.name), () => readMessage(text(item.id), text(item.host)), "pbot-quiet");
     }
-    if (childrenOffset) button(paging, "首批下级", () => readHistory(id, source, offset));
-    if (typeof node.nextChildrenOffset === "number") button(paging, "更多下级", () => readHistory(id, source, offset, node.nextChildrenOffset as number));
-    const provenance = block(node.source); provenance.classList.add("pbot-raw"); details(historyNode, "原始来源位置").append(provenance);
-    historyNode.scrollIntoView({ block: "start" });
+    if (childrenOffset) button(paging, "首批下级", () => readMessage(id, source, offset));
+    if (typeof node.nextChildrenOffset === "number") button(paging, "更多下级", () => readMessage(id, source, offset, node.nextChildrenOffset as number));
+    const provenance = block(node.source); provenance.classList.add("pbot-raw"); details(messageNode, "原始来源位置").append(provenance);
+    messageNode.scrollIntoView({ block: "start" });
   }
 
   function renderSnapshot() {
     if (!snapshot) return;
     location.textContent = text(snapshot.workspaceRoot).split(/[\\/]/).filter(Boolean).at(-1) ?? ""; location.title = text(snapshot.workspaceRoot);
-    const historyState = snapshot.enabled && object(snapshot.history) ? snapshot.history : null;
-    enabled(historyTab, Boolean(historyState));
-    if (!historyState && tab === "history") activate("status");
+    const messagesState = snapshot.enabled && object(snapshot.messages) ? snapshot.messages : null;
+    enabled(messagesTab, Boolean(messagesState));
+    if (!messagesState && tab === "messages") activate("status");
     if (snapshot.enabled === false) {
       const configuration = record(snapshot.configuration);
       counts.textContent = configuration.error ? "Personal Bot 配置错误" : "Personal Bot 未启用";
@@ -174,18 +174,10 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
       return;
     }
     materials.hidden = false; initializeButton.textContent = "准备目录"; enabled(initializeButton, true);
-    const historyDims = historyState && Array.isArray(historyState.dimensions) ? rows(historyState.dimensions) : [];
-    const historySummaryText = !historyState
+    const legacyCount = messagesState ? Number(messagesState.legacyCount ?? 0) : 0;
+    const messageStatusText = !messagesState
       ? "已停用"
-      : `原始会话 ${text(historyState.rawCount ?? 0)}` + (historyDims.length
-        ? " · " + historyDims.map(dim => {
-          const pending = Number(dim.pendingCreate ?? 0) + Number(dim.pendingIncremental ?? 0) + Number(dim.pendingRebuild ?? 0);
-          return `${text(dim.dimension)} ${text(dim.ready ?? 0)}/${text(dim.total ?? 0)}${pending ? `（待处理 ${pending}）` : ""}`;
-        }).join("，")
-        : "");
-    const historyReminder = historyState && object(historyState.reminder) && typeof historyState.reminder.message === "string"
-      ? historyState.reminder.message
-      : "";
+      : `对话归档 ${text(messagesState.count ?? 0)}${legacyCount ? `（待迁移 ${legacyCount}）` : ""}`;
     counts.textContent = "Personal Bot 已启动";
     const model = object(snapshot.model) ? snapshot.model : {};
     workspaceInfo.replaceChildren(
@@ -195,9 +187,8 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
         ["配置文件", record(snapshot.configuration).path],
         ["模型", model.model || "尚未选择"],
         ["Provider", model.provider || "—"],
-        ["历史", historySummaryText],
+        ["消息", messageStatusText],
       ]),
-      ...(historyReminder ? [note(historyReminder)] : []),
     );
     statusBody.textContent = JSON.stringify(snapshot, null, 2);
   }

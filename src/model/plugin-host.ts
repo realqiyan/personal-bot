@@ -1,4 +1,4 @@
-import type { HistorySession } from "./history.js";
+import type { MessageSession } from "./message.js";
 import type { WorkspaceSkillMeta } from "./workspace-mcp.js";
 
 export type HostId = string;
@@ -20,7 +20,7 @@ export interface WorkspaceContext {
   text: string;
 }
 
-export type HistoryCapture =
+export type MessageCapture =
   | {
       kind: "input";
       sessionId: string;
@@ -42,13 +42,13 @@ export type HistoryCapture =
     }
   | {
       kind: "session";
-      session: HistorySession;
+      session: MessageSession;
     };
 
 export type HostEvent =
   | { kind: "ignore" }
   | { kind: "inject-context"; role: WorkspaceRole; localRoleOnly?: boolean; isSessionStart?: boolean; noticesOnly?: boolean; cwd: string; raw: unknown }
-  | { kind: "record-history"; cwd: string; raw: unknown };
+  | { kind: "record-message"; cwd: string; raw: unknown };
 
 export interface PluginHostAdapter {
   readonly host: PluginHostId;
@@ -62,7 +62,7 @@ export interface PluginHostAdapter {
   boundWorkspaceRoot?(): string | undefined;
   resolveRoot(cwd: string, rawPayload?: unknown): Promise<string | undefined>;
   parseEvent(payload: unknown): HostEvent;
-  extractHistory?(event: Extract<HostEvent, { kind: "inject-context" | "record-history" }>): Promise<HistoryCapture | undefined>;
+  extractMessages?(event: Extract<HostEvent, { kind: "inject-context" | "record-message" }>): Promise<MessageCapture | undefined>;
   formatPass(payload: unknown): Record<string, unknown>;
   formatContext(event: Extract<HostEvent, { kind: "inject-context" }>, context: WorkspaceContext): Record<string, unknown>;
 }

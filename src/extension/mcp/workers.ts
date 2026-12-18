@@ -7,7 +7,7 @@ import { mcpWorkerToolNames, type McpWorkerToolName } from "../../model/acp.js";
 // The published workers module also exposes the runtime, transport and tool definitions.
 export { buildMcpInstructions, defaultWorkerDirectory, McpWorkerRuntime, mcpInstructions, mcpWorkerOnlyInstructions, workerToolTimeoutSeconds } from "./runtime.js";
 export { handleMcpRequest, serveMcpStdio } from "./stdio.js";
-export { buildHistoryMcpTools, buildPbotWorkerTools, buildWorkspaceMcpTools, pbotWorkerTools } from "./tool-contract.js";
+export { buildPbotWorkerTools, buildSearchMcpTools, buildWorkspaceMcpTools, pbotWorkerTools } from "./tool-contract.js";
 
 function workerCommandTool(name: string): McpWorkerToolName | undefined {
   const full = name.startsWith("worker_") ? name : `worker_${name}`;

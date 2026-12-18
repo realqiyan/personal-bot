@@ -48,19 +48,18 @@ test("a parent workspace does not enable a nested workspace", async t => {
 
 test("explicit init enables the workspace, writes explicit features defaults, preserves other fields and refuses malformed content", async t => {
   const root = await directory(t), path = workspaceConfigPath(root);
-  const defaultFeatures = { prompts: true, skills: true, mcp: true, history: true };
-  const defaultSummary = { backend: "pi", concurrency: 3 };
+  const defaultFeatures = { prompts: true, skills: true, mcp: true, messages: true };
   await Promise.all([initializeWorkspaceConfig(root), initializeWorkspaceConfig(root)]);
-  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: defaultFeatures, summary: defaultSummary });
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: defaultFeatures });
   await writeFile(path, '{"enabled":false,"future":{"answer":42}}');
   await initializeWorkspaceConfig(root);
-  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: defaultFeatures, summary: defaultSummary, future: { answer: 42 } });
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: defaultFeatures, future: { answer: 42 } });
   await writeFile(path, '{"enabled":false,"features":{"prompts":false}}');
   await initializeWorkspaceConfig(root);
-  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: { prompts: false, skills: true, mcp: true, history: true }, summary: defaultSummary });
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: { prompts: false, skills: true, mcp: true, messages: true } });
   await writeFile(path, '{"enabled":true}');
   await initializeWorkspaceConfig(root);
-  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: defaultFeatures, summary: defaultSummary });
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { enabled: true, features: defaultFeatures });
   const invalid = "unreadable user configuration";
   await writeFile(path, invalid);
   await assert.rejects(initializeWorkspaceConfig(root));
@@ -89,7 +88,7 @@ test("workspace acp configuration supports permission policies and built-in over
   for (const bad of [
     { enabled: true, acp: { codex: { permission: "invalid" } } },
     { enabled: true, acp: { codex: { permission: ["allow"] } } },
-    { enabled: true, history: { layout: ["flat"] } },
+    { enabled: true, search: { engine: ["rg"] } },
     { enabled: true, acp: { codex: { args: ["--flag"] } } },
   ]) {
     await writeFile(path, JSON.stringify(bad));
@@ -102,19 +101,17 @@ test("workspace acp configuration supports permission policies and built-in over
 test("workspace features toggles default to true, allow worker-only mode, and validate types", async t => {
   const root = await directory(t), path = workspaceConfigPath(root);
   await mkdir(join(root, ".pbot"));
-  assert.deepEqual(workspaceFeatures(), { prompts: true, skills: true, mcp: true, history: true, workers: true });
-  await writeFile(path, JSON.stringify({ enabled: true, features: { prompts: false, skills: false, mcp: false, history: false } }));
+  assert.deepEqual(workspaceFeatures(), { prompts: true, skills: true, mcp: true, messages: true, workers: true, search: true });
+  await writeFile(path, JSON.stringify({ enabled: true, features: { prompts: false, skills: false, mcp: false, messages: false } }));
   const parsed = await readWorkspaceConfig(root);
   assert.equal(parsed.enabled, true);
-  assert.deepEqual(workspaceFeatures(parsed), { prompts: false, skills: false, mcp: false, history: false, workers: true });
+  assert.deepEqual(workspaceFeatures(parsed), { prompts: false, skills: false, mcp: false, messages: false, workers: true, search: true });
   await writeFile(path, JSON.stringify({ enabled: true, features: { prompts: false } }));
-  assert.deepEqual(workspaceFeatures(await readWorkspaceConfig(root)), { prompts: false, skills: true, mcp: true, history: true, workers: true });
-  await writeFile(path, JSON.stringify({ enabled: true, history: { layout: "flat" } }));
-  assert.equal(workspaceFeatures(await readWorkspaceConfig(root)).history, true);
+  assert.deepEqual(workspaceFeatures(await readWorkspaceConfig(root)), { prompts: false, skills: true, mcp: true, messages: true, workers: true, search: true });
   await writeFile(path, JSON.stringify({ enabled: false, features: { workers: false } }));
   assert.ok(Object.values(workspaceFeatures(await readWorkspaceConfig(root))).every(value => value === false));
   await initializeWorkspaceConfig(root);
-  assert.deepEqual(workspaceFeatures(await readWorkspaceConfig(root)), { prompts: true, skills: true, mcp: true, history: true, workers: false });
+  assert.deepEqual(workspaceFeatures(await readWorkspaceConfig(root)), { prompts: true, skills: true, mcp: true, messages: true, workers: false, search: true });
   for (const bad of [
     { enabled: true, features: { workers: 0 } },
     { enabled: true, features: "nope" },

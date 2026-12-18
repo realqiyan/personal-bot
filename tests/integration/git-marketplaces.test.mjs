@@ -51,12 +51,14 @@ test("Codex can load inline plugin settings after both project and user installa
   await mkdir(bin);
   await symlink(process.execPath, join(bin, "node"));
   await symlink(run("which", ["codex"]).trim(), join(bin, "codex"));
+  await writeFile(join(bin, "npm"), `#!/bin/sh\nif [ "$1" = "view" ]; then printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(version)}; exit 0; fi\nexit 1\n`);
+  await import("node:fs/promises").then(({ chmod }) => chmod(join(bin, "npm"), 0o755));
   const invoke = args => JSON.parse(execFileSync(process.execPath, [cli, ...args, "--json"], {
     cwd: workspace, env: { ...env, PATH: bin + ":/usr/bin:/bin" }, encoding: "utf8", timeout: 30_000,
   }));
   const doctor = invoke(["doctor"]).hosts.find(item => item.host === "codex");
   assert.equal(doctor.state, "not-installed");
-  const update = ["upgrade", "--hosts", "codex", "--version", version];
+  const update = ["upgrade", "--hosts", "codex"];
   assert.equal(invoke(update).results[0].state, "skipped");
   assert.equal(list().installed.find(plugin => plugin.pluginId === id)?.enabled, false);
   assert.equal(invoke([...update, "--scope", "user"]).results[0].state, "updated");
@@ -127,25 +129,7 @@ for (const host of ["claude", "codex", "qoder"]) {
       assert.equal(market.name, "personal-bot");
       assert.equal(market.source.repo, "realqiyan/personal-bot");
     }
-    const upgrade = () => pbot(["update", "--hosts", host, "--version", version]);
-    assert.throws(upgrade, error => {
-      const summary = JSON.parse(error.stdout);
-      assert.equal(summary.ok, false);
-      assert.equal(summary.results[0].state, "failed");
-      assert.equal(summary.results[0].version, "0.1.0");
-      return error.status === 1;
-    });
-    await publishPlugin("0.2.0");
-    assert.throws(() => pbot(["update", "--hosts", host, "--version", "0.1.1"]), error => {
-      const summary = JSON.parse(error.stdout);
-      assert.equal(summary.results[0].state, "failed");
-      assert.equal(summary.results[0].previousVersion, "0.1.0");
-      assert.equal(summary.results[0].version, "0.2.0");
-      return error.status === 1;
-    });
-    await publishPlugin(version);
-    // The market is ahead of npm. An unpinned update must use the selected npm release.
-    let npmVersion = "0.2.0";
+    let npmVersion = version;
     const registry = createServer((_request, response) => {
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({ name: "personal-bot", "dist-tags": { latest: npmVersion }, versions: {
@@ -158,10 +142,23 @@ for (const host of ["claude", "codex", "qoder"]) {
     const online = { ...env, npm_config_offline: "false", npm_config_registry: `http://127.0.0.1:${registry.address().port}/` };
     await assert.rejects(defaultUpdate(online), error => {
       const summary = JSON.parse(error.stdout);
+      assert.equal(summary.ok, false);
+      assert.equal(summary.results[0].state, "failed");
+      assert.equal(summary.results[0].version, "0.1.0");
+      return error.code === 1;
+    });
+    // One-way upgrade rejects explicit --version pinning.
+    assert.throws(() => pbot(["update", "--hosts", host, "--version", "0.1.1"]), error => error.status === 2);
+    await publishPlugin("0.2.0");
+    await publishPlugin(version);
+    // The market is ahead of npm. An unpinned update must use the selected npm release.
+    npmVersion = "0.2.0";
+    await assert.rejects(defaultUpdate({ ...online, npm_config_cache: join(root, "mid-cache") }), error => {
+      const summary = JSON.parse(error.stdout);
       assert.equal(summary.targetVersion, npmVersion);
       assert.equal(summary.cli.state, "failed");
-      assert.equal(summary.results[0].state, "up-to-date");
-      assert.equal(summary.results[0].version, npmVersion);
+      assert.equal(summary.results[0].state, "failed");
+      assert.equal(summary.results[0].version, version);
       return error.code === 1;
     });
     npmVersion = version;
@@ -169,10 +166,8 @@ for (const host of ["claude", "codex", "qoder"]) {
     assert.equal(summary.ok, true);
     assert.equal(summary.targetVersion, npmVersion);
     const [updated] = summary.results;
-    assert.equal(updated.state, "updated");
-    assert.equal(updated.previousVersion, "0.2.0");
+    assert.equal(updated.state, "up-to-date");
     assert.equal(updated.version, version);
-    assert.equal(upgrade().state, "up-to-date");
     // An unavailable target leaves the installed plugin alone.
     await assert.rejects(defaultUpdate({ ...env, npm_config_cache: join(root, "empty-cache") }), error => {
       const partial = JSON.parse(error.stdout);

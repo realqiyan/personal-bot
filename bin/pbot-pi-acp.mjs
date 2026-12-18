@@ -8,7 +8,7 @@ if (!process.env.PBOT_ACP_PI_COMMAND) throw new Error("Missing Personal Bot Pi A
 
 let args;
 if (process.env.PBOT_SUMMARY_WORKER === "1") {
-  // Minimal pure-text Pi runtime for history summarization: no tools, extensions, skills, templates, or AGENTS.md.
+  // Minimal pure-text Pi runtime for isolated worker invocations: no tools, extensions, skills, templates, or AGENTS.md.
   args = [
     ...process.argv.slice(2),
     "--no-tools",

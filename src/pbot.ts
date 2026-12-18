@@ -1,10 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Confirmations } from "./ui/pi/confirmation.js";
-import { registerPiHistoryTool } from "./tools/history/pi-tool.js";
+import { registerPiSearchTool } from "./tools/search/pi-tool.js";
 import { Lifecycle, WorkspaceInstance } from "./extension/hosts/pi/lifecycle.js";
 import { registerCommand } from "./extension/hosts/pi/command.js";
 import { registerEvents } from "./extension/hosts/pi/events.js";
-import { registerHistoryEvents } from "./extension/hosts/pi/history.js";
+import { registerMessageEvents } from "./extension/hosts/pi/messages.js";
 import { McpWorkerRuntime, defaultWorkerDirectory, mcpWorkerOnlyInstructions, workerToolTimeoutSeconds } from "./extension/mcp/runtime.js";
 import { workspaceFeatures } from "./services/workspace/workspace-config.js";
 import { loadNativeWorkspaceServers } from "./extension/hosts/workspace-mcp.js";
@@ -16,7 +16,7 @@ export default function pbot(pi: ExtensionAPI) {
   // The explicitly loaded child entry owns the child; normal discovery never grants main privileges.
   if (process.env.PBOT_SUBAGENT_RUN_ID) return;
   const confirmations = new Confirmations();
-  let hideHistory: (() => void) | undefined;
+  let hideSearch: (() => void) | undefined;
   const registeredMcpServers: string[] = [];
 
   const lifecycle = new Lifecycle(
@@ -26,7 +26,7 @@ export default function pbot(pi: ExtensionAPI) {
       return new WorkspaceInstance(root, sessionId, workers, features);
     },
     async instance => {
-      if (instance.features.history) hideHistory = registerPiHistoryTool(pi, instance.root, instance);
+      if (instance.features.search) hideSearch = registerPiSearchTool(pi, instance.root, instance);
       const server = instance.workers?.nativeServer(instance.root);
       if (server) {
         pi.registerMcpServer(mcpServerName, {
@@ -46,8 +46,8 @@ export default function pbot(pi: ExtensionAPI) {
       }
     },
     () => {
-      hideHistory?.();
-      hideHistory = undefined;
+      hideSearch?.();
+      hideSearch = undefined;
       for (const name of registeredMcpServers.splice(0)) {
         pi.unregisterMcpServer(name);
       }
@@ -55,5 +55,5 @@ export default function pbot(pi: ExtensionAPI) {
   );
   registerCommand(pi, lifecycle, confirmations);
   registerEvents(pi, lifecycle, confirmations);
-  registerHistoryEvents(pi, lifecycle);
+  registerMessageEvents(pi, lifecycle);
 }

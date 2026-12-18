@@ -102,7 +102,7 @@ export class WorkerSessions {
         PBOT_MCP_AGENT_DIR: this.directory ?? defaultWorkerDirectory(root),
         PBOT_MCP_SESSION_ID: this.sessionId,
         PBOT_NATIVE_WORKSPACE_MCP: "1",
-        PBOT_NATIVE_HISTORY: "1",
+        PBOT_NATIVE_SEARCH: "1",
       },
     };
   }

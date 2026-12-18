@@ -11,8 +11,6 @@ import { pathToFileURL } from "node:url";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { pluginHook, pluginCommand } from "../../dist/extension/hosts/plugin-runtime.js";
 import { pluginHosts, registerPluginHost } from "../../dist/integrations/hosts/plugin-registry.js";
-import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
-import { runWorkspaceSummaries } from "../../dist/services/history/summary-runner.js";
 import { AgentFiles } from "../../dist/storage/agent-files.js";
 import { dshAcpHarness } from "../../dist/integrations/acp/harnesses/dsh.js";
 import { piAcpHarness } from "../../dist/integrations/acp/harnesses/pi.js";
@@ -181,8 +179,7 @@ test("enabled Antigravity workspace injects SessionStart context and never inter
   assert.deepEqual(JSON.parse(await readFile(join(workspace, ".pbot/config.json"), "utf8")), {
     ...stored,
     enabled: true,
-    features: { prompts: true, skills: true, mcp: true, history: true },
-    summary: { backend: "pi", concurrency: 3 },
+    features: { prompts: true, skills: true, mcp: true, messages: true },
   });
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "UNIQUE_NATIVE_AGENTS_MARKER\n");
   for (const directory of ["areas", "projects", "knowledge", "providers", "scratch", "agents"]) {
@@ -208,6 +205,9 @@ test("invalid config stays read-only and managed subagents pass through cleanly"
   assert.equal((await run(["status"])).configuration.enabled, false);
   await assert.rejects(run(["init"]));
   assert.equal(await readFile(join(workspace, ".pbot/config.json"), "utf8"), invalid);
+  const invalidStart = await hook("SessionStart");
+  assert.ok(invalidStart.injectSteps?.[0]?.systemMessage?.systemMessage?.includes("Personal Bot 工作区配置错误"));
+  assert.deepEqual(await hook("Stop"), {});
   assert.deepEqual(await hook("SessionStart", {}, { PBOT_SUBAGENT_RUN_ID: "managed" }), {});
   assert.deepEqual(await hook("Stop", {}, { PBOT_SUBAGENT_RUN_ID: "managed" }), {});
 });
@@ -224,7 +224,6 @@ test("plugin host registry supports registering new hosts without modifying runt
   const customAdapter = {
     host: "custom-ide",
     nativeRootAgents: true,
-    coordinatorPrompt: "plugin-coordinator.md",
     initCommandHint: "/pbot init",
     usage: "custom-ide init|status",
     async resolveRoot(cwd) { return realpath(cwd); },
@@ -249,25 +248,18 @@ test("plugin host registry supports registering new hosts without modifying runt
 });
 
 test("Antigravity skips duplicate .agents/skills injection and honors optional feature toggles", async t => {
-  const { pluginDir, workspace, hook } = await fixture(t);
+  const { workspace, hook } = await fixture(t);
   await mkdir(join(workspace, ".pbot"), { recursive: true });
   await mkdir(join(workspace, ".agents/skills/native-skill"), { recursive: true });
   await writeFile(join(workspace, ".agents/skills/native-skill/SKILL.md"), "---\nname: native-skill\ndescription: Native Antigravity skill\n---\nBody\n");
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
-  const historyHint = randomUUID();
   const duty = randomUUID();
   await writeWorkerTemplates(workspace, { review: { description: duty, create: { backend: "pi" } } });
-  await writeFile(join(pluginDir, "resources/prompts/plugin-coordinator.md"), historyHint);
 
   const started = await hook("SessionStart");
   const message = started.injectSteps[0].systemMessage.systemMessage;
   assert.equal(message.includes("native-skill"), false);
-  assert.ok(message.includes(historyHint));
   assert.equal(message.split(duty).length - 1, 1);
-
-  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { history: false } }));
-  const withoutHistory = await hook("SessionStart");
-  assert.equal(withoutHistory.injectSteps[0].systemMessage.systemMessage.includes(historyHint), false);
 
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { prompts: false, skills: false, mcp: false } }));
   assert.deepEqual(await hook("SessionStart"), {});
@@ -282,25 +274,21 @@ test("Antigravity skips duplicate .agents/skills injection and honors optional f
   assert.equal(skillsOnly.includes("native-skill"), false);
 });
 
-test("Antigravity SessionStart injects a summary reminder when raw history is 7+ days old and unsummarized", async t => {
+test("Antigravity SessionStart injects a migration notice when legacy 0.4 JSON raw history exists", async t => {
   const { workspace, hook } = await fixture(t);
-  await mkdir(join(workspace, ".pbot"), { recursive: true });
+  await mkdir(join(workspace, ".pbot/history/raw/2026/11"), { recursive: true });
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
-
-  const tenDaysAgo = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
-  await recordHistoryCapture(workspace, "antigravity", { kind: "input", sessionId: "agy-old-1", text: "十天前的对话", timestamp: tenDaysAgo });
-  await recordHistoryCapture(workspace, "antigravity", { kind: "answer", sessionId: "agy-old-1", assistantText: "十天前的答复", completed: true, timestamp: tenDaysAgo });
+  await writeFile(join(workspace, ".pbot/history/raw/2026/11/legacy.json"), JSON.stringify({
+    host: "antigravity", id: "legacy", sessionId: "agy-old-1", name: "",
+    exchanges: [{ id: "legacy:0:e1", entryIds: ["e1"], text: "用户：\n旧问\n\n助手：\n旧答", from: "2026-11-10T00:00:00.000Z", to: "2026-11-10T00:00:01.000Z", completed: true }],
+    branches: [["legacy:0:e1"]],
+  }));
 
   const started = await hook("SessionStart");
   const message = started.injectSteps[0].systemMessage.systemMessage;
-  assert.ok(message.includes("/pbot history summary"));
+  assert.ok(message.includes("pbot message migrate"));
   const environment = JSON.parse(message.slice(message.lastIndexOf("\n\n") + 2));
   assert.equal(environment.host, "antigravity");
-
-  await runWorkspaceSummaries({ root: workspace, summarizer: async () => "已完成摘要。" });
-  const afterSummary = await hook("SessionStart");
-  const cleanMessage = afterSummary.injectSteps[0].systemMessage.systemMessage;
-  assert.equal(cleanMessage.includes("/pbot history summary"), false);
 });
 
 test("project-installed Antigravity MCP binds its workspace without waiting for MCP client roots", async t => {
@@ -338,7 +326,7 @@ test("project-installed Antigravity MCP binds its workspace without waiting for 
   const names = tools.map(tool => tool.name);
   assert.ok(names.includes("worker_create"));
   assert.ok(names.includes("shared_tool_call"));
-  assert.ok(names.includes("history_search"));
+  assert.ok(names.includes("workspace_search"));
   await enabledClient.close();
 
   // Explicit PBOT_WORKSPACE_ROOT overrides the inferred project plugin workspace.

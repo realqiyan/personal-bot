@@ -3,28 +3,42 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { object } from "../../common/json.js";
 import { acpPermissionPolicies } from "../../model/acp.js";
-import { historyLayouts, initializedFeatureDefaults, summaryConcurrency, workspaceFeatureDefaults } from "../../model/workspace-config.js";
+import {
+  initializedFeatureDefaults,
+  searchEngines,
+  workspaceFeatureDefaults,
+} from "../../model/workspace-config.js";
 import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
 import { readJsonFile, writeJsonFile } from "../../storage/atomic-json.js";
 import type {
-  HistoryLayout,
   ResolvedWorkspaceFeatures,
-  ResolvedWorkspaceHistoryConfig,
-  ResolvedWorkspaceSummaryConfig,
+  ResolvedWorkspaceSearchConfig,
   WorkspaceConfig,
   WorkspaceConfiguration,
   WorkspaceFeature,
   WorkspaceFeatures,
-  WorkspaceHistoryConfig,
-  WorkspaceSummaryConfig,
+  WorkspaceSearchConfig,
 } from "../../model/workspace-config.js";
 
 const featureKeys = Object.keys(workspaceFeatureDefaults) as WorkspaceFeature[];
-const summaryKeys = ["backend", "model", "thinking", "concurrency"] as const;
-const historyKeys = ["layout"] as const;
+const legacyFeatureKeys = new Set(["history"]);
+const searchKeys = ["engine", "qmdIndex"] as const;
+const qmdIndexPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-function nonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0 && !value.includes("\0");
+function validQmdIndex(value: unknown): value is string {
+  return typeof value === "string" && qmdIndexPattern.test(value.trim());
+}
+
+function normalizeFeatures(raw: Record<string, unknown>): WorkspaceFeatures {
+  const normalized: WorkspaceFeatures = {};
+  for (const key of featureKeys) {
+    if (typeof raw[key] === "boolean") normalized[key] = raw[key] as boolean;
+  }
+  // 0.4 compatibility: only an explicit `history: false` turns off messages when `messages` is unset.
+  if (normalized.messages === undefined && raw.history === false) {
+    normalized.messages = false;
+  }
+  return normalized;
 }
 
 function config(value: unknown): Record<string, unknown> {
@@ -33,7 +47,9 @@ function config(value: unknown): Record<string, unknown> {
   }
   if (value.features !== undefined) {
     if (!object(value.features) ||
-      Object.entries(value.features).some(([key, entry]) => !Object.hasOwn(workspaceFeatureDefaults, key) || (entry !== undefined && typeof entry !== "boolean"))) {
+      Object.entries(value.features).some(([key, entry]) =>
+        (!Object.hasOwn(workspaceFeatureDefaults, key) && !legacyFeatureKeys.has(key)) ||
+        (entry !== undefined && typeof entry !== "boolean"))) {
       throw new Error(`features 必须是 JSON 对象，仅支持 ${featureKeys.join("、")} 布尔开关。`);
     }
   }
@@ -55,30 +71,15 @@ function config(value: unknown): Record<string, unknown> {
       }
     }
   }
-  if (value.summary !== undefined) {
-    if (!object(value.summary) || Object.keys(value.summary).some(key => !(summaryKeys as readonly string[]).includes(key))) {
-      throw new Error("summary 必须是 JSON 对象，仅支持 backend、model、thinking、concurrency。");
+  if (value.search !== undefined) {
+    if (!object(value.search) || Object.keys(value.search).some(key => !(searchKeys as readonly string[]).includes(key))) {
+      throw new Error("search 必须是 JSON 对象，仅支持 engine、qmdIndex。");
     }
-    if (value.summary.backend !== undefined && !isAcpBackend(value.summary.backend)) {
-      throw new Error("summary.backend 必须为小写字母、数字和连字符（1–64 字符）。");
+    if (value.search.engine !== undefined && !isOneOf(value.search.engine, searchEngines)) {
+      throw new Error('search.engine 必须是 "auto"、"qmd" 或 "rg"。');
     }
-    if (value.summary.model !== undefined && !nonEmptyString(value.summary.model)) {
-      throw new Error("summary.model 必须是非空字符串。");
-    }
-    if (value.summary.thinking !== undefined && !nonEmptyString(value.summary.thinking)) {
-      throw new Error("summary.thinking 必须是非空字符串。");
-    }
-    if (value.summary.concurrency !== undefined &&
-      (typeof value.summary.concurrency !== "number" || !Number.isInteger(value.summary.concurrency) || value.summary.concurrency < 1 || value.summary.concurrency > summaryConcurrency.max)) {
-      throw new Error(`summary.concurrency 必须是 1 到 ${summaryConcurrency.max} 之间的整数。`);
-    }
-  }
-  if (value.history !== undefined) {
-    if (!object(value.history) || Object.keys(value.history).some(key => !(historyKeys as readonly string[]).includes(key))) {
-      throw new Error("history 必须是 JSON 对象，仅支持 layout。");
-    }
-    if (value.history.layout !== undefined && !isOneOf(value.history.layout, historyLayouts)) {
-      throw new Error('history.layout 必须是 "monthly" 或 "flat"。');
+    if (value.search.qmdIndex !== undefined && !validQmdIndex(value.search.qmdIndex)) {
+      throw new Error("search.qmdIndex 必须是 1–64 字符的字母数字名称（可含 - 和 _，不能以 - 或 . 开头）。");
     }
   }
   return value;
@@ -107,28 +108,15 @@ export function requireWorkspaceWorkers(config: WorkspaceConfiguration, root: st
   requireThat(workspaceFeatures(config).workers, workersDisabledMessage(root));
 }
 
-export function workspaceSummaryConfig(
-  configuration?: Pick<WorkspaceConfiguration, "summary"> | WorkspaceSummaryConfig,
-): ResolvedWorkspaceSummaryConfig {
-  const raw: WorkspaceSummaryConfig | undefined = configuration && "summary" in configuration
-    ? configuration.summary
-    : configuration as WorkspaceSummaryConfig | undefined;
+export function workspaceSearchConfig(
+  configuration?: Pick<WorkspaceConfiguration, "search"> | WorkspaceSearchConfig,
+): ResolvedWorkspaceSearchConfig {
+  const raw: WorkspaceSearchConfig | undefined = configuration && "search" in configuration
+    ? configuration.search
+    : configuration as WorkspaceSearchConfig | undefined;
   return {
-    backend: raw?.backend ?? "pi",
-    ...(raw?.model ? { model: raw.model } : {}),
-    ...(raw?.thinking ? { thinking: raw.thinking } : {}),
-    concurrency: raw?.concurrency ?? summaryConcurrency.default,
-  };
-}
-
-export function workspaceHistoryConfig(
-  configuration?: Pick<WorkspaceConfiguration, "history"> | WorkspaceHistoryConfig,
-): ResolvedWorkspaceHistoryConfig {
-  const raw: WorkspaceHistoryConfig | undefined = configuration && "history" in configuration
-    ? configuration.history
-    : configuration as WorkspaceHistoryConfig | undefined;
-  return {
-    layout: raw?.layout === "flat" ? "flat" : "monthly",
+    engine: raw?.engine ?? "auto",
+    ...(raw?.qmdIndex ? { qmdIndex: raw.qmdIndex.trim() } : {}),
   };
 }
 
@@ -136,15 +124,23 @@ export function workspaceConfigPath(root: string): string {
   return join(root, ".pbot", "config.json");
 }
 
-/** Synchronous read of history.layout for storage and query callers; defaults to "monthly". */
-export function readWorkspaceHistoryLayoutSync(root: string): HistoryLayout {
+/** Synchronous read of search settings; defaults to auto engine and default qmd index. */
+export function readWorkspaceSearchConfigSync(root: string): ResolvedWorkspaceSearchConfig {
   const path = workspaceConfigPath(root);
+  let content: string;
+  try { content = readFileSync(path, "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      console.warn(`[personal-bot] 无法读取工作区搜索配置 ${path}: ${String(error)}`);
+    }
+    return workspaceSearchConfig();
+  }
   try {
-    const content = readFileSync(path, "utf8");
     const parsed = config(JSON.parse(content)) as WorkspaceConfig;
-    return workspaceHistoryConfig(parsed.history).layout;
-  } catch {
-    return "monthly";
+    return workspaceSearchConfig(parsed.search);
+  } catch (error) {
+    console.warn(`[personal-bot] 工作区搜索配置无效 ${path}: ${String(error)}`);
+    return workspaceSearchConfig();
   }
 }
 
@@ -160,14 +156,14 @@ export async function readWorkspaceConfig(root: string): Promise<WorkspaceConfig
   try {
     const value = config(JSON.parse(content));
     const settings = value as WorkspaceConfig;
+    const features = object(value.features) ? normalizeFeatures(value.features) : undefined;
     return {
       path,
       present: true,
       enabled: settings.enabled === true,
-      ...(settings.features ? { features: settings.features } : {}),
+      ...(features ? { features } : {}),
       ...(settings.acp ? { acp: settings.acp } : {}),
-      ...(settings.summary ? { summary: settings.summary } : {}),
-      ...(settings.history ? { history: settings.history } : {}),
+      ...(settings.search ? { search: settings.search } : {}),
     };
   } catch (error) {
     return { path, present: true, enabled: false, error: `工作区配置无效 ${path}: ${String(error)}` };
@@ -175,19 +171,22 @@ export async function readWorkspaceConfig(root: string): Promise<WorkspaceConfig
 }
 
 /** Explicit init opts in this workspace while preserving its other configuration fields. */
-export async function initializeWorkspaceConfig(root: string): Promise<void> {
+export async function initializeWorkspaceConfig(root: string, attempt = 0): Promise<void> {
   const current = await readWorkspaceConfig(root);
   if (current.error) throw new Error(current.error);
-  const hasExplicitFeatures = Object.keys(initializedFeatureDefaults).every(key => Object.hasOwn(current.features ?? {}, key));
-  const hasExplicitSummary = typeof current.summary?.backend === "string" && typeof current.summary?.concurrency === "number";
-  if (current.enabled && hasExplicitFeatures && hasExplicitSummary) return;
   const directory = dirname(current.path);
+  const raw: Record<string, unknown> = current.present ? readJsonFile(directory, "config.json", config) : {};
+  const hasLegacyFeatureKey = object(raw.features) && Object.keys(raw.features).some(key => legacyFeatureKeys.has(key));
+  const hasExplicitFeatures = Object.keys(initializedFeatureDefaults).every(key => Object.hasOwn(current.features ?? {}, key));
+  if (current.enabled && hasExplicitFeatures && !hasLegacyFeatureKey) return;
   await mkdir(directory, { recursive: true });
-  const value = current.present ? readJsonFile(directory, "config.json", config) : {};
-  const features = { ...initializedFeatureDefaults, ...(value as WorkspaceConfig).features };
-  const summary = workspaceSummaryConfig((value as WorkspaceConfig).summary);
-  const written = writeJsonFile(directory, "config.json", { ...value, enabled: true, features, summary }, config, !current.present);
-  if (!written) await initializeWorkspaceConfig(root);
+  const normalized = object(raw.features) ? normalizeFeatures(raw.features) : {};
+  const features = { ...initializedFeatureDefaults, ...normalized };
+  const written = writeJsonFile(directory, "config.json", { ...raw, enabled: true, features }, config, !current.present);
+  if (!written) {
+    requireThat(attempt < 3, `无法初始化工作区配置（存在并发写入或无效符号链接）：${current.path}`);
+    await initializeWorkspaceConfig(root, attempt + 1);
+  }
 }
 
 export function workspaceDisabledMessage(configuration: WorkspaceConfiguration): string {

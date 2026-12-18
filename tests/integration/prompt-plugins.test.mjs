@@ -5,10 +5,9 @@ import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writ
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
-import { HistoryFiles } from "../../dist/storage/history-files.js";
-import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
-import { checkHistoryMigrationNotice } from "../../dist/services/history/history-migrate.js";
-import { checkHistorySummaryReminder } from "../../dist/services/history/summary-runner.js";
+import { MessageFiles } from "../../dist/storage/message-files.js";
+import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
+import { checkMessageMigrationNotice } from "../../dist/services/messages/message-migrate.js";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const bundle = "plugin";
@@ -64,16 +63,25 @@ for (const host of ["codex", "qoder"]) {
     assert.deepEqual(run("Stop", { last_assistant_message: "second answer" }), {});
     assert.deepEqual(run("SessionStart", { agent_id: "native" }), {});
     assert.deepEqual(run("UserPromptSubmit", { agent_id: "native", prompt: "ignore" }), {});
-    await writeFile(config, JSON.stringify({ enabled: true, history: { layout: "flat" } }));
-    await recordHistoryCapture(workspace, host, { kind: "input", sessionId: "flat", text: "legacy" });
-    await writeFile(config, JSON.stringify({ enabled: true }));
-    const old = new Date(Date.now() - 10 * 86400000).toISOString();
-    await recordHistoryCapture(workspace, host, { kind: "input", sessionId: "old", text: "pending", timestamp: old });
+    await mkdir(join(workspace, ".pbot/history/raw"), { recursive: true });
+    await writeFile(join(workspace, ".pbot/history/raw/legacy-notice.json"), JSON.stringify({
+      host,
+      id: "legacy-notice",
+      sessionId: "legacy",
+      name: "",
+      exchanges: [{
+        id: "legacy-notice:0:e1",
+        entryIds: ["e1"],
+        text: "用户：\nlegacy",
+        from: "2026-11-10T08:00:00.000Z",
+        to: "2026-11-10T08:00:00.000Z",
+        completed: false,
+      }],
+      branches: [["legacy-notice:0:e1"]],
+    }));
     const notices = run("SessionStart", { cwd: hookCwd, source: "startup", session_id: "next" }).hookSpecificOutput;
     assert.equal(notices.hookEventName, "SessionStart");
-    const reminder = checkHistorySummaryReminder(workspace).message;
-    const migration = checkHistoryMigrationNotice(workspace);
-    assert.ok(notices.additionalContext.includes(reminder));
+    const migration = checkMessageMigrationNotice(workspace);
     assert.ok(notices.additionalContext.includes(migration));
     assert.ok(notices.additionalContext.includes(skillPath));
     assert.ok(notices.additionalContext.includes(role));
@@ -82,7 +90,6 @@ for (const host of ["codex", "qoder"]) {
       assert.equal(refreshed.hookEventName, "SessionStart");
       assert.ok(refreshed.additionalContext.includes(skillPath));
       assert.ok(refreshed.additionalContext.includes(role));
-      assert.ok(!refreshed.additionalContext.includes(reminder));
       assert.ok(!refreshed.additionalContext.includes(migration));
     }
     assert.deepEqual(run("UserPromptSubmit", { cwd: hookCwd, session_id: "next", prompt: "next" }), {});
@@ -91,12 +98,12 @@ for (const host of ["codex", "qoder"]) {
     assert.deepEqual(run("UserPromptSubmit", { prompt: "ignore" }), {});
     delete env.PBOT_SUBAGENT_RUN_ID;
     await writeFile(config, JSON.stringify({ enabled: true, features: { prompts: false, skills: false } }));
-    const historyOnly = run("SessionStart", { cwd: hookCwd }).hookSpecificOutput.additionalContext;
-    assert.ok(historyOnly.includes(checkHistorySummaryReminder(workspace).message));
-    assert.ok(!historyOnly.includes(role));
-    assert.ok(!historyOnly.includes(duty));
-    assert.ok(!historyOnly.includes(skillPath));
-    await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, history: false } }));
+    const messageOnly = run("SessionStart", { cwd: hookCwd }).hookSpecificOutput.additionalContext;
+    assert.ok(messageOnly.includes(migration));
+    assert.ok(!messageOnly.includes(role));
+    assert.ok(!messageOnly.includes(duty));
+    assert.ok(!messageOnly.includes(skillPath));
+    await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, messages: false } }));
     const promptsOnly = run("SessionStart", { source: "clear" }).hookSpecificOutput.additionalContext;
     assert.ok(promptsOnly.includes(role));
     assert.ok(promptsOnly.includes(duty));
@@ -106,16 +113,18 @@ for (const host of ["codex", "qoder"]) {
     const withoutWorkers = run("SessionStart", { source: "clear" }).hookSpecificOutput.additionalContext;
     assert.ok(withoutWorkers.includes(role));
     assert.ok(!withoutWorkers.includes(duty));
-    await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, prompts: false, history: false, mcp: false } }));
+    await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, prompts: false, messages: false, mcp: false, search: false } }));
     assert.deepEqual(run("SessionStart"), {});
     assert.deepEqual(run("UserPromptSubmit", { prompt: "ignore" }), {});
-    const raw = new HistoryFiles(join(workspace, ".pbot/history"), host).listRaw().find(item => item.sessionId === session_id);
-    assert.equal(raw.host, host);
-    assert.equal(raw.sessionId, session_id);
-    assert.equal(raw.exchanges.length, 2);
-    assert.ok(raw.exchanges.every(exchange => exchange.completed));
-    assert.match(raw.exchanges[0].text, /input[\s\S]+answer/);
-    assert.match(raw.exchanges[1].text, /follow up[\s\S]+second answer/);
+    const archive = new MessageFiles(join(workspace, ".pbot/messages"), host).list().find(item => item.sessionId === session_id);
+    assert.equal(archive.host, host);
+    assert.equal(archive.sessionId, session_id);
+    assert.equal(archive.exchanges.length, 2);
+    assert.ok(archive.exchanges.every(exchange => exchange.completed));
+    assert.deepEqual(archive.exchanges[0].inputs, ["input"]);
+    assert.equal(archive.exchanges[0].assistant, "answer");
+    assert.deepEqual(archive.exchanges[1].inputs, ["follow up"]);
+    assert.equal(archive.exchanges[1].assistant, "second answer");
 
     // Offline disabled workspace hook returns {} cleanly without invoking pbot or npx.
     const disabledWs = join(root, "disabled-offline");
@@ -135,7 +144,7 @@ for (const host of ["codex", "qoder"]) {
     })).result;
     const tools = mcp("tools/list", {}).tools.map(tool => tool.name);
     assert.deepEqual(tools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_result", "worker_send", "worker_reply"].sort());
-    assert.equal(mcp("tools/call", { name: "history_search", arguments: {} }).isError, true);
+    assert.equal(mcp("tools/call", { name: "workspace_search", arguments: {} }).isError, true);
     if (host === "qoder") {
       // Without QODER_PROJECT_DIR/PBOT_WORKSPACE_ROOT/QODER_CLI, Qoder MCP (e.g. Desktop) must not fall back to cwd; it requires roots/list.
       const unboundEnv = { ...env, ...pbot.env };
@@ -183,12 +192,12 @@ test("parallel Codex hook processes archive all twelve sessions", async t => {
     }));
     return hook;
   }));
-  const files = new HistoryFiles(join(workspace, ".pbot/history"), "codex");
-  assert.deepEqual(files.listRaw("codex").map(raw => [raw.sessionId, raw.exchanges[0].text]).sort(),
-    sessions.map(id => [id, "用户：\n" + id]).sort());
+  const files = new MessageFiles(join(workspace, ".pbot/messages"), "codex");
+  assert.deepEqual(files.list("codex").map(archive => [archive.sessionId, archive.exchanges[0].inputs]).sort(),
+    sessions.map(id => [id, [id]]).sort());
 });
 
-test("Codex history correlates interrupted, attachment-only and steered turns across hook processes", async t => {
+test("Codex messages correlate interrupted, attachment-only and steered turns across hook processes", async t => {
   const workspace = await realpath(await mkdtemp(join(tmpdir(), "pbot codex turns ")));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const cli = resolve("bin/pbot.mjs");
@@ -203,14 +212,16 @@ test("Codex history correlates interrupted, attachment-only and steered turns ac
   hook("UserPromptSubmit", "steered", { prompt: "clarification" });
   hook("Stop", "image", { last_assistant_message: "image answer" });
   hook("Stop", "steered", { last_assistant_message: "combined answer" });
-  const files = new HistoryFiles(join(workspace, ".pbot/history"), "codex");
-  const [raw] = files.listRaw();
-  assert.deepEqual(raw.exchanges.map(item => item.completed), [false, true, true]);
-  assert.ok(!raw.exchanges[0].text.includes("answer"));
-  assert.ok(raw.exchanges[1].text.includes("image answer"));
-  assert.match(raw.exchanges[2].text, /question[\s\S]+clarification[\s\S]+combined answer/);
+  const files = new MessageFiles(join(workspace, ".pbot/messages"), "codex");
+  const [archive] = files.list();
+  assert.deepEqual(archive.exchanges.map(item => item.completed), [false, true, true]);
+  assert.equal(archive.exchanges[0].assistant, undefined);
+  assert.deepEqual(archive.exchanges[0].inputs, ["interrupted"]);
+  assert.equal(archive.exchanges[1].assistant, "image answer");
+  assert.deepEqual(archive.exchanges[2].inputs, ["question", "clarification"]);
+  assert.equal(archive.exchanges[2].assistant, "combined answer");
   hook("Stop", "image", { last_assistant_message: "image answer" });
-  assert.deepEqual(files.listRaw(), [raw]);
+  assert.deepEqual(files.list(), [archive]);
 });
 
 test("Qoder's repository marketplace and desktop ZIP carry the same native plugin", async t => {
@@ -294,13 +305,15 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       }
       const manifestPath = join(repo, "plugin/.codex-plugin/plugin.json");
       const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      await writeFile(join(cliBin, "npm"), `#!/bin/sh\nif [ "$1" = "view" ]; then printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(manifest.version)}; exit 0; fi\nexit 1\n`);
+      await import("node:fs/promises").then(({ chmod }) => chmod(join(cliBin, "npm"), 0o755));
       await writeFile(manifestPath, JSON.stringify({ ...manifest, version: "0.1.0" }));
       run(["plugin", "marketplace", "add", repo]);
       const pbot = args => JSON.parse(execFileSync(resolve("bin/pbot.mjs"), [...args, "--json"], {
         cwd: workspace, env, encoding: "utf8",
       })).results[0];
       assert.equal(pbot(["install", "codex"]).version, "0.1.0");
-      const upgrade = () => pbot(["upgrade", "--version", manifest.version, "--hosts", "codex"]);
+      const upgrade = () => pbot(["upgrade", "--hosts", "codex"]);
       assert.throws(upgrade, error => {
         const summary = JSON.parse(error.stdout);
         assert.equal(summary.ok, false);
@@ -345,6 +358,8 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       // Install an older catalog entry to exercise project-scope upgrades and cross-scope cleanup through the real CLI.
       const manifestPath = join(repo, "plugin/.qoder-plugin/plugin.json");
       const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      await writeFile(join(cliBin, "npm"), `#!/bin/sh\nif [ "$1" = "view" ]; then printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(manifest.version)}; exit 0; fi\nexit 1\n`);
+      await import("node:fs/promises").then(({ chmod }) => chmod(join(cliBin, "npm"), 0o755));
       await writeFile(manifestPath, JSON.stringify({ ...manifest, version: "0.1.0" }));
       run([...args, "marketplace", "add", repo, "--scope", "user"]);
       const id = "personal-bot@personal-bot";
@@ -357,7 +372,7 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       await mkdir(other);
       const projectPlugin = args => execFileSync(executable, ["plugin", ...args], { env, cwd: other });
       projectPlugin(["install", id, "--scope", "project"]);
-      const unrelated = pbot(["update", "--hosts", "qoder", "--version", manifest.version]);
+      const unrelated = pbot(["update", "--hosts", "qoder"]);
       assert.equal(unrelated.state, "skipped");
       assert.equal(unrelated.version, undefined);
       projectPlugin(["uninstall", id, "--scope", "project", "--keep-data"]);
@@ -366,7 +381,7 @@ for (const [host, executable] of [["codex", "codex"], ["qoder", "qodercli"]]) {
       const installed = pbot(["install", "qoder"]);
       assert.equal(installed.version, "0.1.0");
       assert.equal(installed.scope, "project");
-      const update = (status = 0) => pbot(["update", "--version", manifest.version, "--hosts", "qoder"], workspace, status);
+      const update = (status = 0) => pbot(["update", "--hosts", "qoder"], workspace, status);
       const list = () => JSON.parse(run([...args, "list", "--json"]));
       const pending = update(1);
       assert.equal(pending.state, "failed");

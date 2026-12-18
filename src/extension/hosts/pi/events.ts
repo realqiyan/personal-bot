@@ -7,20 +7,28 @@ import type { Confirmations } from "../../../ui/pi/confirmation.js";
 import type { Lifecycle } from "./lifecycle.js";
 import { readWorkspaceConfig, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
-import { historyStartupNotices } from "../../../services/history/summary-runner.js";
+import { messageStartupNotices } from "../../../services/messages/message-migrate.js";
 import { managedWorkspaceSkillPaths, workspaceSkillPaths } from "../../../integrations/hosts/pi/skills.js";
+import { capturePiUserInput } from "./messages.js";
 
 export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmations: Confirmations) {
   pi.on("session_start", async (_event, ctx) => {
     try {
       await lifecycle.open(ctx.cwd, ctx.sessionManager.getSessionId());
       if (!lifecycle.active) {
-        ctx.ui.setStatus("pbot", undefined);
+        const configError = lifecycle.configuration?.error;
+        if (configError) {
+          ctx.ui.setStatus("pbot", "PBot 配置错误");
+          if (ctx.hasUI) ctx.ui.notify(configError, "error");
+          else console.error(`[personal-bot] ${configError}`);
+        } else {
+          ctx.ui.setStatus("pbot", undefined);
+        }
         return;
       }
       ctx.ui.setStatus("pbot", "PBot 已启动");
-      if (lifecycle.active.features.history && ctx.hasUI) {
-        for (const notice of historyStartupNotices(lifecycle.active.root)) ctx.ui.notify(notice, "info");
+      if (lifecycle.active.features.messages && ctx.hasUI) {
+        for (const notice of messageStartupNotices(lifecycle.active.root)) ctx.ui.notify(notice, "info");
       }
     } catch (error) {
       ctx.ui.setStatus("pbot", "PBot 启动失败");
@@ -41,24 +49,28 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
     const instance = lifecycle.active;
     if (!instance) return;
     instance.cancelWork();
-    if (!instance.features.prompts) return;
-    try {
-      const context = await loadWorkspaceContext({
-        host: "pi",
-        root: instance.root,
-        role: "coordinator",
-        ...(instance.features.workers ? { readWorkerTemplates } : {}),
-        coordinatorPrompt: instance.features.history ? "history-coordinator.md" : null,
-      });
-      instance.check();
-      Object.assign(event.systemPromptOptions.sections, {
-        pbot_workspace: context.workspace,
-        pbot_environment: JSON.stringify(context.environment),
-        pbot: context.role,
-      });
-    } catch (error) {
-      // Pi reports hook errors but continues preparation unless the run is explicitly aborted.
-      ctx.abort(); throw error;
+    if (instance.features.prompts) {
+      try {
+        const context = await loadWorkspaceContext({
+          host: "pi",
+          root: instance.root,
+          role: "coordinator",
+          ...(instance.features.workers ? { readWorkerTemplates } : {}),
+          coordinatorPrompt: null,
+        });
+        instance.check();
+        Object.assign(event.systemPromptOptions.sections, {
+          pbot_workspace: context.workspace,
+          pbot_environment: JSON.stringify(context.environment),
+          pbot: context.role,
+        });
+      } catch (error) {
+        // Pi reports hook errors but continues preparation unless the run is explicitly aborted.
+        ctx.abort(); throw error;
+      }
+    }
+    if (instance.features.messages && event.messageType === "user") {
+      await capturePiUserInput(instance, ctx.sessionManager.getSessionId(), event.prompt, event.images);
     }
   });
   pi.on("input", () => { lifecycle.active?.cancelWork(); });

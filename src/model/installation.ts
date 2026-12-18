@@ -38,8 +38,6 @@ export interface HostUpgradeContext {
   workspace: string;
   /** Exact release selected for the CLI and all host plugins. */
   targetVersion: string;
-  /** The user's explicit --version, if supplied. */
-  requestedVersion?: string;
   /** Installed development build supplying the exact target version to host installers. */
   developmentPackage?: string;
   /** Refresh marketplace plugins even when already at the target version. */

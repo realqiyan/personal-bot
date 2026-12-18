@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
-import { recordHistoryCapture } from "../../dist/services/history/history-capture.js";
+import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 
 const exec = promisify(execFile);
 const cli = resolve("bin/pbot.mjs");
@@ -55,20 +55,20 @@ test("inactive workspaces and local version probes leave npm untouched", async t
     } else result = JSON.parse((await status).stdout);
     assert.equal(result.configuration.enabled, false);
     assert.equal(result.minimumCliVersion, null);
-    await assert.rejects(run(["history", "status", "--workspace", workspace]), error => error.code === 1 && error.stderr.includes(config));
+    await assert.rejects(run(["message", "status", "--workspace", workspace]), error => error.code === 1 && error.stderr.includes(config));
     assert.equal((await jsonStdin(run, ["mcp"], init, { env: hostEnv })).result.serverInfo.version, manifest.version);
     assert.deepEqual(await jsonStdin(run, ["plugin", "codex", "hook"], hook, { env: hostEnv }), {});
   }
-  await writeFile(config, '{"enabled":true,"features":{"history":false}}');
-  await assert.rejects(run(["history", "status", "--workspace", workspace]), error => error.stderr.includes("features.history"));
+  await writeFile(config, '{"enabled":true,"features":{"messages":false}}');
+  await assert.rejects(run(["message", "status", "--workspace", workspace]), error => error.stderr.includes("features.messages"));
   for (const flag of ["-v", "--version"]) {
     assert.equal((await run([flag], { cwd: workspace, env: hostEnv })).stdout.trim(), manifest.version);
   }
   await assert.rejects(access(env.npm_config_cache), { code: "ENOENT" });
 });
 
-test("workspace CLI binds roots, queries archives, reports partial failures, and migrates only on request", async t => {
-  const { workspace, env, run } = await fixture(t);
+test("workspace CLI binds roots, searches docs and raw archives, and migrates only on request", async t => {
+  const { workspace, run } = await fixture(t);
   const call = async (...args) => JSON.parse((await run([...args, "--workspace", workspace, "--json"])).stdout);
   const initialized = await call("init");
   assert.equal(initialized.workspaceRoot, workspace);
@@ -76,64 +76,54 @@ test("workspace CLI binds roots, queries archives, reports partial failures, and
   assert.equal(initialized.configuration.enabled, true);
   assert.equal((await call("status")).configuration.enabled, true);
   assert.equal(JSON.parse((await run(["--workspace=" + workspace, "--json", "status"])).stdout).workspaceRoot, workspace);
-  assert.equal((await call("history", "status")).rawCount, 0);
-  assert.deepEqual((await call("history", "list")).dimensions.map(item => item.id), ["session", "monthly"]);
+  assert.equal((await call("message", "status")).count, 0);
   const nested = join(workspace, "projects");
-  await assert.rejects(run(["history", "status"], { cwd: nested }), { code: 1 });
-  const empty = await run(["history", "summary", "--workspace", "../", "--json"], { cwd: nested, env: { ...env, PATH: "" } });
-  assert.equal(JSON.parse(empty.stdout).dimensions[0].created, 0);
-  assert.notEqual(empty.stderr, "");
+  await assert.rejects(run(["message", "status"], { cwd: nested }), { code: 1 });
 
   const config = join(workspace, ".pbot/config.json");
-  await writeFile(config, JSON.stringify({ enabled: true, history: { layout: "flat" } }));
-  await assert.rejects(run(["history", "summary", "monthly", "--workspace", workspace]), { code: 1 });
+  await writeFile(config, JSON.stringify({ enabled: true }));
   const query = "quoted words (本地)";
-  await recordHistoryCapture(workspace, "codex", { kind: "input", sessionId: "thread", text: query });
-  await recordHistoryCapture(workspace, "codex", { kind: "answer", sessionId: "thread", assistantText: "done", completed: true });
-  const search = await call("history", "search", query, "--host", "codex", "--session-id", "thread", "--limit", "1");
+  await writeFile(join(workspace, "projects/note.md"), `# Note\n\nContains ${query}\n`);
+  await recordMessageCapture(workspace, "codex", { kind: "input", sessionId: "thread", text: query });
+  await recordMessageCapture(workspace, "codex", { kind: "answer", sessionId: "thread", assistantText: "done", completed: true });
+  const search = await call("message", "search", query, "--host", "codex", "--session-id", "thread", "--limit", "1");
   assert.equal(search.total, 1);
-  const read = await call("history", "read", search.matches[0].id, "--offset", "0", "--limit", "5");
-  assert.equal(read.node.text.length, 5);
-  assert.equal(read.node.nextOffset, 5);
-  await assert.rejects(call("history", "search", "--limit", "51"), { code: 1 });
-  await assert.rejects(call("history", "read"), { code: 1 });
+  assert.ok(search.matches[0].path.startsWith(".pbot/messages/"));
+  assert.ok(search.matches[0].path.endsWith(".yaml"));
+  const unified = await call("search", query);
+  assert.equal(unified.total, 2);
+  await assert.rejects(call("message", "search", "--limit", "51"), { code: 1 });
+  await assert.rejects(call("search", "--limit", "51"), { code: 1 });
 
-  await writeFile(config, JSON.stringify({ enabled: true, acp: { unavailable: { command: process.execPath, args: ["--version"] } } }));
-  assert.equal((await call("history", "migrate", "--dry-run")).moved.length, 1);
-  assert.equal((await call("history", "migrate")).moved.length, 1);
-  assert.equal((await call("history", "migrate")).moved.length, 0);
-  await assert.rejects(run(["history", "summary", "session", "--backend", "unavailable", "--workspace", workspace, "--json"]),
-    error => error.code === 1 && JSON.parse(error.stdout).dimensions[0].failed.length === 1);
-  assert.equal((await call("history", "search", query)).total, 1);
-  await writeFile(config, JSON.stringify({ enabled: true, features: { history: false } }));
-  for (const subcommand of ["status", "list", "migrate", "summary", "search", "read"]) {
-    await assert.rejects(call("history", subcommand), { code: 1 });
+  await mkdir(join(workspace, ".pbot/history/raw/2026/11"), { recursive: true });
+  await writeFile(join(workspace, ".pbot/history/raw/2026/11/legacy-cli.json"), JSON.stringify({
+    host: "codex",
+    id: "legacy-cli",
+    sessionId: "legacy-thread",
+    name: "",
+    exchanges: [{
+      id: "legacy-cli:0:e1",
+      entryIds: ["e1"],
+      text: "用户：\nlegacy question\n\n助手：\nlegacy answer",
+      from: "2026-11-10T08:00:00.000Z",
+      to: "2026-11-10T08:01:00.000Z",
+      completed: true,
+    }],
+    branches: [["legacy-cli:0:e1"]],
+  }));
+  assert.equal((await call("message", "migrate", "--dry-run")).moved.length, 1);
+  assert.equal((await call("message", "migrate")).moved.length, 1);
+  assert.equal((await call("message", "migrate")).moved.length, 0);
+  assert.equal((await call("message", "search", query)).total, 1);
+  await writeFile(config, JSON.stringify({ enabled: true, features: { messages: false } }));
+  for (const subcommand of ["status", "migrate", "search"]) {
+    await assert.rejects(call("message", subcommand), { code: 1 });
   }
+  await writeFile(config, JSON.stringify({ enabled: true, features: { search: false } }));
+  await assert.rejects(call("search", query), { code: 1 });
   await writeFile(config, "damaged");
   await assert.rejects(call("init"), { code: 1 });
   assert.equal(await readFile(config, "utf8"), "damaged");
-});
-
-test("interrupting a CLI summary stops the ACP process and leaves the session pending", async t => {
-  const { cwd, workspace, run } = await fixture(t);
-  await run(["init", "--workspace", workspace]);
-  const marker = join(cwd, "backend.pid");
-  const args = ["-e", 'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); process.stdin.resume();', marker];
-  await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { workers: false }, acp: { waiting: { command: process.execPath, args } } }));
-  await recordHistoryCapture(workspace, "pi", { kind: "input", sessionId: "pending", text: "task" });
-  await recordHistoryCapture(workspace, "pi", { kind: "answer", sessionId: "pending", assistantText: "result", completed: true });
-  const summary = run(["history", "summary", "session", "--backend", "waiting", "--workspace", workspace]);
-  t.after(() => summary.child.kill("SIGTERM"));
-  const pid = await t.waitFor(async () => {
-    const value = Number(await readFile(marker, "utf8"));
-    assert.ok(Number.isInteger(value) && value > 1);
-    return value;
-  }, { timeout: 10000 });
-  summary.child.kill("SIGINT");
-  await assert.rejects(summary, { code: 130 });
-  await t.waitFor(() => assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }));
-  const status = await run(["history", "status", "--workspace", workspace, "--json"]);
-  assert.equal(JSON.parse(status.stdout).dimensions[0].pendingCreate, 1);
 });
 
 // Serve a real npm tarball containing the bundled CLI. All npm installations and caches belong to this test.
@@ -235,7 +225,9 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
   assert.deepEqual(update.results.map(({ host, state }) => [host, state]), [["pi", "up-to-date"]]);
   assert.equal(update.results[0].scope, "local");
   assert.equal((await exec(globalCli, ["--version"], { cwd, env: globalEnv })).stdout.trim(), version);
-  const repeat = await exec(globalCli, ["upgrade", "--version", version, ...hostArgs], { cwd, env: offline });
+  latest = version;
+  moveTagAfterRead = false;
+  const repeat = await exec(globalCli, ["upgrade", ...hostArgs], { cwd, env: globalEnv });
   assert.equal(JSON.parse(repeat.stdout).cli.state, "up-to-date");
   for (const development of [version + "-dev", version + "-dev.20261201T083045"]) {
     await t.test(`the managed CLI and Pi plugin upgrade from ${development} to the matching stable release`, async () => {
@@ -253,7 +245,7 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
       moveTagAfterRead = false;
       assert.equal((await update()).targetVersion, development);
       latest = version;
-      assert.equal((await update("--version", development)).targetVersion, development);
+      await assert.rejects(exec(globalCli, ["update", "--version", development], options), { code: 2 });
       moveTagAfterRead = true;
       const release = await update();
       assert.equal(release.targetVersion, version);
@@ -273,8 +265,10 @@ test("an older CLI installs the workspace release, replays once, and reuses it o
     throw error;
   });
   if (agyAvailable) {
+    latest = version;
+    moveTagAfterRead = false;
     await exec("agy", ["plugin", "install", resolve("lib/antigravity-plugin")], { cwd, env });
-    await assert.rejects(run(["update", "--workspace", workspace, "--version", version, "--hosts", "antigravity", "--json"], { env: online }), error => {
+    await assert.rejects(run(["update", "--workspace", workspace, "--hosts", "antigravity", "--json"], { env: online }), error => {
       const summary = JSON.parse(error.stdout);
       assert.equal(summary.ok, false);
       assert.equal(summary.cli.state, "skipped");

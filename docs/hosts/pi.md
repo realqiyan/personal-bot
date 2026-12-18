@@ -1,6 +1,6 @@
 # Pi 使用指南
 
-Personal Bot 以 Pi 扩展形式接入 [Pi](https://pi.dev)，提供共享工作区资料、专业技能、工作区外写保护、`pbot_history` 历史检索，并通过 Pi 原生 `registerMcpServer` 自动挂载统一的跨 Harness 调度 MCP 服务（`worker_*`）。会话、模型、认证与外部 MCP 均由 Pi 管理。
+Personal Bot 以 Pi 扩展形式接入 [Pi](https://pi.dev)，提供共享工作区资料、专业技能、工作区外写保护、`workspace_search` 工作区文档与消息归档检索，并通过 Pi 原生 `registerMcpServer` 自动挂载统一的跨 Harness 调度 MCP 服务（`worker_*`）。会话、模型、认证与外部 MCP 均由 Pi 管理。
 
 ## 安装与启用
 
@@ -23,14 +23,15 @@ pi
 | 入口 | 用途 |
 | --- | --- |
 | `/pbot init` | 初始化工作区资料目录和根目录的 `AGENTS.md`，启用 Personal Bot |
-| `/pbot status` | 查看工作区路径、启用状态、版本与历史整理状态 |
-| `/pbot history status` | 查看归档与各维度摘要状态，其他子命令见[历史对话](../guides/history.md) |
+| `/pbot status` | 查看工作区路径、启用状态、版本与消息归档状态 |
+| `/pbot search [关键词\|JSON]` | 搜索工作区文档与消息归档 |
+| `/pbot message status` | 查看消息归档与待迁移状态，其他子命令见[搜索与消息归档](../guides/messages.md) |
 | `/pbot worker [命令] [JSON]` | 直接调用跨 Harness worker 工具（支持简写 `/pbot worker overview`、`/pbot worker status`、`/pbot worker backends`、`/pbot worker models [backend]`、`/pbot worker close <id>`，或工具名加 JSON 如 `/pbot worker create {"backend":"codex"}`） |
 | `/reload` | Pi 原生命令，重载扩展、资源与 `.pbot/config.json` |
 
 已启用工作区向模型暴露：
 - **MCP 工具 `worker_*`**（`worker_create` / `worker_close` / `worker_send` / `worker_reply` / `worker_result` / `worker_discover`，在 `features.workers` 开启时通过 `pbot` MCP 服务自动注册，直连共享 `lib/extension/mcp.js`）：用于调度其他 ACP Harness，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
-- **原生工具 `pbot_history`**：搜索与读取本工作区历史归档，详见[历史对话](../guides/history.md)。
+- **原生工具 `workspace_search`**：统一检索工作区文档（自动适配 `qmd query` / `qmd search` / `rg`）与跨宿主消息归档 YAML，详见[搜索与消息归档](../guides/messages.md)。
 
 未启用或配置损坏时，Personal Bot 保持完全静默，不弹出启动通知、不注入提示词、不注册技能与工具，也不挂载 MCP 服务；需要核对状态时手动执行 `/pbot status` 或 `pbot status`。
 

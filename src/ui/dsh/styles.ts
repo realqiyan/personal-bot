@@ -80,9 +80,9 @@ export const managementStyles = `
 .pbot-search { display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 12px; align-items: end; }
 .pbot-search .pbot-field { margin: 0; }
 .pbot-search > button { margin-bottom: 2px; }
-.pbot-history-results { display: grid; gap: 10px; margin: 18px 0; }
-.pbot-history-results article { border: 1px solid var(--pbot-line); border-radius: 10px; padding: 16px; }
-.pbot-history-results article[aria-current=true] { border-color: var(--pbot-accent); }
+.pbot-message-results { display: grid; gap: 10px; margin: 18px 0; }
+.pbot-message-results article { border: 1px solid var(--pbot-line); border-radius: 10px; padding: 16px; }
+.pbot-message-results article[aria-current=true] { border-color: var(--pbot-accent); }
 .pbot-warning { border-left: 3px solid var(--dsw-alias-state-warn-primary, #ab7a15); padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 @media (max-width: 800px) {
   .pbot-management { width: calc(100vw - 24px); height: calc(100dvh - 32px); border-radius: 12px; }

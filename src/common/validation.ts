@@ -8,10 +8,10 @@ export function requireThat(condition: unknown, message: string): asserts condit
   if (!condition) throw new Error(message);
 }
 
-/** Shared grammar for host and dimension identifiers in history archives and queries. */
-export const historyIdentifierPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
-export function isHistoryIdentifier(value: unknown): value is string {
-  return typeof value === "string" && historyIdentifierPattern.test(value);
+/** Shared grammar for host identifiers in message archives and queries. */
+export const messageIdentifierPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export function isMessageIdentifier(value: unknown): value is string {
+  return typeof value === "string" && messageIdentifierPattern.test(value);
 }
 
 export function isOneOf<T extends string>(value: unknown, choices: readonly T[]): value is T {

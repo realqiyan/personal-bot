@@ -35,7 +35,7 @@ pbot status
 | 要做的事 | 从哪里开始 |
 | --- | --- |
 | 继续已有项目 | 在工作区根目录的 `AGENTS.md` 中按项目名称或常用称呼找到对应入口。未收录时，按主题或交付物名称搜索。 |
-| 查以前的决定或原话 | Pi、dsh 用 `pbot_history` 先 `search` 再 `read`。其他宿主用 `history_search` 搜关键词，把命中结果的 `id` 交给 `history_read`。终端可用 `pbot history search "评审决定" --dimension raw` 搜原始问答，按日期选中对应会话，再用 `pbot history read <id>` 读取。需要生成摘要时运行 `pbot history summary`。[历史检索与摘要](docs/guides/history.md) |
+| 查工作区文档或历史对话 | 各宿主统一调用 `workspace_search`（终端可用 `pbot search "评审决定"`），默认同时检索工作区文档（自动适配 `qmd query`、`qmd search`、`rg`）和 `.pbot/messages/` 对话消息 YAML，按返回的相对路径与行号直接读取原文。[搜索与消息](docs/guides/messages.md) |
 | 使用工作区共享的 MCP 工具 | Pi、dsh 直接调用宿主列出的工具。其他宿主用 `shared_tool_discover` 查服务，指定 `server` 查工具和参数，再用 `shared_tool_call` 调用。用 `pbot mcp list` 查看工作区登记的服务。[接入共享 MCP](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson) |
 | 共享可复用的操作步骤 | 把 Personal Bot 工作区技能保存在 `.pbot/skills/<名称>/SKILL.md`。项目交付物按对应项目的约定归档。[工作区技能与工具](docs/guides/capabilities.md) |
 
@@ -52,10 +52,10 @@ pbot status
 
 ## 配置、升级与停用
 
-- 在 `.pbot/config.json` 的 `features` 中按需开关 `prompts`、`skills`、`mcp`、`history`、`workers`，默认均启用。设置 `"enabled": false` 可停用整个工作区并保留资料。[工作区配置](docs/guides/workspace-configuration.md)
+- 在 `.pbot/config.json` 的 `features` 中按需开关 `prompts`、`skills`、`mcp`、`messages`、`workers`、`search`，默认均启用。设置 `"enabled": false` 可停用整个工作区并保留资料。[工作区配置](docs/guides/workspace-configuration.md)
 - 用 `pbot doctor` 检查工作区和宿主安装，用 `pbot upgrade` 更新 CLI 和已安装的插件。只升级某个宿主时可指定 `--hosts`，例如 `pbot upgrade --hosts codex`。[升级选项](docs/guides/workspace-configuration.md#安装与统一升级多宿主插件)
 
-默认安装可从原工作区按下表卸载。安装时指定过其他作用域或 dsh profile 的，请使用对应值。工作区资料和本地历史保存在原目录。
+默认安装可从原工作区按下表卸载。安装时指定过其他作用域或 dsh profile 的，请使用对应值。工作区资料和本地消息归档保存在原目录。
 
 | 组件 | 卸载方式 |
 | --- | --- |

@@ -22,12 +22,13 @@ export async function readLocalRole(agent: WorkspaceRole, root: string): Promise
 export async function agentText(
   agent: WorkspaceRole,
   root: string,
-  coordinatorPrompt: string | null = "plugin-coordinator.md",
+  coordinatorPrompt: string | null = null,
 ): Promise<string> {
   requireThat(agent === "coordinator" || agent === "general-purpose", "未知职责。");
   let text = await readFile(join(resourceRoot, "agents", agent + ".md"), "utf8");
   if (agent === "coordinator" && coordinatorPrompt) {
-    text += "\n\n" + await readFile(join(resourceRoot, "prompts", coordinatorPrompt), "utf8");
+    const prompt = await readOptionalFile(join(resourceRoot, "prompts", coordinatorPrompt));
+    if (prompt.trim()) text += "\n\n" + prompt;
   }
   const local = await readLocalRole(agent, root);
   if (local) text += "\n\n" + local;

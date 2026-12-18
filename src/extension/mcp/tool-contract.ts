@@ -1,7 +1,7 @@
 import { object } from "../../common/json.js";
-import { historyIdentifierPattern, requireThat } from "../../common/validation.js";
+import { messageIdentifierPattern, requireThat } from "../../common/validation.js";
 import { inspectAcpBackends } from "../../integrations/acp/launch.js";
-import { historyPageLimits } from "../../model/history.js";
+import { searchModes, searchPageLimits, searchScopes } from "../../model/search.js";
 import { acpElicitationActions, type AcpCommands } from "../../model/acp.js";
 
 export const defaultWaitMs = Infinity;
@@ -274,14 +274,14 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
   ];
 }
 
-export function buildHistoryMcpTools(workspaceBound = false) {
+export function buildSearchMcpTools(workspaceBound = false) {
   const workspace = workspaceProperty(workspaceBound);
   return [
     {
-      name: "history_search" as const,
-      description: "搜索已有问答和摘要，用结果的 id 调用 history_read 读取正文。",
+      name: "workspace_search" as const,
+      description: "搜索工作区文档和跨宿主对话消息（.pbot/messages/，自动适配 qmd query、qmd search、rg），返回相对路径与行号供直接读取。",
       annotations: {
-        title: "Search Workspace History",
+        title: "Search Workspace Docs & Messages",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -292,31 +292,40 @@ export function buildHistoryMcpTools(workspaceBound = false) {
         additionalProperties: false,
         required: [],
         properties: {
-          host: {
-            type: "string",
-            pattern: historyIdentifierPattern.source,
-            description: "来源宿主，如 claude，默认查全部来源。",
-          },
-          dimension: {
-            type: "string",
-            pattern: historyIdentifierPattern.source,
-            description: "raw 为问答原文，session、monthly 等为摘要。关键词默认查全部。",
-          },
           query: {
             type: "string",
-            description: "匹配连续文本，忽略大小写。省略时列会话，指定摘要维度则列摘要。",
+            description: "搜索关键词或自然语言问题。省略时列出最近会话消息或文档。",
+          },
+          scope: {
+            type: "string",
+            enum: [...searchScopes],
+            description: "搜索范围：all（默认，工作区文档与对话消息）、docs（仅工作区文档）、messages（仅对话消息）。",
+          },
+          mode: {
+            type: "string",
+            enum: [...searchModes],
+            description: "检索模式：auto（默认，文档优先 qmd query 自动降级 rg）、hybrid、bm25、exact（强制精确子串）。",
+          },
+          pathPrefix: {
+            type: "string",
+            description: "按工作区相对路径前缀筛选文档，如 projects/ 或 knowledge/。",
+          },
+          host: {
+            type: "string",
+            pattern: messageIdentifierPattern.source,
+            description: "按消息来源宿主筛选，如 claude、pi，默认查全部来源。",
           },
           sessionId: {
             type: "string",
-            description: "按原始会话 ID 筛选。",
+            description: "按原始宿主会话 ID 筛选消息。",
           },
           from: {
             type: "string",
-            description: "区间起点（含），用 ISO 日期或时间。",
+            description: "消息时间区间起点（含），用 ISO 日期或时间。",
           },
           to: {
             type: "string",
-            description: "区间终点（含），用 ISO 日期或时间。只写日期表示当天 UTC 零点。",
+            description: "消息时间区间终点（含），用 ISO 日期或时间。只写日期表示当天 UTC 零点。",
           },
           offset: {
             type: "integer",
@@ -327,54 +336,8 @@ export function buildHistoryMcpTools(workspaceBound = false) {
           limit: {
             type: "integer",
             minimum: 1,
-            maximum: historyPageLimits.search.max,
-            description: `每页条数，默认 ${historyPageLimits.search.default}。`,
-          },
-          workspace,
-        },
-      },
-    },
-    {
-      name: "history_read" as const,
-      description: "读取会话、摘要或单轮问答，沿子节点可从月度摘要追溯到原文。",
-      annotations: {
-        title: "Read Workspace History Node",
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["id"],
-        properties: {
-          id: {
-            type: "string",
-            description: "搜索结果、父节点或子节点的 id。",
-          },
-          host: {
-            type: "string",
-            pattern: historyIdentifierPattern.source,
-            description: "限定节点的来源宿主。",
-          },
-          offset: {
-            type: "integer",
-            minimum: 0,
-            maximum: maxOffset,
-            description: "续读正文传上页的 nextOffset，默认 0。",
-          },
-          limit: {
-            type: "integer",
-            minimum: 1,
-            maximum: historyPageLimits.read.max,
-            description: `每页正文字符数，默认 ${historyPageLimits.read.default}。`,
-          },
-          childrenOffset: {
-            type: "integer",
-            minimum: 0,
-            maximum: maxOffset,
-            description: "续读子节点传上页的 nextChildrenOffset，默认 0。",
+            maximum: searchPageLimits.max,
+            description: `每页条数，默认 ${searchPageLimits.default}。`,
           },
           workspace,
         },
@@ -388,7 +351,7 @@ export const pbotWorkerTools = buildPbotWorkerTools();
 const toolGroups = [
   { feature: "workers", tools: pbotWorkerTools },
   { feature: "mcp", tools: buildWorkspaceMcpTools() },
-  { feature: "history", tools: buildHistoryMcpTools() },
+  { feature: "search", tools: buildSearchMcpTools() },
 ] as const;
 export type McpToolFeature = typeof toolGroups[number]["feature"];
 type ToolName = typeof toolGroups[number]["tools"][number]["name"];

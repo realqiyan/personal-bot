@@ -35,7 +35,7 @@ export default function(pi) {
     const skills = pi.getCommands().filter(command => command.source === "skill" && command.sourceInfo.path.startsWith(prefix));
     await writeFile(${JSON.stringify(output)}, JSON.stringify({
       skills: skills.map(command => command.name).sort(),
-      tools: pi.getAllTools().filter(tool => tool.name.startsWith("pbot_")).map(tool => tool.name).sort(),
+      tools: pi.getAllTools().filter(tool => tool.name === "workspace_search").map(tool => tool.name).sort(),
       assistantMessages: ctx.sessionManager.getEntries().filter(entry => entry.type === "message" && entry.message.role === "assistant").length,
     }));
     ctx.shutdown();
@@ -55,6 +55,6 @@ export default function(pi) {
   assert.equal(code, 0, diagnostic);
   const observed = JSON.parse(await readFile(output, "utf8"));
   assert.deepEqual(observed.skills, expected);
-  assert.deepEqual(observed.tools, ["pbot_history"]);
+  assert.deepEqual(observed.tools, ["workspace_search"]);
   assert.equal(observed.assistantMessages, 0);
 });

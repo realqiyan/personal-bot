@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { workspaceFeatureDefaults } from "../../dist/model/workspace-config.js";
-import { HistoryFiles } from "../../dist/storage/history-files.js";
+import { MessageFiles } from "../../dist/storage/message-files.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
@@ -22,13 +22,13 @@ test("workspace feature combinations independently govern hook context, history 
   await writeFile(join(roles, "coordinator.md"), role);
   await writeFile(join(skills, "SKILL.md"), "---\nname: matrix\ndescription: " + skill + "\n---\n");
   await writeWorkerTemplates(root, { reviewer: { description: duty, create: { backend: "pi" } } });
-  const history = new HistoryFiles(join(root, ".pbot/history"), "claude");
+  const messages = new MessageFiles(join(root, ".pbot/messages"), "claude");
   const mcp = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
     cwd: root, env, stdio: ["pipe", "pipe", "pipe"],
   }));
   t.after(() => mcp.close());
 
-  const keys = ["prompts", "skills", "workers", "history", "mcp"];
+  const keys = ["prompts", "skills", "workers", "messages", "mcp", "search"];
   assert.deepEqual(new Set(keys), new Set(Object.keys(workspaceFeatureDefaults)));
   for (let mask = 0; mask < 2 ** keys.length; mask++) {
     const features = Object.fromEntries(keys.map((key, index) => [key, Boolean(mask & (1 << index))]));
@@ -45,11 +45,11 @@ test("workspace feature combinations independently govern hook context, history 
     assert.equal(context.includes(duty), features.prompts && features.workers, config);
     event({ hook_event_name: "UserPromptSubmit", prompt: "question" });
     event({ hook_event_name: "Stop", last_assistant_message: "answer" });
-    assert.equal(history.listRaw().some(raw => raw.sessionId === sessionId), features.history, config);
+    assert.equal(messages.list().some(archive => archive.sessionId === sessionId), features.messages, config);
 
     const tools = (await mcp.request("tools/list")).result.tools;
     for (const [prefix, enabled, count] of [
-      ["worker_", features.workers, 6], ["shared_tool_", features.mcp, 2], ["history_", features.history, 2],
+      ["worker_", features.workers, 6], ["shared_tool_", features.mcp, 2], ["workspace_search", features.search, 1],
     ]) {
       assert.equal(tools.filter(tool => tool.name.startsWith(prefix)).length, enabled ? count : 0, config);
     }

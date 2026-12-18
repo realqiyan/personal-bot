@@ -105,7 +105,9 @@ test("Pi doctor reads the package registered by a local directory install", asyn
   run("pi", ["install", directory]);
   const settings = join(env.PI_CODING_AGENT_DIR, "settings.json");
   const before = await readFile(settings, "utf8");
-  const result = JSON.parse(run(process.execPath, [cliEntry, "upgrade", "--hosts", "pi", "--version", report.cliVersion, "--json"], 1));
+  await writeFile(join(bin, "npm"), `#!/bin/sh\nif [ "$1" = "view" ]; then printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(report.cliVersion)}; exit 0; fi\nexit 1\n`);
+  await chmod(join(bin, "npm"), 0o755);
+  const result = JSON.parse(run(process.execPath, [cliEntry, "upgrade", "--hosts", "pi", "--json"], 1));
   assert.equal(result.ok, false);
   assert.equal(result.results[0].state, "skipped");
   assert.equal(result.results[0].version, "0.1.0");

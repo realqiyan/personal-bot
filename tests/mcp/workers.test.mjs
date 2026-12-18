@@ -349,8 +349,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
     "worker_discover",
     "shared_tool_discover",
     "shared_tool_call",
-    "history_search",
-    "history_read",
+    "workspace_search",
   ]);
 
   // Verify strict per-tool schemas and read/write MCP annotations.

@@ -8,7 +8,8 @@
 | --- | --- |
 | `--version`、`--at-least <版本>`、`help [命令]` | 在当前 CLI 完成本地探测。最低版本检查用退出码表示比较结果 |
 | `init`、`status` | 使用显式 `--workspace` 或启动目录解析根路径。`init` 创建缺少的目录和材料并启用配置，`status` 读取配置和适用的最低版本。[工作区设计](model-context.md) |
-| `history` | 在根目录检查启用状态和历史开关，转换参数后调用与 Pi/dsh 共用的历史命令，进度写入 stderr。[历史设计](history.md) |
+| `message` | 在根目录检查启用状态和消息开关，转换参数后调用与 Pi/dsh 共用的消息归档命令，进度写入 stderr。[消息归档与搜索设计](messages.md) |
+| `search` | 在根目录检查启用状态和搜索开关，调用统一搜索服务检索工作区文档（自动适配 `qmd`/`rg`）与消息归档。[消息归档与搜索设计](messages.md) |
 | `mcp` | 无子命令时启动打包的 stdio 服务。`--standalone` 启用显式跨工作区访问。`list/add/remove` 管理工作区共享 MCP 清单，`--` 后的参数原样传给登记的下游命令。[MCP 设计](mcp.md) |
 | `plugin <宿主> hook/init/status` | 按注册表取适配器，从宿主事件或适配器的目录绑定运行 hook 或工作区命令。[宿主设计](extensibility.md) |
 | `install`、`upgrade`（别名 `update`）、`doctor` | 调用宿主安装器、升级器或只读诊断，汇总工作区与各宿主的结果 |
@@ -17,11 +18,11 @@
 
 ## 版本选择与重放
 
-[最低版本探测](../../src/integrations/installation/cli-update.ts) 比较目标根下 `node_modules/personal-bot/package.json`、`.pi/npm/node_modules/personal-bot/package.json` 和环境变量 `PBOT_PLUGIN_VERSION`，取其中最高版本。工作区命令在启用的目录检查该要求，显式初始化也可以对尚未启用的目录检查。停用工作区的状态查询在本机完成。历史命令先校验历史开关，hook 在取得实际事件的工作区后检查版本。
+[最低版本探测](../../src/integrations/installation/cli-update.ts) 比较目标根下 `node_modules/personal-bot/package.json`、`.pi/npm/node_modules/personal-bot/package.json` 和环境变量 `PBOT_PLUGIN_VERSION`，取其中最高版本。工作区命令在启用的目录检查该要求，显式初始化也可以对尚未启用的目录检查。停用工作区的状态查询在本机完成。消息命令先校验消息开关，hook 在取得实际事件的工作区后检查版本。
 
 达到要求时当前进程执行操作。版本不足时，受 npm 管理的全局安装通过前缀锁升级，再用原命令、参数、执行目录及所需的 hook 输入启动新版 CLI。项目依赖、链接安装，以及全局前缀被锁定或只读的情形使用 `npx` 请求该版本。版本回读与环境标识可检测未升级成功的重放。
 
-用户执行 `upgrade` 时，`--version` 优先。默认查询 npm 的 `latest` 稳定版。开发版按 SemVer 与其比较，同号正式版及更高的正式版都可升级。本机开发版领先时使用本机包，npm 查询失败时开发版也可使用本机包并在 stderr 说明原因。若更新了全局 CLI，由新 CLI 按已选定的版本接续宿主更新。[操作说明](../guides/workspace-configuration.md#安装与统一升级多宿主插件)
+用户执行 `upgrade` 时，默认查询 npm 的 `latest` 稳定版，仅支持单向升级。开发版按 SemVer 与其比较，同号正式版及更高的正式版都可升级。本机开发版领先时使用本机包，npm 查询失败时开发版也可使用本机包并在 stderr 说明原因。若更新了全局 CLI，由新 CLI 按已选定的版本接续宿主更新。[操作说明](../guides/workspace-configuration.md#安装与统一升级多宿主插件)
 
 ## 安装、升级与诊断
 

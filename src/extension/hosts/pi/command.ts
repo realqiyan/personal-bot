@@ -1,32 +1,28 @@
-import { inspectWorkspaceSummaries } from "../../../services/history/summary-runner.js";
+import { inspectWorkspaceMessages } from "../../../services/messages/message-migrate.js";
 import { workspaceDisabledMessage } from "../../../services/workspace/workspace-config.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { packageVersion } from "../../../common/version.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import type { Confirmations } from "../../../ui/pi/confirmation.js";
 import type { Lifecycle } from "./lifecycle.js";
-import { runHistoryCommand } from "../../history/command.js";
+import { runMessageCommand, runSearchCommand } from "../../messages/command.js";
 import { runWorkerCommand } from "../../mcp/workers.js";
 
-function formatHistoryStatusLine(root: string): string[] {
-  const status = inspectWorkspaceSummaries(root);
-  const parts = status.dimensions.map(dim => {
-    const pending = dim.pendingCreate + dim.pendingIncremental + dim.pendingRebuild;
-    return `${dim.dimension} ${dim.ready}/${dim.total}` + (pending ? `（待处理 ${pending}）` : "");
-  });
+function formatMessageStatusLine(root: string): string[] {
+  const status = inspectWorkspaceMessages(root);
+  const legacy = status.legacyCount ? `（待迁移 ${status.legacyCount}）` : "";
   return [
-    `历史    原始会话 ${status.rawCount}` + (parts.length ? ` · ${parts.join("，")}` : ""),
-    ...(status.reminder ? [`提示    ${status.reminder.message}`] : []),
+    `消息    对话归档 ${status.count}${legacy}`,
     ...status.warnings,
   ];
 }
 
 export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirmations: Confirmations) {
   pi.registerCommand("pbot", {
-    description: "初始化或检查工作区，查询历史、更新摘要、管理委派的助手。",
+    description: "初始化或检查工作区，搜索文档与消息、迁移归档、管理委派的助手。",
     getArgumentCompletions: prefix => {
       if (/\s/.test(prefix)) return null;
-      return ["init", "status", "history", "worker"]
+      return ["init", "status", "search", "message", "worker"]
         .filter(command => command.startsWith(prefix)).map(command => ({ value: command, label: command }));
     },
     handler: async (args, ctx) => {
@@ -63,30 +59,29 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
             enabled: true,
             state: "running",
             configuration: lifecycle.configuration,
-            ...(instance.features.history ? { history: inspectWorkspaceSummaries(instance.root) } : {}),
+            ...(instance.features.messages ? { messages: inspectWorkspaceMessages(instance.root) } : {}),
           }, null, 2), "info");
           return;
         }
         ctx.ui.notify([
           `工作区  ${instance.root}`,
           `状态    已启动 · 版本 ${packageVersion}`,
-          ...(instance.features.history ? formatHistoryStatusLine(instance.root) : ["历史    已停用"]),
+          ...(instance.features.messages ? formatMessageStatusLine(instance.root) : ["消息    已停用"]),
         ].join("\n"), "info");
         return;
       }
-      if (command === "history") {
+      if (command === "search") {
         try {
-          const result = await runHistoryCommand(instance, argument, instance.signal(), {
-            start: backend => ctx.ui.setStatus("pbot-history", `历史摘要生成中 (${backend})`),
-            update: progress => {
-              if (lifecycle.active === instance) {
-                ctx.ui.setStatus("pbot-history", `历史摘要 ${progress.dimension} (${progress.completed}/${progress.total})`);
-              }
-            },
-            finish: () => {
-              if (lifecycle.active === instance) ctx.ui.setStatus("pbot-history", undefined);
-            },
-          });
+          const result = await runSearchCommand(instance, argument, instance.signal());
+          ctx.ui.notify(JSON.stringify(result, null, 2), "info");
+        } catch (error) {
+          ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+        }
+        return;
+      }
+      if (command === "message") {
+        try {
+          const result = await runMessageCommand(instance, argument, instance.signal());
           ctx.ui.notify(JSON.stringify(result, null, 2), "info");
         } catch (error) {
           ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
@@ -102,7 +97,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
         }
         return;
       }
-      ctx.ui.notify('/pbot init | status | history [summary [维度] [--force] [--backend <acp>] [--model <model>]|migrate [--dry-run]|status|list|JSON] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]', "info");
+      ctx.ui.notify('/pbot init | status | search [关键词|JSON] | message [status|migrate [--dry-run]|JSON] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]', "info");
     },
   });
 }

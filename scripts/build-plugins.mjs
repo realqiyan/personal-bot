@@ -1,5 +1,6 @@
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { basename, dirname, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { bundleNode, compileProject, root } from "./compile-project.mjs";
@@ -93,7 +94,7 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
 
   await cp(resolve(root, "resources/agents"), resolve(agyRoot, "resources/agents"), { recursive: true, filter: excludeDsStore });
   await cp(resolve(root, "resources/templates"), resolve(agyRoot, "resources/templates"), { recursive: true, filter: excludeDsStore });
-  for (const prompt of ["workspace.md", "plugin-coordinator.md", "history-summary.md", "history-monthly-summary.md"]) {
+  for (const prompt of ["workspace.md"]) {
     await cp(resolve(root, "resources/prompts", prompt), resolve(agyRoot, "resources/prompts", prompt));
   }
 }
@@ -116,8 +117,9 @@ const runtime = await mkdtemp(resolve(tmpdir(), "pbot-plugin-runtime-"));
 try {
   compileProject("tsconfig.claude.json", runtime);
   await buildCli(runtime);
-  await bundleNode("src/services/workspace/workspace-skills.ts", resolve(runtime, "services/workspace/workspace-skills.js"));
-  await cp(resolve(root, "node_modules/js-yaml/LICENSE"), resolve(runtime, "services/workspace/js-yaml.LICENSE"));
+  const require = createRequire(import.meta.url);
+  await bundleNode("src/common/yaml.ts", resolve(runtime, "common/yaml.js"));
+  await cp(resolve(dirname(require.resolve("js-yaml/package.json")), "LICENSE"), resolve(runtime, "common/js-yaml.LICENSE"));
   await bundleNode("src/mcp.ts", resolve(runtime, "extension/mcp.js"));
   await bundleNode("src/extension/acp/worker.ts", resolve(runtime, "extension/acp-worker.js"));
   await cp(runtime, resolve(root, "lib"), { recursive: true });

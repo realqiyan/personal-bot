@@ -46,16 +46,16 @@ test("dsh management exposes snapshot, history, and /pbot worker while rejecting
     assert.ok(overview.backends.length > 0);
     assert.deepEqual(await run('/pbot worker discover {"target":"workers"}'), { target: "workers", workers: [] });
 
-    const historyResult = await management.history({ ...request, input: { action: "search", host: "dsh" } }, signal);
-    assert.equal(historyResult.total, 0);
+    const messageResult = await management.messages({ ...request, input: { action: "search", host: "dsh" } }, signal);
+    assert.equal(messageResult.total, 0);
 
-    const noHistory = join(root, "no-history");
-    await mkdir(join(noHistory, ".pbot"), { recursive: true });
-    await writeFile(join(noHistory, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { history: false, workers: false } }));
-    const disabled = await host.ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: noHistory } });
+    const noMessages = join(root, "no-messages");
+    await mkdir(join(noMessages, ".pbot"), { recursive: true });
+    await writeFile(join(noMessages, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { messages: false, workers: false } }));
+    const disabled = await host.ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: noMessages } });
     const disabledRequest = { parentSessionId: disabled.agent.id };
-    assert.equal((await management.snapshot(disabledRequest, signal)).history, null);
-    await assert.rejects(management.history({ ...disabledRequest, input: { action: "search" } }, signal), /features\.history/);
+    assert.equal((await management.snapshot(disabledRequest, signal)).messages, null);
+    await assert.rejects(management.messages({ ...disabledRequest, input: { action: "search" } }, signal), /features\.messages/);
     await disabled.dispose();
 
     // Child Agents never own coordinator management.
@@ -64,7 +64,7 @@ test("dsh management exposes snapshot, history, and /pbot worker while rejecting
     await unlabeled.dispose();
 
     assert.ok(host.ctx.typert.local.get("pbot/snapshot"));
-    assert.ok(host.ctx.typert.local.get("pbot/history"));
+    assert.ok(host.ctx.typert.local.get("pbot/messages"));
     assert.equal(host.ctx.typert.local.get("pbot/expert"), undefined);
     assert.equal(host.ctx.typert.local.get("pbot/team"), undefined);
     await extension.dispose();

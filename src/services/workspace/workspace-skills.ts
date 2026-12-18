@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CORE_SCHEMA, load } from "js-yaml";
 import { object } from "../../common/json.js";
+import { parseYaml } from "../../common/yaml.js";
 import type { WorkspaceSkillMeta } from "../../model/workspace-mcp.js";
 
 /** Read only the skill metadata. One invalid skill must not prevent discovery of the others. */
@@ -9,7 +9,7 @@ export function parseSkillFrontmatter(content: string): { name?: string; descrip
   const match = content.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!match) return undefined;
   let fields: unknown;
-  try { fields = load(match[1]!, { schema: CORE_SCHEMA }); }
+  try { fields = parseYaml(match[1]!); }
   catch { return undefined; }
   if (!object(fields)) return undefined;
   const name = typeof fields.name === "string" ? fields.name.trim() : "";

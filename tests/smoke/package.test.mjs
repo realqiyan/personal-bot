@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
+import { access, constants, mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -60,7 +60,7 @@ test("each development build gives its CLI and bundled plugins the same timestam
   assert.equal(development.results[0].state, "skipped");
   assert.equal(development.ok, true);
   await exec("pi", ["install", "npm:personal-bot@" + pathToFileURL(previous.packed).href], { cwd: workspace, env });
-  const upgraded = await update(["--scope", "user", "--version", version]);
+  const upgraded = await update(["--scope", "user"]);
   assert.equal(upgraded.results[0].state, "updated");
   assert.equal(upgraded.results[0].previousVersion, previous.version);
   assert.equal(upgraded.results[0].version, version);
@@ -80,7 +80,8 @@ test("smoke: loading the source package enables Personal Bot without creating wo
   const { commands } = await pi.request("get_commands");
   assert.ok(commands.some(command => command.name === "pbot"));
   const resources = await pi.inspect();
-  assert.deepEqual(resources.tools.filter(name => name.startsWith("pbot_")).sort(), ["pbot_history"]);
+  assert.ok(resources.tools.includes("workspace_search"));
+  assert.equal(resources.tools.some(name => name.startsWith("pbot_")), false);
   assert.ok(resources.skills.length > 0);
   await pi.command("/pbot status");
   await pi.command("/pbot upgrade");
@@ -97,7 +98,7 @@ test("smoke: obsolete state cannot block Personal Bot and preparation preserves 
   await writeFile(join(internal, "workspace.json"), value);
   await writeFile(join(internal, "records.bin"), records);
   const pi = await workspace.start();
-  assert.deepEqual((await pi.inspect()).tools.filter(name => name.startsWith("pbot_")).sort(), ["pbot_history"]);
+  assert.ok((await pi.inspect()).tools.includes("workspace_search"));
   await pi.command("/pbot upgrade");
   await pi.command("/pbot init");
   assert.equal(await readFile(join(internal, "workspace.json"), "utf8"), value);
@@ -116,6 +117,10 @@ test("smoke: packed sources load tools and the standalone CLI without dist or in
   const [{ filename }] = JSON.parse(stdout);
   await exec("tar", ["-xzf", join(temp, filename), "-C", temp], { timeout: 10_000 });
   const packed = join(temp, "package");
+  await access(join(packed, "bin/pbot.mjs"), constants.X_OK);
+  await access(join(packed, "bin/pbot-pi-acp.mjs"), constants.X_OK);
+  assert.ok((await readFile(join(packed, "lib/common/yaml.js"), "utf8")).length > 0);
+  assert.ok((await readFile(join(packed, "lib/common/js-yaml.LICENSE"), "utf8")).includes("MIT"));
   assert.deepEqual(await readdir(workspace.root), [".pbot"]);
   await assert.rejects(readdir(join(packed, "node_modules")), { code: "ENOENT" });
   const manifest = JSON.parse(await readFile(join(packed, "package.json"), "utf8"));
@@ -136,11 +141,11 @@ test("smoke: packed sources load tools and the standalone CLI without dist or in
   await symlink(join(packageRoot, "node_modules"), join(packed, "node_modules"), "dir");
   const pi = await workspace.start(packed);
   const resources = await pi.inspect();
-  assert.deepEqual(resources.tools.filter(name => name.startsWith("pbot_")).sort(), ["pbot_history"]);
+  assert.ok(resources.tools.includes("workspace_search"));
   assert.ok(resources.skills.length > 0);
   assert.equal((await pi.driver("context")).environment.workspaceRoot, workspace.root);
   assert.deepEqual(await readdir(workspace.root), [".pbot"]);
-  assert.deepEqual((await pi.tool("pbot_history", { action: "search" })).total, 0);
+  assert.deepEqual((await pi.tool("workspace_search", {})).total, 0);
   assert.ok(!pi.records.some(record => record.type === "extension_error"));
   assert.deepEqual(await pi.stop(), { code: 0, signal: null });
 });

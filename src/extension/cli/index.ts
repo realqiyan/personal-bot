@@ -6,10 +6,11 @@ import { minimumCliRelease, runUpdatedCli } from "../../integrations/installatio
 import { readWorkspaceConfig } from "../../services/workspace/workspace-config.js";
 import { CliError, extractCommonFlags, resolveCliWorkspace, type ExtractedCommonFlags } from "./args.js";
 import { doctorCommand } from "./commands/doctor.js";
-import { historyCommand } from "./commands/history.js";
 import { installCommand } from "./commands/install.js";
 import { mcpCommand } from "./commands/mcp.js";
+import { messageCommand } from "./commands/message.js";
 import { pluginCommand } from "./commands/plugin.js";
+import { searchCommand } from "./commands/search.js";
 import { upgradeCommand } from "./commands/upgrade.js";
 import { initCommand, statusCommand } from "./commands/workspace.js";
 import type { CliCommand, CliContext } from "./types.js";
@@ -20,7 +21,8 @@ const commands: readonly CliCommand[] = [
   doctorCommand,
   installCommand,
   upgradeCommand,
-  historyCommand,
+  searchCommand,
+  messageCommand,
   mcpCommand,
   pluginCommand,
 ];
@@ -53,7 +55,7 @@ export function formatRootHelp(): string {
     "",
     "通用选项：",
     "  --workspace <目录>     指定工作区根目录（默认当前目录，适用于工作区命令）",
-    "  --json                 输出 JSON（init/status/history/mcp 输出单行 JSON）",
+    "  --json                 输出 JSON（init/status/search/message/mcp 输出单行 JSON）",
     "  -h, --help             显示帮助（可配合具体命令使用：pbot <命令> --help）",
     "  -v, --version          显示当前 CLI 版本",
     "  --at-least <版本>      检查当前 CLI 是否满足最低版本要求",

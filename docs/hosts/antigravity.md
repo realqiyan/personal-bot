@@ -29,7 +29,7 @@ pbot status
   - 同宿主子任务与多成员协作直接使用 Antigravity 原生 `invoke_subagent`（`self`、`research` 等）与 `/swarm`，Personal Bot 不注入自定义静态 agent 也不改写 `invoke_subagent` 参数；
   - 跨 Harness 调度（调用 `claude`、`codex`、`pi`、`dsh` 或自定义 ACP 目标）通过插件内置 `mcp_config.json` 挂载的 `pbot` stdio MCP 服务（`worker_*` 工具集）完成，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
 
-- **历史归档**使用 `Stop` hook 将主会话问答写入 `.pbot/history/raw/`。如果暂时只能取得最后一次用户输入，历史中会先出现一条未完成记录。后续取得完整 transcript 时，能够对应到同一回合的记录会合并。运行 `pbot history summary` 生成摘要，用 MCP 工具 `history_search` 和 `history_read` 检索原文与摘要。`features.history: false` 可关闭历史功能。[历史与 CLI 指南](../guides/history.md)
+- **消息归档与工作区搜索**使用 `Stop` hook 将主会话问答以 YAML 写入 `.pbot/messages/<yyyy>/<mm>/<dd>-<宿主>-<sessionId>.yaml`（独立 `inputs` 和 `assistant` 字段）。如果暂时只能取得最后一次用户输入，消息归档中会先出现一条未完成记录；后续取得完整 transcript 时，能够对应到同一回合的记录会合并。通过 MCP 工具 `workspace_search` 统一检索工作区文档与消息归档，按返回路径和行号直接读取源文件。`features.messages: false` 关闭消息采集与消息归档检索，`features.search: false` 关闭搜索工具。[搜索与消息归档指南](../guides/messages.md)
 
 ## MCP 与开发校验
 

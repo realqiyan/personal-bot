@@ -5,8 +5,8 @@ import * as McpClient from "@deepseek-ai/dsh-mcp-client";
 import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
 import { dshAgentServices, dshResources, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
 import { registerDshFileEvents } from "./files.js";
-import { registerDshHistoryEvents } from "./history.js";
-import { registerDshHistoryTool } from "../../../tools/history/dsh-tool.js";
+import { registerDshMessageEvents } from "./messages.js";
+import { registerDshSearchTool } from "../../../tools/search/dsh-tool.js";
 import { requireThat } from "../../../common/validation.js";
 import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
@@ -14,7 +14,7 @@ import { readWorkerTemplates } from "../../../services/workspace/worker-template
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
-import { historyStartupNotices } from "../../../services/history/summary-runner.js";
+import { messageStartupNotices } from "../../../services/messages/message-migrate.js";
 import { McpWorkerRuntime, defaultWorkerDirectory, workerToolTimeoutSeconds } from "../../mcp/runtime.js";
 
 export const dshDependencies = dshAgentServices();
@@ -45,14 +45,15 @@ export class DshWorkspace {
       apply: async ctx => {
         if (this.features.skills) await mountDshSkills(ctx, this.agent, this.root);
         if (this.features.prompts) {
-          const historyPrompt = this.features.history ? "history-coordinator.md" : null;
-          await dshResources(ctx, this.agent, this.root, "coordinator", this.check, historyPrompt, this.features.workers ? readWorkerTemplates : undefined);
+          await dshResources(ctx, this.agent, this.root, "coordinator", this.check, null, this.features.workers ? readWorkerTemplates : undefined);
         }
         registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
-        if (this.features.history) {
-          registerDshHistoryTool(ctx, this.agent, this.root, this.lifetime.signal, this.check);
-          registerDshHistoryEvents(ctx, this.agent, this.root);
-          for (const notice of historyStartupNotices(this.root)) this.ctx.logger.info(notice);
+        if (this.features.search) {
+          registerDshSearchTool(ctx, this.agent, this.root, this.features.messages, this.lifetime.signal, this.check);
+        }
+        if (this.features.messages) {
+          registerDshMessageEvents(ctx, this.agent, this.root);
+          for (const notice of messageStartupNotices(this.root)) this.ctx.logger.info(notice);
         }
         const server = this.workers?.nativeServer(this.root);
         if (server) {

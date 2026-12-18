@@ -1,6 +1,6 @@
 # 工作区配置
 
-Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 和独立 MCP 服务读取已绑定根目录的 `.pbot/config.json`。父目录中的配置只对绑定到该父目录的会话生效。工作区可分别启用提示词、技能、MCP、历史和 worker 委派。[工作区与模型上下文设计](../architecture/model-context.md)
+Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 和独立 MCP 服务读取已绑定根目录的 `.pbot/config.json`。父目录中的配置只对绑定到该父目录的会话生效。工作区可分别启用提示词、技能、MCP、消息归档、搜索和 worker 委派。[工作区与模型上下文设计](../architecture/model-context.md)
 
 在 `.pbot/worker/templates.json` 中可保存常用的 Harness、执行工作区、模型和思考深度组合。模板归主工作区管理，已启用 Personal Bot 的执行目录使用自己的 Harness 命令和权限，普通执行目录使用主工作区的设置。[配置和选用 worker 模板](cross-harness-workers.md#自定义-worker-模板)
 
@@ -15,7 +15,7 @@ Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 和独立 MCP 服务读
 
 `init` 补建资料目录（`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`）。工作区根目录缺少 `AGENTS.md` 时，用导航模板创建。已有的 `AGENTS.md`、`CLAUDE.md` 和工作区资料原样保留。
 
-初始化在 `.pbot/config.json` 中将 `enabled` 设为 `true`，补齐 `features`（`prompts`、`skills`、`mcp`、`history` 默认 `true`）与 `summary`（默认 `backend: "pi"`、`concurrency: 3`）。已有设置和其他配置字段原样保留。配置文件损坏时，初始化会报错。
+初始化在 `.pbot/config.json` 中将 `enabled` 设为 `true`，补齐 `features`（`prompts`、`skills`、`mcp`、`messages` 默认 `true`；`workers` 与 `search` 省略时同样默认为 `true`）。已有设置和其他配置字段原样保留。配置文件损坏时，初始化会报错。
 
 ## 维护工作区上下文
 
@@ -42,7 +42,7 @@ description: 核对月报中的统计口径、单位和来源。
 
 ```bash
 pbot install <pi|dsh|claude|antigravity|codex|qoder|all> [--workspace <目录>] [--scope <project|local|user>] [--dsh-profile <名称>] [--json]
-pbot upgrade [--workspace <目录>] [--version <版本>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]
+pbot upgrade [--workspace <目录>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]
 # 等价别名
 pbot update [--workspace <目录>]
 ```
@@ -54,7 +54,7 @@ pbot update [--workspace <目录>]
   - **Antigravity**：插件安装到项目 `.agents/plugins/personal-bot/`，同时卸载用户级插件并清理旧版 `.agents/plugins.json` 外部引用；
   - **Pi**：项目级安装到 `.pi/settings.json`（`--local`）并移除用户级旧包；
   - **dsh**：按 `--dsh-profile` 安装到指定 profile（默认 `pbot`），运行时按工作区目录动态启停。
-- `pbot update` 默认查询 npm 最新稳定版。例如，发布 `0.4.13` 后，`0.4.13-dev.20261201T083045` 会升级到 `0.4.13`。开发版领先于 npm 稳定版或无法查询 npm 时，使用本机开发包。`--version` 可指定确切版本。`--force-plugins` 可刷新已达目标版本的市场插件和本地开发插件。
+- `pbot update` 仅支持单向升级，默认查询 npm 最新稳定版。例如，发布 `0.4.13` 后，`0.4.13-dev.20261201T083045` 会升级到 `0.4.13`。开发版领先于 npm 稳定版或无法查询 npm 时，使用本机开发包。`--force-plugins` 可刷新已达目标版本的市场插件和本地开发插件。
 - 更新后回读实际安装版本。市场返回其他版本、已安装版本高于目标或选定的 npm 版本无法安装时，命令以非零状态报告结果。项目依赖和 `npm link` 的 CLI 保留原有来源。Pi 的本地目录扩展由该目录的维护者更新。[命令与版本选择](../architecture/cli.md)
 
 ## 启用、模块开关（`features`）与停用规则
@@ -66,7 +66,7 @@ pbot update [--workspace <目录>]
     "prompts": true,
     "skills": true,
     "mcp": true,
-    "history": true,
+    "messages": true,
     "workers": true
   }
 }
@@ -78,12 +78,13 @@ pbot update [--workspace <目录>]
 | `features.prompts: false` | 关闭工作区提示词与角色上下文注入 |
 | `features.skills: false` | 关闭 Personal Bot 的工作区与内置方法索引及 Pi/dsh 技能注册。插件宿主仍可显示原生入口 |
 | `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`shared_tool_*` 桥接与 ACP `mcpServers` 透传 |
-| `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板。历史摘要仍可使用配置的 ACP 后端 |
-| `features.history: false` | 关闭跨宿主历史归档采集、摘要生成及历史查询工具（`pbot_history` / `history_search` / `history_read`） |
+| `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板 |
+| `features.messages: false` | 关闭跨宿主消息归档采集及 `workspace_search` 中的消息归档检索 |
+| `features.search: false` | 关闭 `workspace_search` 工具与 `pbot search` 命令 |
 | 文件不存在、缺少 `enabled` 或 `enabled: false` | 工作区保持停用。CLI 可查询状态和初始化。已安装的插件可显示技能入口，新会话的 Personal Bot 方法索引为空 |
 | JSON 损坏、字段类型错误或不可读 | 保持未启用并报告具体错误，修复后重新启用 |
 
-仅使用委派时，将 `prompts`、`skills`、`mcp`、`history` 设为 `false` 并保留 `workers` 的默认值。为兼容严格校验开关的旧客户端，`init` 仅在配置中已有 `workers` 时写回此项。显式使用新开关的工作区需要支持它的客户端。
+仅使用委派时，将 `prompts`、`skills`、`mcp`、`messages` 设为 `false` 并保留 `workers` 的默认值。为兼容严格校验开关的旧客户端，`init` 仅在配置中已有 `workers` 时写回此项。显式使用新开关的工作区需要支持它的客户端。
 
 已绑定宿主的 MCP 调用受主工作区与目标工作区的开关共同约束。委派到普通目录时使用主工作区的设置。独立 MCP 可通过 `workspace` 指定工作区。Pi 和 dsh 的工作区外写入确认随工作区启用。
 
@@ -153,30 +154,24 @@ pbot update [--workspace <目录>]
 
 pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中的同名变量。两处都省略时，按 `PATH` 顺序选择第一个可执行文件。默认继承宿主的 `PATH`，可在后端的 `env` 中覆盖。CLI 相对路径和 `PATH` 中的相对目录均以提供配置的工作区根目录为准。只有自动查找未命中时才使用自带版本。显式指定的文件不可执行、CLI 启动失败、认证或模型配置出错时，pbot 直接报告错误。
 
-模型探测、新建 worker 和历史摘要使用相同规则。恢复 worker 时优先复用已保存的 CLI 路径。更换 CLI 后可[查询来源和版本](cross-harness-workers.md#检查实际使用的-cli)，再新建 worker。
+模型探测与新建 worker 使用相同规则。恢复 worker 时优先复用已保存的 CLI 路径。更换 CLI 后可[查询来源和版本](cross-harness-workers.md#检查实际使用的-cli)，再新建 worker。
 
-## 历史目录布局与摘要配置（`history` / `summary`）
+## 工作区搜索配置（`search`）
 
-历史配置决定存储布局，以及 `pbot history summary` 使用的 ACP 后端、模型与并发度。Pi 和 dsh 的 `/pbot history summary` 读取同一配置。默认布局为 `monthly`，默认后端为 `pi`，模型沿用后端默认值。
+搜索配置决定工作区文档检索的引擎偏好与 `qmd` 索引名，可选且零配置开箱即用。
 
 ```json
 {
   "enabled": true,
-  "history": {
-    "layout": "monthly"
-  },
-  "summary": {
-    "backend": "pi",
-    "model": "provider/model",
-    "thinking": "low",
-    "concurrency": 3
+  "search": {
+    "engine": "auto",
+    "qmdIndex": "index"
   }
 }
 ```
 
-- `history.layout` 可选 `"monthly"`（默认，按 UTC `YYYY/MM/` 分层并启用 `monthly` 月度汇总）或 `"flat"`（平铺布局，不生成月度汇总）。已有平铺工作区可手工执行 `/pbot history migrate` 整理历史文件，不会自动修改此文件或静默迁移数据。
-- 每个待摘要项独立启动一个临时 ACP worker（附带 `PBOT_SUBAGENT_RUN_ID`，绝不写回 `raw/`），完成后立即销毁。
-- 修改后下次执行 `pbot history summary` 即生效，也可用 `--backend`、`--model`、`--thinking` 临时覆盖。
+- `search.engine` 可选 `"auto"`（默认，工作区文档优先 `qmd query` 并自动降级 `qmd search` / `rg` / Node）、`"qmd"` 或 `"rg"`（跳过 `qmd` 直接用 `rg`）。`search.qmdIndex` 用于指定非默认 `qmd` 索引名。
+- 对话消息固定按 UTC 路径存入 `.pbot/messages/<yyyy>/<mm>/<dd>-<宿主>-<sessionId>.yaml`。已有旧版 `.pbot/history/raw/` 归档可手工执行 `pbot message migrate` 迁移，不会自动修改配置文件或静默迁移数据。
 
 ## 手工修改生效方式
 
@@ -184,5 +179,5 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 | --- | --- |
 | Pi | 执行 `/reload` 或重启 Pi |
 | dsh | 重启 dsh 服务或桌面应用 |
-| Claude Code、Codex、Qoder CLI | 主会话在 `SessionStart`（含恢复与压缩）加载角色提示和技能索引。历史 hook 与 CLI/MCP 调用各自读取当前配置 |
+| Claude Code、Codex、Qoder CLI | 主会话在 `SessionStart`（含恢复与压缩）加载角色提示和技能索引。消息采集 hook 与 CLI/MCP 调用各自读取当前配置 |
 | Antigravity | 原生技能入口随插件加载。新会话 `SessionStart` 按当前配置提供可调用的方法，CLI/MCP 调用各自读取配置 |

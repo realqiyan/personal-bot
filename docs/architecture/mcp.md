@@ -6,13 +6,13 @@
 
 固定挂载使用宿主适配器提供的根目录或 `PBOT_WORKSPACE_ROOT`。依赖客户端提供根目录的挂载，在客户端声明 roots 能力并完成初始化后，每次列出或调用工具都会请求 `roots/list`。只有唯一的本地文件 URI 可以绑定。根目录变更通知会使未完成的根查询失效，并通知客户端重新发现工具。独立客户端可通过 `pbot mcp --standalone` 开启显式选择工作区的模式。
 
-[运行时](../../src/extension/mcp/runtime.ts) 在固定或动态绑定的根读取启用状态与功能开关。无法绑定或工作区未启用时返回空工具列表。独立模式公布可选工具，每次执行时校验选定的工作区。绑定模式下显式指定其他工作区时，协调者工作区和实际控制工作区均须允许该功能。原生挂载标志用于去除宿主已直接提供的共享 MCP 工具和历史查询。[工作区配置](../guides/workspace-configuration.md)
+[运行时](../../src/extension/mcp/runtime.ts) 在固定或动态绑定的根读取启用状态与功能开关。无法绑定或工作区未启用时返回空工具列表。独立模式公布可选工具，每次执行时校验选定的工作区。绑定模式下显式指定其他工作区时，协调者工作区和实际控制工作区均须允许该功能。原生挂载标志用于去除宿主已直接提供的共享 MCP 工具和搜索工具。[工作区配置](../guides/workspace-configuration.md)
 
 | 工具 | 消费方与数据归属 |
 | --- | --- |
 | `worker_*` | `WorkerSessions` 将调用交给 `AgentService`，按控制工作区和协调者会话查找实例。Pi/dsh 将会话 ID 和控制目录同时传给聊天命令及 MCP 挂载。实例和任务输出由 worker 模块持久化。[worker 操作](../guides/cross-harness-workers.md) |
 | `shared_tool_discover`、`shared_tool_call` | 桥接层读取工作区所有的 `.pbot/mcp.json`，连接指定服务。下游工具的数据和副作用归下游服务。 |
-| `history_search`、`history_read` | 历史模块提供工作区归档查询。MCP 入口校验查询字段和分页范围并返回结果。[历史查询](../guides/history.md) |
+| `workspace_search` | 搜索服务提供工作区文档（自动适配 `qmd` / `rg` / Node）与跨宿主消息归档 YAML 检索。MCP 入口校验查询字段与分页范围，返回相对路径、行号与片段供模型直接读取。[搜索与消息归档](../guides/messages.md) |
 
 [工具契约](../../src/extension/mcp/tool-contract.ts) 定义发现时公布的参数和运行时接受的字段。调用层将业务结果编码为 MCP 的文本内容；工具参数、配置、执行错误以及下游工具报告的失败通过 `isError: true` 返回。JSON 解析、无效 JSON-RPC 请求和不支持的协议方法通过 JSON-RPC 错误返回。
 

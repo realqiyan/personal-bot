@@ -5,18 +5,54 @@ import type {} from "@deepseek-ai/dsh-typert-registry";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import type { Static } from "typebox";
 import { json, type Json } from "../../../common/json.js";
-import { requireThat } from "../../../common/validation.js";
+import { messageIdentifierPattern, requireThat } from "../../../common/validation.js";
 import { schema } from "../../../common/schema.js";
 import { packageVersion } from "../../../common/version.js";
-import { inspectWorkspaceSummaries } from "../../../services/history/summary-runner.js";
-import { historyInput } from "../../../tools/history/contract.js";
-import { executeHistory } from "../../../tools/history/actions.js";
+import { messagePageLimits, type MessageHost, type MessageQuery } from "../../../model/message.js";
+import { inspectWorkspaceMessages } from "../../../services/messages/message-migrate.js";
+import { readWorkspaceMessages, searchWorkspaceMessages } from "../../../services/messages/message-query.js";
+import { inputObject, need, nullable, pick } from "../../../tools/input.js";
 import * as Type from "../../../tools/typebox.js";
 import { pbotReadRemote } from "../../../ui/dsh/remote.js";
 import type { DshWorkspaces, DshWorkspace } from "./workspace.js";
 
 const requestSchema = Type.Object({ parentSessionId: Type.String({ minLength: 1 }), input: Type.Optional(Type.Unknown()) }, { additionalProperties: false });
 const validRequest = schema(requestSchema);
+
+const dshMessageParameters = Type.Object({
+  action: Type.Union([Type.Literal("search"), Type.Literal("read")]),
+  host: nullable(Type.String({ pattern: messageIdentifierPattern.source })),
+  query: nullable(Type.String()),
+  sessionId: nullable(Type.String()),
+  from: nullable(Type.String()),
+  to: nullable(Type.String()),
+  id: nullable(Type.String()),
+  offset: nullable(Type.Integer({ minimum: 0 })),
+  limit: nullable(Type.Integer({ minimum: 1, maximum: messagePageLimits.read.max })),
+  childrenOffset: nullable(Type.Integer({ minimum: 0 })),
+}, { additionalProperties: false });
+const validDshMessage = schema(dshMessageParameters);
+
+function executeDshMessages(root: string, value: unknown, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const args = inputObject(value, validDshMessage, "消息查询参数格式无效");
+  if (args.action === "search") {
+    const limit = args.limit === undefined ? messagePageLimits.search.default : args.limit as number;
+    requireThat(limit <= messagePageLimits.search.max, `search 的 limit 最多 ${messagePageLimits.search.max}。`);
+    const query = pick(args, ["host", "query", "sessionId", "from", "to", "offset", "limit"]) as MessageQuery;
+    return searchWorkspaceMessages(root, query);
+  }
+  const id = need("read", args, "id") as string;
+  const node = readWorkspaceMessages(
+    root,
+    id,
+    args.offset as number | undefined,
+    args.limit as number | undefined,
+    args.childrenOffset as number | undefined,
+    args.host as MessageHost | undefined,
+  );
+  return { node, warnings: node.warnings };
+}
 
 export function dshStatus(workspace: DshWorkspace): Json {
   workspace.check();
@@ -28,7 +64,7 @@ export function dshStatus(workspace: DshWorkspace): Json {
     workspaceRoot: workspace.root,
     sessionId: workspace.agent.id,
     model: workspace.agent.model.current() ?? null,
-    history: workspace.features.history ? inspectWorkspaceSummaries(workspace.root) : null,
+    messages: workspace.features.messages ? inspectWorkspaceMessages(workspace.root) : null,
   });
 }
 
@@ -79,10 +115,10 @@ export class PbotManagement extends TypertRemoteService {
   }
 
   @Remote
-  async history(request: Json, signal: AbortSignal): Promise<Json> {
+  async messages(request: Json, signal: AbortSignal): Promise<Json> {
     const current = await this.workspace(request, signal), { workspace, input } = current;
-    requireThat(workspace.features.history, "当前工作区已停用历史功能（features.history: false）。");
-    const result = executeHistory(workspace.root, historyInput(input), current.signal);
+    requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
+    const result = executeDshMessages(workspace.root, input, current.signal);
     workspace.check(); current.signal.throwIfAborted(); return json(result);
   }
 }

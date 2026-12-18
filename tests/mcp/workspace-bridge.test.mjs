@@ -361,7 +361,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   }));
   await writeFile(join(workerOnlyWorkspace, ".pbot/config.json"), JSON.stringify({
     enabled: true,
-    features: { prompts: false, skills: false, mcp: false, history: false },
+    features: { prompts: false, skills: false, mcp: false, messages: false, search: false },
     acp: {
       "echo-http": { command: process.execPath, args: [acpBin], env: { TEST_ACP_HTTP_MCP: "1" } },
     },
@@ -530,7 +530,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
       PBOT_MCP_AGENT_DIR: controlDir,
       PBOT_WORKSPACE_ROOT: workspace,
       PBOT_NATIVE_WORKSPACE_MCP: "1",
-      PBOT_NATIVE_HISTORY: "1",
+      PBOT_NATIVE_SEARCH: "1",
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -542,10 +542,10 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.deepEqual(nativeTools, ["worker_create", "worker_close", "worker_send", "worker_reply", "worker_result", "worker_discover"]);
   const rejectedNativeCall = await nativeMcp.call("shared_tool_discover", { workspace });
   assert.equal(rejectedNativeCall.isError, true);
-  const rejectedHistory = await nativeMcp.call("history_search", { workspace });
-  assert.equal(rejectedHistory.isError, true);
-  assert.ok(rejectedHistory.text.includes("pbot_history"));
-  for (const name of ["shared_tool_discover", "history_search"]) {
+  const rejectedSearch = await nativeMcp.call("workspace_search", { workspace });
+  assert.equal(rejectedSearch.isError, true);
+  assert.ok(rejectedSearch.text.includes("workspace_search"));
+  for (const name of ["shared_tool_discover", "workspace_search"]) {
     const disabled = await nativeMcp.call(name, { workspace: workerOnlyWorkspace });
     assert.equal(disabled.isError, true);
     assert.equal(disabled.text, (await mcp.call(name, { workspace: workerOnlyWorkspace })).text);
@@ -683,18 +683,18 @@ test("bound MCP discovery and direct calls honor each feature in both workspaces
   }
   for (const workers of [true, false]) {
     for (const mcp of [true, false]) {
-      for (const history of [true, false]) {
-        await configure(root, { workers, mcp, history });
+      for (const search of [true, false]) {
+        await configure(root, { workers, mcp, search });
         const names = (await client.request("tools/list")).result.tools.map(tool => tool.name);
         assert.equal(names.filter(name => name.startsWith("worker_")).length, workers ? 6 : 0);
         assert.equal(names.filter(name => name.startsWith("shared_tool_")).length, mcp ? 2 : 0);
-        assert.equal(names.filter(name => name.startsWith("history_")).length, history ? 2 : 0);
+        assert.equal(names.filter(name => name === "workspace_search").length, search ? 1 : 0);
         const instructions = (await client.request("initialize")).result.instructions;
-        assert.equal(Boolean(instructions), workers || mcp || history);
+        assert.equal(Boolean(instructions), workers || mcp || search);
         for (const workspace of [root, other]) {
           assert.equal((await client.call("worker_discover", { target: "templates", workspace })).isError, !workers);
           assert.equal((await client.call("shared_tool_discover", { workspace })).isError, !mcp);
-          assert.equal((await client.call("history_search", { workspace })).isError, !history);
+          assert.equal((await client.call("workspace_search", { workspace })).isError, !search);
         }
       }
     }
@@ -705,10 +705,10 @@ test("bound MCP discovery and direct calls honor each feature in both workspaces
     assert.ok(denied.text.includes(root));
     assert.ok(!denied.text.includes(workspace));
   }
-  await configure(root, { workers: false, mcp: false, history: false });
+  await configure(root, { workers: false, mcp: false, search: false });
   assert.equal((await standalone.request("initialize")).result.instructions, mcpInstructions);
   const advertised = (await standalone.request("tools/list")).result.tools.map(tool => tool.name);
-  for (const name of ["worker_discover", "shared_tool_discover", "history_search"]) {
+  for (const name of ["worker_discover", "shared_tool_discover", "workspace_search"]) {
     assert.ok(advertised.includes(name));
     assert.equal((await standalone.call(name, {})).isError, true);
     assert.equal((await standalone.call(name, { workspace: other })).isError, false);

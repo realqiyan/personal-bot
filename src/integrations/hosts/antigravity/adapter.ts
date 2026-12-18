@@ -3,18 +3,19 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { object } from "../../../common/json.js";
 import { requireThat } from "../../../common/validation.js";
-import type { HistoryExchange, HistorySession } from "../../../model/history.js";
+import type { MessageExchange, MessageSession } from "../../../model/message.js";
 import type { HostEvent, PluginHostAdapter } from "../../../model/plugin-host.js";
 
 const supportedEvents = ["SessionStart", "Stop"];
 
 function cleanUserRequest(content: string): string {
-  const match = content.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/);
-  return (match ? match[1]! : content).trim();
+  const matches = [...content.matchAll(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/g)];
+  const last = matches.at(-1);
+  return (last ? last[1]! : content).trim();
 }
 
-export function projectAntigravityTranscript(sessionId: string, content: string, terminationReason?: string): HistorySession {
-  const exchanges: HistoryExchange[] = [];
+export function projectAntigravityTranscript(sessionId: string, content: string, terminationReason?: string): MessageSession {
+  const exchanges: MessageExchange[] = [];
   const observedInputs: { entryId: string; text: string }[] = [];
   const lines = content.split(/\r?\n/);
   let users: { id: string; text: string; time: string }[] = [];
@@ -25,34 +26,45 @@ export function projectAntigravityTranscript(sessionId: string, content: string,
     const entryIds = [...users.map(u => u.id), ...(answer ? [answer.id] : [])];
     const from = users[0]!.time;
     const to = answer?.time ?? users.at(-1)!.time;
-    const text = users.map(u => "用户：\n" + u.text).join("\n\n") +
-      (answer ? "\n\n助手：\n" + answer.text : "");
-    exchanges.push({ entryIds, from, to, completed, text });
+    const inputs = users.map(u => u.text);
+    exchanges.push({
+      entryIds,
+      inputs,
+      ...(answer ? { assistant: answer.text } : {}),
+      from,
+      to,
+      completed,
+    });
     users = [];
     answer = undefined;
   };
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const trimmed = lines[lineIndex]!.trim();
     if (!trimmed) continue;
     let entry: unknown;
     try { entry = JSON.parse(trimmed); } catch { continue; }
     if (!object(entry) || typeof entry.type !== "string") continue;
-    const stepIndex = typeof entry.step_index === "number" ? entry.step_index : exchanges.length;
+    const entryId = typeof entry.step_index === "number" && Number.isInteger(entry.step_index) && entry.step_index >= 0
+      ? `agy:${entry.step_index}`
+      : `agy:line:${lineIndex}`;
     const time = typeof entry.created_at === "string" && entry.created_at ? entry.created_at : new Date().toISOString();
     if (entry.type === "USER_INPUT" && typeof entry.content === "string") {
       if (answer) finish(true);
       const cleaned = cleanUserRequest(entry.content);
       if (cleaned) {
-        const id = `agy:${stepIndex}`;
-        users.push({ id, text: cleaned, time });
-        observedInputs.push({ entryId: id, text: cleaned });
+        users.push({ id: entryId, text: cleaned, time });
+        observedInputs.push({ entryId, text: cleaned });
       }
     } else if (entry.type === "PLANNER_RESPONSE" && users.length) {
       const hasToolCalls = Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0;
+      if (hasToolCalls) {
+        answer = undefined;
+        continue;
+      }
       const text = typeof entry.content === "string" ? entry.content.trim() : "";
-      if (!hasToolCalls && text) {
-        answer = { id: `agy:${stepIndex}`, text, time };
+      if (text) {
+        answer = { id: entryId, text, time };
       }
     }
   }
@@ -142,10 +154,10 @@ export const antigravityAdapter: PluginHostAdapter = {
     if (event === "SessionStart") {
       return { kind: "inject-context", role: "coordinator", isSessionStart: true, cwd, raw: value };
     }
-    return { kind: "record-history", cwd, raw: value };
+    return { kind: "record-message", cwd, raw: value };
   },
-  async extractHistory(event) {
-    if (event.kind !== "record-history" || !object(event.raw)) return undefined;
+  async extractMessages(event) {
+    if (event.kind !== "record-message" || !object(event.raw)) return undefined;
     const sessionId = typeof event.raw.conversationId === "string" ? event.raw.conversationId.trim() : "";
     if (!sessionId) return undefined;
     const terminationReason = typeof event.raw.terminationReason === "string" ? event.raw.terminationReason : undefined;

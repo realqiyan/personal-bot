@@ -25,7 +25,7 @@ module.exports = {
       to: { path: "^src/(?:integrations/acp|services/agents|extension/acp)/" } },
     { name: "tools-do-not-compose-application", severity: "error", from: { path: "^src/tools/" },
       to: { path: "^src/(?:extension|ui)/" } },
-    { name: "api-does-not-access-storage", severity: "error", from: { path: "^src/tools/|^src/extension/(?:mcp/|cli/commands/|history/command\\.ts$)|^src/extension/hosts/(?:pi|dsh)/command\\.ts$" },
+    { name: "api-does-not-access-storage", severity: "error", from: { path: "^src/tools/|^src/extension/(?:mcp/|cli/commands/|messages/command\\.ts$)|^src/extension/hosts/(?:pi|dsh)/(?:command|messages)\\.ts$" },
       to: { path: "^src/storage/" } },
     { name: "integrations-use-model-contracts", severity: "error", from: { path: "^src/integrations/" },
       to: { path: "^src/services/" } },

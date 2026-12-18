@@ -17,7 +17,7 @@ for (const [filter, expected] of [
   test("Pi applies package filters to workspace-owned skill discovery: " + JSON.stringify(filter), async t => {
     const { loader, session } = await host(t, { packageEntry: { source: resolve("."), ...filter } });
     assert.deepEqual(loader.getSkills().skills.map(skill => skill.name).sort(), expected);
-    assert.ok(session.getAllTools().some(tool => tool.name === "pbot_history"));
+    assert.ok(session.getAllTools().some(tool => tool.name === "workspace_search"));
   });
 }
 
@@ -102,7 +102,7 @@ test("Pi can use workspace prompts and history with worker delegation disabled",
     await writeWorkerTemplates(root, { reviewer: { description: duty, create: { backend: "pi" } } });
   } });
   assert.equal(api.getMcpServers().some(server => server.name === "pbot"), false);
-  assert.ok(session.getAllTools().some(tool => tool.name === "pbot_history"));
+  assert.ok(session.getAllTools().some(tool => tool.name === "workspace_search"));
   await session._prepareRun({ messageType: "user", prompt: "Inspect context" });
   assert.ok(session.systemPrompt.includes(local));
   assert.equal(session.systemPrompt.includes(duty), false);

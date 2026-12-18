@@ -16,15 +16,15 @@ export function parsePromptEvent(value: unknown): HostEvent {
   requireThat(object(value), "插件 hook 输入无效。");
   const name = value.hook_event_name;
   if (name !== "Stop" && name !== "UserPromptSubmit" && name !== "SessionStart") return { kind: "ignore" };
-  if (typeof value.agent_id === "string") return { kind: "ignore" };
+  if (typeof value.agent_id === "string" && value.agent_id.trim().length > 0) return { kind: "ignore" };
   requireThat(typeof value.cwd === "string", "插件 hook 缺少工作目录。");
-  if (name !== "SessionStart") return { kind: "record-history", cwd: value.cwd, raw: value };
+  if (name !== "SessionStart") return { kind: "record-message", cwd: value.cwd, raw: value };
   const isSessionStart = value.source !== "resume" && value.source !== "compact";
   return { kind: "inject-context", role: "coordinator", isSessionStart, cwd: value.cwd, raw: value };
 }
 
 export const promptHooks = {
-  async extractHistory(event) {
+  async extractMessages(event) {
     if (!object(event.raw)) return undefined;
     const sessionId = typeof event.raw.session_id === "string" ? event.raw.session_id.trim() : "";
     if (!sessionId) return undefined;
@@ -38,11 +38,14 @@ export const promptHooks = {
     if (event.raw.hook_event_name === "Stop") {
       const assistantText = typeof event.raw.last_assistant_message === "string" ? event.raw.last_assistant_message.trim() : "";
       if (!assistantText) return undefined;
+      const stopReason = typeof event.raw.stop_reason === "string" ? event.raw.stop_reason.trim() : "";
+      const interrupted = event.raw.interrupted === true || event.raw.aborted === true ||
+        (stopReason.length > 0 && stopReason !== "end_turn" && stopReason !== "stop");
       return {
         kind: "answer",
         ...identity,
         assistantText,
-        completed: true,
+        completed: !interrupted,
         ...(event.raw.stop_hook_active === true ? { isContinuation: true } : {}),
       };
     }
@@ -60,4 +63,4 @@ export const promptHooks = {
       },
     };
   },
-} satisfies Pick<PluginHostAdapter, "extractHistory" | "formatPass" | "formatContext">;
+} satisfies Pick<PluginHostAdapter, "extractMessages" | "formatPass" | "formatContext">;

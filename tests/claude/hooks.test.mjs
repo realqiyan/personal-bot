@@ -54,8 +54,7 @@ test("init preserves user configuration and materials without interfering with n
   assert.deepEqual(JSON.parse(await readFile(join(workspace, ".pbot/config.json"), "utf8")), {
     ...stored,
     enabled: true,
-    features: { prompts: true, skills: true, mcp: true, history: true },
-    summary: { backend: "pi", concurrency: 3 },
+    features: { prompts: true, skills: true, mcp: true, messages: true },
   });
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "User workspace guidance\n");
   assert.equal(await readFile(join(workspace, "CLAUDE.md"), "utf8"), "Native user instructions\n");
@@ -86,7 +85,10 @@ test("invalid configuration remains read-only and managed ACP targets skip dupli
   assert.equal((await run(["status"])).configuration.enabled, false);
   await assert.rejects(run(["init"]));
   assert.equal(await readFile(join(workspace, ".pbot/config.json"), "utf8"), invalid);
-  assert.deepEqual(await hook("SessionStart"), {});
+  const invalidStart = await hook("SessionStart");
+  assert.equal(invalidStart.hookSpecificOutput?.hookEventName, "SessionStart");
+  assert.ok(invalidStart.hookSpecificOutput?.additionalContext?.includes("Personal Bot 工作区配置错误"));
+  assert.deepEqual(await hook("UserPromptSubmit"), {});
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true }));
   env.PBOT_SUBAGENT_RUN_ID = "managed-target";
   assert.deepEqual(await hook("SessionStart"), {});

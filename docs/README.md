@@ -6,10 +6,10 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 
 | 文档 | 适用对象与内容 |
 | --- | --- |
-| [Pi 使用指南](hosts/pi.md) | `pbot install pi` / 原生安装、`/pbot init\|status\|history\|worker`、自动挂载 MCP `worker_*` 与 `pbot_history` |
-| [dsh 使用指南](hosts/dsh.md) | profile 与插件管理、工作区/历史 Web 工作台、`/pbot` 聊天命令、自动挂载 MCP `worker_*` |
+| [Pi 使用指南](hosts/pi.md) | `pbot install pi` / 原生安装、`/pbot init\|status\|search\|message\|worker`、自动挂载 MCP `worker_*` 与 `workspace_search` |
+| [dsh 使用指南](hosts/dsh.md) | profile 与插件管理、工作区/消息 Web 工作台、`/pbot` 聊天命令、自动挂载 MCP `worker_*` |
 | [Claude Code 使用指南](hosts/claude-code.md) | 原生插件安装、command hooks、技能门控、MCP `worker_*` 与原生 Agent/团队互补 |
-| [Codex 与 Qoder](hosts/codex-qoder.md) | Git 市场安装与更新、Qoder 桌面导入、工作区启用、历史与 MCP 工具 |
+| [Codex 与 Qoder](hosts/codex-qoder.md) | Git 市场安装与更新、Qoder 桌面导入、工作区启用、消息归档与 MCP 工具 |
 | [Antigravity 使用指南](hosts/antigravity.md) | npm 一键安装、hooks、技能门控、MCP `worker_*` 与原生 `invoke_subagent`/`/swarm` 互补 |
 
 ## 通用使用指南（`docs/guides/`）
@@ -18,7 +18,7 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 | --- | --- |
 | [工作区配置](guides/workspace-configuration.md) | 共用 `.pbot/config.json` 启用规则、自定义 ACP Harness（含可选 `env`）与配置生效方式 |
 | [跨 Harness 专家调度](guides/cross-harness-workers.md) | 统一 MCP `worker_*` 工具集、与宿主原生 subagent 互补边界、ACP 生命周期与交互转发 |
-| [历史对话](guides/history.md) | 全宿主统一事件采集、MCP `history_search`/`history_read`、Pi/dsh `pbot_history` 与跨宿主分层摘要 |
+| [工作区搜索与消息归档](guides/messages.md) | 全宿主统一消息采集（YAML）、`workspace_search`（自动适配 `qmd`/`rg`）与旧归档迁移 |
 | [工具与执行能力](guides/capabilities.md) | 原生 CLI/MCP、工作区共享 MCP 与运行环境责任划分 |
 
 ## 架构与扩展设计（`docs/architecture/`）
@@ -31,7 +31,7 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 | [宿主接入](architecture/extensibility.md) | Pi、dsh 生命周期和插件宿主适配器 |
 | [MCP 服务与工具桥接](architecture/mcp.md) | stdio、工具分派、共享服务连接与关闭 |
 | [ACP worker](architecture/acp.md) | 模板、harness、会话归属、交互与结果 |
-| [历史](architecture/history.md) | 从宿主事件到归档、查询和摘要 |
+| [消息归档与搜索](architecture/messages.md) | 从宿主事件到 YAML 消息归档、统一搜索与迁移 |
 | [CLI 与安装管理](architecture/cli.md) | 命令路由、作用域、版本选择和诊断 |
 | [构建与分发](architecture/distribution.md) | npm、插件、启动器及宿主加载入口 |
 

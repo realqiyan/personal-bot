@@ -1,6 +1,6 @@
 # Personal Bot Plugin
 
-Personal Bot connects Claude Code, Codex, and Qoder to shared workspace instructions, conversation history, and MCP tools for cross-harness delegation. It runs locally on Linux and macOS with Node.js and npm, delegating runtime execution to the installed `pbot` CLI (with `npx personal-bot` fallback).
+Personal Bot connects Claude Code, Codex, and Qoder to shared workspace instructions, archived conversation messages, and MCP tools for workspace search and cross-harness delegation. It runs locally on Linux and macOS with Node.js and npm, delegating runtime execution to the installed `pbot` CLI (with `npx personal-bot` fallback).
 
 - Install at project scope with `pbot install all` (or `pbot install claude|codex|qoder`).
 - Upgrade with `pbot upgrade`, and inspect all hosts with `pbot doctor`.

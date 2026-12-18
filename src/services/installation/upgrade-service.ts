@@ -1,5 +1,4 @@
 import { CliFlags, type InstallScope } from "../../common/cli-flags.js";
-import { valid } from "semver";
 import { requireThat } from "../../common/validation.js";
 import type {
   CliUpgradeSummary,
@@ -12,7 +11,6 @@ import type {
 export interface UpgradeArgs {
   help: boolean;
   workspace?: string;
-  version?: string;
   hosts?: string[];
   scope?: InstallScope;
   dshProfile?: string;
@@ -25,11 +23,10 @@ export interface WorkspaceUpgradeTarget {
 }
 
 export const upgradeUsage =
-  "用法：pbot upgrade|update [--workspace <目录>] [--version <版本>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
-  "将全局 CLI 和已安装的宿主插件更新至同一版本。默认查询 npm 最新稳定版。若本机开发版更新或查询失败，则使用本机开发包。支持项目作用域的宿主默认对齐到 project 作用域并卸载其他作用域旧安装。--force-plugins 可刷新同版本的市场插件和开发插件。";
+  "用法：pbot upgrade|update [--workspace <目录>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
+  "将全局 CLI 和已安装的宿主插件单向更新至最新稳定版（若本机开发版更新或查询失败，则使用本机开发包）。支持项目作用域的宿主默认对齐到 project 作用域并卸载其他作用域旧安装。--force-plugins 可刷新同版本的市场插件和开发插件。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
-  let version: string | undefined;
   let hosts: string[] | undefined;
   let forcePlugins = false;
   const flags = new CliFlags(args);
@@ -41,12 +38,6 @@ export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
     if (flags.profile(token)) continue;
     if (flags.scopeFlag(token)) continue;
     if (token === "--force-plugins") { forcePlugins = true; continue; }
-    if (token === "--version" || token.startsWith("--version=")) {
-      version = flags.value(token, "--version", version, "需要合法的 MAJOR.MINOR.PATCH 版本号");
-      requireThat(version && valid(version) && /^[0-9]/.test(version) && version === version.trim(),
-        "--version 需要合法的 MAJOR.MINOR.PATCH 版本号。");
-      continue;
-    }
     if (token === "--hosts" || token.startsWith("--hosts=")) {
       const raw = flags.value(token, "--hosts", hosts, "需要逗号分隔的宿主名称");
       hosts = [...new Set(raw.split(",").map(item => item.trim()).filter(Boolean))];
@@ -58,7 +49,6 @@ export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
   return {
     help: false,
     ...(flags.workspace !== undefined ? { workspace: flags.workspace } : {}),
-    ...(version !== undefined ? { version } : {}),
     ...(hosts !== undefined ? { hosts } : {}),
     ...(flags.scope !== undefined ? { scope: flags.scope } : {}),
     ...(flags.dshProfile !== undefined ? { dshProfile: flags.dshProfile } : {}),

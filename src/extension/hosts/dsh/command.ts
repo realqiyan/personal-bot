@@ -2,17 +2,17 @@ import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-commands";
 import { dshWorkspaceStatus } from "./management.js";
 import type { DshWorkspaces } from "./workspace.js";
-import { runHistoryCommand } from "../../history/command.js";
+import { runMessageCommand, runSearchCommand } from "../../messages/command.js";
 import { runWorkerCommand } from "../../mcp/workers.js";
 
-const usage = '用法：/pbot status | init | history [summary [维度] [--force] [--backend <acp>] [--model <model>] | migrate [--dry-run] | status | list | {"action":…}] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]';
+const usage = '用法：/pbot status | init | search [关键词|JSON] | message [status | migrate [--dry-run] | {"query":…}] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]';
 
 export function registerDshCommand(ctx: Context, workspaces: DshWorkspaces) {
   ctx.commands.register({
     name: "pbot",
-    description: "初始化或检查工作区，查询历史、更新摘要、管理委派的助手。",
+    description: "初始化或检查工作区，搜索文档与消息、迁移归档、管理委派的助手。",
     recordInput: false,
-    input: { hint: "status | init | history ... | worker ...", attachments: false },
+    input: { hint: "status | init | search ... | message ... | worker ...", attachments: false },
     async handler({ agent, rawInput, signal }) {
       signal.throwIfAborted();
       const command = rawInput.trim(), split = command.search(/\s/);
@@ -34,9 +34,15 @@ export function registerDshCommand(ctx: Context, workspaces: DshWorkspaces) {
         case "worker":
           result = await runWorkerCommand(workspace, rest, signal);
           break;
-        case "history": {
+        case "search": {
           const active = AbortSignal.any([signal, workspace.lifetime.signal]);
-          result = await runHistoryCommand(workspace, rest, active);
+          result = await runSearchCommand(workspace, rest, active);
+          active.throwIfAborted();
+          break;
+        }
+        case "message": {
+          const active = AbortSignal.any([signal, workspace.lifetime.signal]);
+          result = await runMessageCommand(workspace, rest, active);
           active.throwIfAborted();
           break;
         }

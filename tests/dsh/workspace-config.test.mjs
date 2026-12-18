@@ -46,7 +46,7 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
       assert.equal(view.state, index === 3 ? "error" : enabled ? "running" : "disabled");
       if (!enabled && index !== 3) assert.equal(view.nextStep, "/pbot init");
       const toolNames = host.ctx.tools.definitions(agent).map(tool => tool.name);
-      assert.equal(toolNames.includes("pbot_history"), enabled);
+      assert.equal(toolNames.includes("workspace_search"), enabled);
       for (const mcpTool of expectedMcpTools) assert.equal(toolNames.includes(mcpTool), enabled, mcpTool);
       assert.equal(toolNames.includes("mcp__pbot__pbot_worker"), false);
       assert.equal(toolNames.includes("pbot_agent"), false);
@@ -88,15 +88,14 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
       host.ctx.commands.execute(agent, "/pbot init", [], signal)));
     for (const result of initialized) assert.equal(JSON.parse(result.result.text).state, "running");
     assert.equal((await status(sibling.agent)).enabled, true);
-    assert.ok(host.ctx.tools.definitions(sibling.agent).some(tool => tool.name === "pbot_history"));
+    assert.ok(host.ctx.tools.definitions(sibling.agent).some(tool => tool.name === "workspace_search"));
     for (const mcpTool of expectedMcpTools) {
       assert.ok(host.ctx.tools.definitions(sibling.agent).some(tool => tool.name === mcpTool), mcpTool);
     }
     assert.equal((await status(handles[2].agent)).enabled, false);
     assert.deepEqual(JSON.parse(await readFile(workspaceConfigPath(other), "utf8")), {
       enabled: true,
-      features: { prompts: true, skills: true, mcp: true, history: true },
-      summary: { backend: "pi", concurrency: 3 },
+      features: { prompts: true, skills: true, mcp: true, messages: true },
     });
     await assert.rejects(host.ctx.commands.execute(handles[3].agent, "/pbot init", [], signal));
     assert.equal(await readFile(workspaceConfigPath(invalid), "utf8"), '{"enabled":"true"}');
@@ -116,11 +115,11 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
     extension = await host.ctx.plugin(pbot);
     assert.equal((await status(handles[0].agent)).enabled, false);
     assert.equal((await status(handles[1].agent)).enabled, true);
-    assert.equal(host.ctx.tools.definitions(handles[0].agent).some(tool => tool.name === "pbot_history"), false);
+    assert.equal(host.ctx.tools.definitions(handles[0].agent).some(tool => tool.name === "workspace_search"), false);
     for (const mcpTool of expectedMcpTools) {
       assert.equal(host.ctx.tools.definitions(handles[0].agent).some(tool => tool.name === mcpTool), false, mcpTool);
     }
-    assert.equal(host.ctx.tools.definitions(handles[1].agent).some(tool => tool.name === "pbot_history"), true);
+    assert.equal(host.ctx.tools.definitions(handles[1].agent).some(tool => tool.name === "workspace_search"), true);
     for (const mcpTool of expectedMcpTools) {
       assert.equal(host.ctx.tools.definitions(handles[1].agent).some(tool => tool.name === mcpTool), true, mcpTool);
     }
@@ -216,7 +215,7 @@ process.stdin.on("data", c => {
     const noWorkers = await create(fullWs);
     const otherTools = host.ctx.tools.definitions(noWorkers.agent).map(tool => tool.name);
     assert.ok(otherTools.includes("mcp__mini__ping_tool"));
-    assert.ok(otherTools.includes("pbot_history"));
+    assert.ok(otherTools.includes("workspace_search"));
     assert.equal(otherTools.some(name => name.startsWith("mcp__pbot__worker_")), false);
     const prompt = await host.ctx.systemPrompt.assemble(assembleContextFor(noWorkers.agent, signal));
     assert.ok(prompt.sections.some(section => section.name === "pbot:role"));
@@ -254,11 +253,11 @@ test("dsh serves workspace history without native session query or skills servic
       sessionId: randomUUID(), meta: { cwd: root }, agentOptions: { provider: "unconfigured", model: "none" },
     });
     try {
-      const reply = await host.ctx.commands.execute(handle.agent, "/pbot history status", [], new AbortController().signal);
+      const reply = await host.ctx.commands.execute(handle.agent, "/pbot message status", [], new AbortController().signal);
       assert.equal(reply.result.kind, "success");
-      assert.equal(JSON.parse(reply.result.text).rawCount, 0);
-      const historyRegistered = () => host.ctx.tools.definitions(handle.agent).some(tool => tool.name === "pbot_history");
-      assert.ok(historyRegistered());
+      assert.equal(JSON.parse(reply.result.text).count, 0);
+      const searchRegistered = () => host.ctx.tools.definitions(handle.agent).some(tool => tool.name === "workspace_search");
+      assert.ok(searchRegistered());
       const context = await host.ctx.systemPrompt.assemble(assembleContextFor(handle.agent, new AbortController().signal));
       assert.ok(context.sections.some(section => section.name === "pbot:workspace"));
       const { default: Skills } = await import("@deepseek-ai/dsh-skill");
@@ -269,7 +268,7 @@ test("dsh serves workspace history without native session query or skills servic
           assert.ok(list.some(item => item.provider === "pbot"));
         }, { interval: 10, timeout: 3000 });
       } finally { await skills.dispose(); }
-      assert.ok(historyRegistered());
+      assert.ok(searchRegistered());
     } finally { await handle.dispose(); }
   } finally { await host.close(); }
 });

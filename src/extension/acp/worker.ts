@@ -299,7 +299,7 @@ async function runOneShotPrompt() {
     requireThat(typeof payload.prompt === "string" && payload.prompt.trim().length > 0, "缺少 ACP 摘要输入内容。");
     const harness = resolveAcpHarness(reference.backend);
     const packageRoot = resolve(resourceRoot, "..");
-    // Mark as managed subagent so no host (Pi, dsh, Claude, Antigravity) ever records raw history for summary runs.
+    // Mark as managed subagent so no host (Pi, dsh, Claude, Antigravity) ever records worker messages.
     const baseEnv: NodeJS.ProcessEnv = {
       ...process.env,
       ...(reference.env ?? {}),

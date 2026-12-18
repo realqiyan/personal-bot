@@ -18,7 +18,7 @@ npm exec -- depcruise --include-only '^src/' --config .dependency-cruiser.cjs -T
 | 工作区绑定、配置、角色或技能 | 在启用、停用和无配置的目录分别检查宿主工具与模型上下文。开关组合见 `tests/integration/feature-combinations.test.mjs` |
 | 宿主装配或共享 MCP | 在对应宿主加载当前 checkout 的插件，通过 stdio 客户端或原生工具核对发现、执行、错误和会话关闭 |
 | ACP 会话与控制文件 | 从创建实例开始，用同一协调者派发任务、应答授权、读取输出和关闭实例，核对返回的标识与归属 |
-| 历史采集与摘要 | 从宿主事件写入，使用查询入口按节点 ID 读回，在对应布局下检查原文和派生记录 |
+| 消息采集与工作区搜索 | 从宿主事件写入 `.pbot/messages/` YAML，经 `workspace_search` 检索文档与消息归档并核对相对路径和行号，验证旧归档迁移 |
 | 安装、升级和分发 | 在隔离的用户目录、工作区与宿主 profile 安装候选包。核对实际加载的版本、路径和作用域 |
 
 全量本地验收使用 `npm test`。插件与 tarball 的原生校验、消费检查以及发布步骤见[维护脚本](../../scripts/README.md)和[发布指南](release.md)。

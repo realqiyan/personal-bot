@@ -6,7 +6,7 @@ import { host } from "../helpers/pi-host.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
-import { HistoryFiles } from "../../dist/storage/history-files.js";
+import { MessageFiles } from "../../dist/storage/message-files.js";
 import { schema } from "../../dist/common/schema.js";
 import { resourceRoot } from "../../dist/common/paths.js";
 import { buildSystemPrompt } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
@@ -28,10 +28,10 @@ test("Pi archives images in a user turn with no prompt text", async t => {
   const { root, session } = await host(t);
   const images = [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9UvEYaAAAAAASUVORK5CYII=" }];
   await session._prepareRun({ messageType: "user", prompt: "", images });
-  const files = new HistoryFiles(join(root, ".pbot/history"), "pi");
-  const [raw] = files.listRaw("pi");
-  assert.equal(raw?.sessionId, session.sessionManager.getSessionId());
-  assert.equal(raw.exchanges[0].text, "用户：\n[图片]");
+  const files = new MessageFiles(join(root, ".pbot/messages"), "pi");
+  const [archive] = files.list("pi");
+  assert.equal(archive?.sessionId, session.sessionManager.getSessionId());
+  assert.deepEqual(archive.exchanges[0].inputs, ["[图片]"]);
 });
 
 test("native autocomplete exposes current command contracts", async t => {
@@ -42,7 +42,7 @@ test("native autocomplete exposes current command contracts", async t => {
   const suggest = text => autocomplete.getSuggestions([text], 0, text.length, { force: false });
   const all = await suggest("/pbot ");
   assert.equal(all.prefix, "");
-  assert.deepEqual(all.items.map(item => item.value), ["init", "status", "history", "worker"]);
+  assert.deepEqual(all.items.map(item => item.value), ["init", "status", "search", "message", "worker"]);
   const filtered = await suggest("/pbot st");
   assert.deepEqual(filtered.items.map(item => item.value), ["status"]);
   const completed = autocomplete.applyCompletion(["/pbot st"], 0, 8, filtered.items[0], filtered.prefix);
@@ -53,7 +53,7 @@ test("native autocomplete exposes current command contracts", async t => {
 });
 
 for (const legacy of [undefined, '{"format":"legacy/1","status":"pending"}', "invalid historical JSON"]) {
-  test("an opted-in workspace enables pbot_history, registers unified MCP server, and preserves legacy state: " + (legacy ?? "empty"), async t => {
+  test("an opted-in workspace enables workspace_search, registers unified MCP server, and preserves legacy state: " + (legacy ?? "empty"), async t => {
     const { root, loader, session, errors, api } = await host(t, { prepare: async root => {
       if (legacy === undefined) return;
       await mkdir(join(root, ".legacy"));
@@ -65,7 +65,8 @@ for (const legacy of [undefined, '{"format":"legacy/1","status":"pending"}', "in
     const environment = JSON.parse(started.systemPromptOptions.sections.pbot_environment);
     assert.deepEqual(environment, { host: "pi", workspaceRoot: root, resourceRoot });
     assert.deepEqual(errors, []);
-    assert.deepEqual(session.getAllTools().map(t => t.name).filter(n => n.startsWith("pbot_")).sort(), ["pbot_history"]);
+    assert.ok(session.getAllTools().some(t => t.name === "workspace_search"));
+    assert.equal(session.getAllTools().some(t => t.name.startsWith("pbot_")), false);
     assert.ok(api.getMcpServers().some(server => server.name === "pbot"));
     assert.ok(loader.getSkills().skills.length > 0);
     assert.deepEqual((await readdir(root)).sort(), legacy === undefined ? [".pbot"] : [".legacy", ".pbot"]);
@@ -75,7 +76,7 @@ for (const legacy of [undefined, '{"format":"legacy/1","status":"pending"}', "in
     await writeFile(join(root, "AGENTS.md"), "User instructions");
     await session.prompt("/pbot init");
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "User instructions");
-    assert.deepEqual(session.getAllTools().map(t => t.name).filter(n => n.startsWith("pbot_")).sort(), ["pbot_history"]);
+    assert.ok(session.getAllTools().some(t => t.name === "workspace_search"));
   });
 }
 
@@ -97,16 +98,16 @@ function scriptValue(result) {
 test("real codemode discovers Personal Bot and uses native CLI without initialization", async t => {
   const { session } = await host(t);
   const result = await runScript(session, "native-tools", `
-    const names = ALL_TOOLS.filter(tool => tool.name.startsWith("pbot_")).map(tool => tool.name).sort();
+    const names = ALL_TOOLS.filter(tool => tool.name === "workspace_search").map(tool => tool.name).sort();
     const namespace = await describeNamespace("pbot");
     const output = await tools.bash({ command: "printf '%s' 42" });
-    const history = await tools.pbot_history({ action: "search" });
-    return { names, namespace: namespace.name, history, output };
+    const search = await tools.workspace_search({});
+    return { names, namespace: namespace.name, search, output };
   `);
   const data = scriptValue(result);
-  assert.deepEqual(data.names, ["pbot_history"]);
+  assert.deepEqual(data.names, ["workspace_search"]);
   assert.equal(data.namespace, "pbot");
-  assert.equal(data.history.total, 0);
+  assert.equal(data.search.total, 0);
   assert.ok(result.details.calls.every(call => call.status === "ok"));
 });
 
@@ -148,24 +149,24 @@ test("a coordinator can discover worker templates and pick up changes made by th
 
 test("remaining tool declarations and structured outputs match their contracts", async t => {
   const { session } = await host(t);
-  const tools = session.agent.state.tools.filter(t => t.name.startsWith("pbot_"));
+  const tools = session.agent.state.tools.filter(t => t.name === "workspace_search");
   for (const tool of JSON.parse(JSON.stringify(convertResponsesTools(tools)))) {
     assert.equal(tool.parameters.type, "object", tool.name);
     for (const keyword of ["anyOf", "oneOf", "allOf"]) assert.equal(tool.parameters[keyword], undefined);
   }
-  const history = tools.find(t => t.name === "pbot_history");
-  const found = await history.execute("history", { action: "search" });
-  assert.ok(schema(history.outputSchema)(found.structuredContent));
+  const search = tools.find(t => t.name === "workspace_search");
+  const found = await search.execute("search", {});
+  assert.ok(schema(search.outputSchema)(found.structuredContent));
   assert.equal(found.structuredContent.total, 0);
-  await assert.rejects(history.execute("missing-node", { action: "read" }));
+  await assert.rejects(search.execute("bad-scope", { scope: "summary" }));
 });
 
 test("workspace shutdown invalidates previously acquired tools and unregisters MCP server", async t => {
   const { session, api } = await host(t);
-  const history = session.agent.state.tools.find(t => t.name === "pbot_history");
+  const search = session.agent.state.tools.find(t => t.name === "workspace_search");
   assert.ok(api.getMcpServers().some(server => server.name === "pbot"));
   await session.extensionRunner.emit({ type: "session_shutdown", reason: "reload" });
-  await assert.rejects(history.execute("stale", { action: "search" }));
-  assert.ok(!session.getCallableToolNames().includes("pbot_history"));
+  await assert.rejects(search.execute("stale", {}));
+  assert.ok(!session.getCallableToolNames().includes("workspace_search"));
   assert.equal(api.getMcpServers().some(server => server.name === "pbot"), false);
 });

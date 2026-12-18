@@ -31,10 +31,9 @@ test("Pi init starts a missing workspace and discovers methods only after activa
   await session.prompt("/pbot init");
   assert.deepEqual(JSON.parse(await readFile(workspaceConfigPath(root), "utf8")), {
     enabled: true,
-    features: { prompts: true, skills: true, mcp: true, history: true },
-    summary: { backend: "pi", concurrency: 3 },
+    features: { prompts: true, skills: true, mcp: true, messages: true },
   });
-  assert.ok(session.getAllTools().some(tool => tool.name === "pbot_history"));
+  assert.ok(session.getAllTools().some(tool => tool.name === "workspace_search"));
   assert.ok(pbotSkills(session._baseSystemPromptOptions).length > 0);
   const rootAgents = join(root, "AGENTS.md");
   assert.equal(loader.getAgentsFiles().agentsFiles.find(file => file.path === rootAgents)?.content, await readFile(rootAgents, "utf8"));
@@ -45,19 +44,19 @@ test("Pi reload applies workspace opt-in and opt-out and invalidates previously 
   const { root, session, errors } = await host(t, { workspaceEnabled: false });
   await initializeWorkspaceConfig(root);
   await session.reload();
-  const previous = session.agent.state.tools.find(tool => tool.name === "pbot_history");
+  const previous = session.agent.state.tools.find(tool => tool.name === "workspace_search");
   assert.ok(previous);
   await session._prepareRun({ messageType: "user", prompt: "Inspect enabled workspace" });
   assert.equal(JSON.parse(session._runSystemPromptOptions.sections.pbot_environment).workspaceRoot, root);
   assert.ok(pbotSkills(session._runSystemPromptOptions).length > 0);
   await writeFile(workspaceConfigPath(root), JSON.stringify({ enabled: false, future: { preserved: true } }));
   await session.reload();
-  assert.equal(session.getCallableToolNames().some(name => name.startsWith("pbot_")), false);
-  await assert.rejects(previous.execute("stale", { action: "search" }));
+  assert.equal(session.getCallableToolNames().includes("workspace_search"), false);
+  await assert.rejects(previous.execute("stale", {}));
   await session._prepareRun({ messageType: "user", prompt: "Inspect disabled workspace" });
   assert.equal(Object.hasOwn(session._runSystemPromptOptions.sections, "pbot_environment"), false);
   assert.deepEqual(pbotSkills(session._runSystemPromptOptions), []);
-  assert.deepEqual((await readdir(join(root, ".pbot"))).sort(), ["config.json", "history"]);
+  assert.deepEqual((await readdir(join(root, ".pbot"))).sort(), ["config.json", "messages"]);
   assert.deepEqual(errors, []);
 });
 

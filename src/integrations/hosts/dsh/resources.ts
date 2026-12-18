@@ -35,7 +35,7 @@ export async function dshResources(
   root: string,
   role: "coordinator" | "general-purpose",
   check: () => void,
-  coordinatorPrompt: string | null = "history-coordinator.md",
+  coordinatorPrompt: string | null = null,
   readWorkerTemplates?: ReadWorkerTemplates,
 ) {
   const read = () => loadWorkspaceContext({
@@ -66,7 +66,7 @@ export async function dshResources(
 export function dshExpertTools(ctx: Context, agent: Agent, options: AgentOptions) {
   const names = new Set(ctx.tools.definitions(agent).map(tool => tool.name));
   const forbidden = new Set([
-    "pbot_history",
+    "workspace_search",
     "subagent", "subagent_fork", "list_subagent_models", "list_agents", "send_message", "interrupt_agent",
   ]);
   if (options.noSkills) forbidden.add("skill");

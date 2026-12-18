@@ -86,7 +86,7 @@ export const upgradeCommand: CliCommand = {
         const parentTarget = process.env.PBOT_UPGRADING_CLI;
         const resumed = previousVersion && parentTarget && valid(parentTarget);
         const developmentVersion = prerelease(packageVersion)?.[0] === "dev" ? packageVersion : undefined;
-        let targetVersion = parsed.version ?? (resumed ? parentTarget : null);
+        let targetVersion = resumed ? parentTarget : null;
         let cli: CliUpgradeSummary;
         try {
           targetVersion ??= await defaultUpgradeVersion(processes, ctx.cwd, developmentVersion);
@@ -117,7 +117,6 @@ export const upgradeCommand: CliCommand = {
           createContext: (_target, targetVersion) => ({
             workspace,
             targetVersion,
-            ...(parsed.version ? { requestedVersion: parsed.version } : {}),
             ...(parsed.forcePlugins ? { forcePlugins: true } : {}),
             packageRoot,
             ...(targetVersion === developmentVersion ? { developmentPackage: packageRoot } : {}),

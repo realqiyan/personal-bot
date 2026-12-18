@@ -28,12 +28,13 @@ async function writeExecutable(dir, name, content) {
 test("parseUpgradeArgs parses flags and rejects invalid inputs", () => {
   assert.deepEqual(parseUpgradeArgs([]), { help: false, forcePlugins: false, json: false });
   assert.deepEqual(
-    parseUpgradeArgs(["--workspace", "/tmp/ws", "--version=0.3.3", "--hosts", "claude,codex,claude", "--dsh-profile", "pbot", "--force-plugins", "--json"]),
-    { help: false, workspace: "/tmp/ws", version: "0.3.3", hosts: ["claude", "codex"], dshProfile: "pbot", forcePlugins: true, json: true },
+    parseUpgradeArgs(["--workspace", "/tmp/ws", "--hosts", "claude,codex,claude", "--dsh-profile", "pbot", "--force-plugins", "--json"]),
+    { help: false, workspace: "/tmp/ws", hosts: ["claude", "codex"], dshProfile: "pbot", forcePlugins: true, json: true },
   );
   assert.deepEqual(parseUpgradeArgs(["--help"]), { help: true, forcePlugins: false, json: false });
-  assert.throws(() => parseUpgradeArgs(["--version", "not-a-semver"]));
-  assert.throws(() => parseUpgradeArgs(["--unknown"]));
+  assert.throws(() => parseUpgradeArgs(["--version", "0.3.3"]), /不支持的参数：--version/);
+  assert.throws(() => parseUpgradeArgs(["--version=0.3.3"]), /不支持的参数：--version=0\.3\.3/);
+  assert.throws(() => parseUpgradeArgs(["--unknown"]), /不支持的参数：--unknown/);
 });
 
 test("HostUpgraderRegistry isolates hosts and supports custom upgrader extension without modifying core orchestration", async () => {
@@ -150,6 +151,14 @@ fi
 exit 0
 `);
 
+    await writeExecutable(binDir, "npm", `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(currentVersion)}
+  exit 0
+fi
+exit 1
+`);
+
     const env = {
       ...process.env,
       HOME: home,
@@ -159,7 +168,7 @@ exit 0
     const npmCli = await installPluginTestCli(home, "antigravity-plugin");
     const upgradeRun = spawnSync(
       process.execPath,
-      [npmCli, "update", "--workspace", workspace, "--version", currentVersion, "--json"],
+      [npmCli, "update", "--workspace", workspace, "--json"],
       { env, encoding: "utf8" },
     );
     assert.equal(upgradeRun.status, 1, upgradeRun.stderr + "\n" + upgradeRun.stdout);
@@ -219,8 +228,17 @@ exit 0
     assert.equal(docByHost.qoder.state, "ok");
     assert.equal(docByHost.qoder.scope, "project");
 
+    const npmOnlyBin = join(home, "npm-only-bin");
+    await mkdir(npmOnlyBin, { recursive: true });
+    await writeExecutable(npmOnlyBin, "npm", `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(currentVersion)}
+  exit 0
+fi
+exit 1
+`);
     const missingPi = spawnSync(process.execPath, [cliEntry, "update", "--workspace", workspace, "--hosts", "pi",
-      "--version", currentVersion, "--json"], { env: { HOME: home, PATH: "" }, encoding: "utf8" });
+      "--json"], { env: { HOME: home, PATH: npmOnlyBin }, encoding: "utf8" });
     assert.equal(missingPi.status, 1, missingPi.stderr);
     const missing = JSON.parse(missingPi.stdout);
     assert.equal(missing.ok, false);
@@ -237,8 +255,17 @@ test("pbot update migrates a user-scoped Antigravity plugin to project .agents/p
   const home = await makeTempDir("pbot-upgrade-agy-");
   t.after(() => rm(home, { recursive: true, force: true }));
   const workspace = join(home, "workspace");
+  const npmBin = join(home, "npm-bin");
   await mkdir(workspace);
-  const options = { cwd: workspace, env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8" };
+  await mkdir(npmBin);
+  await writeExecutable(npmBin, "npm", `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(currentVersion)}
+  exit 0
+fi
+exit 1
+`);
+  const options = { cwd: workspace, env: { HOME: home, PATH: `${npmBin}:${process.env.PATH}` }, encoding: "utf8" };
   const agy = (...args) => execFileSync("agy", args, options);
   try { agy("--version"); }
   catch (error) {
@@ -252,7 +279,7 @@ test("pbot update migrates a user-scoped Antigravity plugin to project .agents/p
   agy("plugin", "install", source);
   agy("plugin", "disable", "personal-bot");
   const npmCli = await installPluginTestCli(home, "antigravity-plugin");
-  const { results: [result] } = JSON.parse(execFileSync(npmCli, ["update", "--workspace", workspace, "--hosts", "antigravity", "--version", currentVersion, "--json"], options));
+  const { results: [result] } = JSON.parse(execFileSync(npmCli, ["update", "--workspace", workspace, "--hosts", "antigravity", "--json"], options));
   assert.equal(result.state, "updated");
   assert.equal(result.previousVersion, "0.1.0");
   assert.equal(result.scope, "project");
@@ -270,6 +297,13 @@ test("Codex doctor/upgrade migrate user scope to project while skipping cached-o
   const logFile = join(home, "invocations.log");
   try {
     const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
+    await writeExecutable(binDir, "npm", `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(currentVersion)}
+  exit 0
+fi
+exit 1
+`);
     await writeExecutable(binDir, "codex", `#!/bin/sh
 ${logger}
 if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then
@@ -287,7 +321,7 @@ exit 0
     // Workspace B has no .codex/config.toml and global enabled=false -> doctor reports not-installed, upgrade skips without creating B/.codex/config.toml.
     const docB = JSON.parse(spawnSync(process.execPath, [cliEntry, "doctor", "--workspace", wsB, "--json"], { env, encoding: "utf8" }).stdout);
     assert.equal(docB.hosts.find(h => h.host === "codex").state, "not-installed");
-    const upB = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "codex", "--version", currentVersion, "--json"], { env, encoding: "utf8" }).stdout);
+    const upB = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "codex", "--json"], { env, encoding: "utf8" }).stdout);
     assert.equal(upB.results[0].state, "skipped");
     await assert.rejects(readFile(join(wsB, ".codex", "config.toml"), "utf8"), { code: "ENOENT" });
 
@@ -299,7 +333,7 @@ exit 0
 
     // Plain upgrade in a user-scoped workspace migrates Codex to project scope and disables global user config.
     await writeFile(join(home, ".codex", "config.toml"), '[plugins."personal-bot@personal-bot"]\nenabled = true\n', "utf8");
-    const upUser = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "codex", "--version", currentVersion, "--json"], { env, encoding: "utf8" }).stdout);
+    const upUser = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "codex", "--json"], { env, encoding: "utf8" }).stdout);
     assert.equal(upUser.results[0].state, "updated");
     assert.equal(upUser.results[0].scope, "project");
     assert.match(await readFile(join(home, ".codex", "config.toml"), "utf8"), /enabled = false/);
@@ -323,7 +357,7 @@ case "$1 $2 $3" in
 esac
 exit 0
 `);
-    const upQoder = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "qoder", "--version", currentVersion, "--json"], { env, encoding: "utf8" }).stdout);
+    const upQoder = JSON.parse(spawnSync(process.execPath, [cliEntry, "upgrade", "--workspace", wsB, "--hosts", "qoder", "--json"], { env, encoding: "utf8" }).stdout);
     assert.equal(upQoder.results[0].state, "updated");
     assert.equal(upQoder.results[0].scope, "project");
     const qoderLog = await readFile(logFile, "utf8");
@@ -359,6 +393,13 @@ test("upgraders skip hosts where personal-bot is not installed or uses non-npm c
     await writeFile(join(home, ".pi", "agent", "settings.json"), JSON.stringify({ packages: ["/local/dev/personal-bot"] }), "utf8");
 
     const logger = `printf '%s\\n' "$0 $*" >> ${JSON.stringify(logFile)}`;
+    await writeExecutable(binDir, "npm", `#!/bin/sh
+if [ "$1" = "view" ]; then
+  printf '{"version":"%s","engines":{"node":"*"}}\\n' ${JSON.stringify(currentVersion)}
+  exit 0
+fi
+exit 1
+`);
     await writeExecutable(binDir, "claude", `#!/bin/sh\n${logger}\nprintf '[]\\n'\nexit 0\n`);
     await writeExecutable(binDir, "agy", `#!/bin/sh\n${logger}\nprintf '[]\\n'\nexit 0\n`);
     await writeExecutable(binDir, "codex", `#!/bin/sh\n${logger}\necho '{"installed":[],"available":[]}'\n`);
@@ -369,7 +410,7 @@ test("upgraders skip hosts where personal-bot is not installed or uses non-npm c
     const env = { ...process.env, HOME: home, PATH: `${binDir}:${process.env.PATH ?? ""}` };
     const run = spawnSync(
       process.execPath,
-      [cliEntry, "upgrade", "--workspace", workspace, "--version", currentVersion, "--json"],
+      [cliEntry, "upgrade", "--workspace", workspace, "--json"],
       { env, encoding: "utf8" },
     );
     assert.equal(run.status, 0, run.stderr + "\n" + run.stdout);

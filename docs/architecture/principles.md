@@ -10,7 +10,7 @@ Personal Bot 不绑定单一宿主，所有能力按两条正交主线组织：
 ## 与宿主原生能力互补，不干扰原生 Subagent
 
 - 同宿主子任务、团队、会话恢复、模型配置、权限与外部 MCP 均由各自宿主负责。
-- **不拦截、不覆盖、不复制宿主原生 subagent 工具**：不注入覆盖性的静态 `general-purpose` agent，不拦截 `invoke_subagent` / `SubagentStart`，也不在 Pi/dsh 中重复维护自有原生子会话或团队调度引擎（Pi/dsh 仅保留 `pbot_history` 与极简工作区入口）。
+- **不拦截、不覆盖、不复制宿主原生 subagent 工具**：不注入覆盖性的静态 `general-purpose` agent，不拦截 `invoke_subagent` / `SubagentStart`，也不在 Pi/dsh 中重复维护自有原生子会话或团队调度引擎（Pi/dsh 仅保留 `workspace_search` 与极简工作区入口）。
 - 跨 Harness 分工偏好（如编码、分析、探索分别使用哪个 Harness）由用户在工作区 `AGENTS.md` 或 `agents/coordinator.md` 中约定，协调者模型按需调用 `worker_*`，不在代码中硬编码工作流引擎。
 
 ## 可扩展、运行时不感知
@@ -21,7 +21,7 @@ Personal Bot 不绑定单一宿主，所有能力按两条正交主线组织：
 ## 保持单向依赖与对称目录维度
 
 - 宿主入口与 extension 装配服务和适配器。tools 调用服务，UI 经宿主接口取得业务数据。services 与 integrations 通过 model 共享能力契约，两层分别访问所需存储。直接依赖见[技术设计](design.md)，静态边界由 `.dependency-cruiser.cjs` 检查。
-- `src/extension/` 按运行域划分为 `hosts/`、`mcp/`、`acp/`、`history/` 和 `cli/`。宿主与 CLI 在 `history/` 共用历史命令。 `src/integrations/` 按外部集成域划分为 `hosts/`、`acp/` 和 `installation/`。具体宿主在 `hosts/` 下平级建目录。详见[技术设计](design.md)。
+- `src/extension/` 按运行域划分为 `hosts/`、`mcp/`、`acp/`、`messages/` 和 `cli/`。宿主与 CLI 在 `messages/` 共用消息归档命令。 `src/integrations/` 按外部集成域划分为 `hosts/`、`acp/` 和 `installation/`。具体宿主在 `hosts/` 下平级建目录。详见[技术设计](design.md)。
 - 资源的创建、状态变更和释放由同一责任主体管理。工具与服务绑定工作区实例，关闭后旧调用失效。
 
 ## 工作区和持久化契约

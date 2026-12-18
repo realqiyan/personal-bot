@@ -58,11 +58,11 @@ try {
   await session.bindExtensions({ mode: "json", onError: error => errors.push(error),
     commandContextActions: { waitForIdle: () => session.waitForIdle(), reload: () => session.reload() } });
   assert.deepEqual(loader.getSkills().skills, []);
-  assert.equal(session.getAllTools().some(tool => tool.name.startsWith("pbot_")), false);
+  assert.equal(session.getAllTools().some(tool => tool.name === "workspace_search"), false);
   await session.prompt("/pbot init");
   assert.ok(loader.getSkills().skills.length > 0);
-  assert.deepEqual(session.getAllTools().map(tool => tool.name).filter(name => name.startsWith("pbot_")).sort(),
-    ["pbot_history"]);
+  assert.deepEqual(session.getAllTools().map(tool => tool.name).filter(name => name === "workspace_search").sort(),
+    ["workspace_search"]);
   assert.ok((await readdir(workspace)).includes("AGENTS.md"));
   assert.equal(session.messages.length, 0);
   assert.deepEqual(errors, []);

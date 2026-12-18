@@ -64,7 +64,7 @@ test("Claude native session reports connected MCP tools and SessionStart skill a
     }
     const server = init.mcp_servers.find(server => server.name === "plugin:personal-bot:pbot");
     assert.equal(server.status, "connected");
-    for (const tool of ["worker_discover", "shared_tool_discover", "history_search"]) {
+    for (const tool of ["worker_discover", "shared_tool_discover", "workspace_search"]) {
       assert.equal(init.tools.includes("mcp__plugin_personal-bot_pbot__" + tool), enabled, tool);
     }
     const start = lines.find(row => row.subtype === "hook_response" && row.hook_event === "SessionStart");
@@ -112,8 +112,8 @@ test("Codex app-server exposes plugin MCP, native skills and trusted SessionStar
       const threadId = thread.id;
       const { data: [server] } = await request("mcpServerStatus/list", { threadId, serverName: "pbot" });
       assert.equal(server.serverInfo.version, version);
-      for (const name of ["worker_discover", "shared_tool_discover", "history_search"]) assert.ok(server.tools[name], name);
-      const call = await request("mcpServer/tool/call", { threadId, server: "pbot", tool: "history_search", arguments: { query: randomUUID() } });
+      for (const name of ["worker_discover", "shared_tool_discover", "workspace_search"]) assert.ok(server.tools[name], name);
+      const call = await request("mcpServer/tool/call", { threadId, server: "pbot", tool: "workspace_search", arguments: { query: randomUUID() } });
       assert.equal(JSON.parse(call.content[0].text).total, 0);
       const { turn } = await request("turn/start", { threadId, input: [{ type: "text", text: "Inspect fixture context." }] });
       const hookResult = () => client.notifications.find(n => n.method === "hook/completed" && n.params.turnId === turn.id

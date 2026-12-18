@@ -15,6 +15,7 @@ npm-debug.log*
 /.qoder/settings.local.json
 
 /.pbot/history/
+/.pbot/messages/
 /.pbot/worker/runtime/
 /.pbot/.tmp-*
 /.pbot/mcp.json.lock/
