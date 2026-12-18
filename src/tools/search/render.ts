@@ -108,10 +108,13 @@ export function renderSearchMarkdown(result: WorkspaceSearchResult): string {
 
 /** Render a branch-aligned conversation thread into compact Markdown. */
 export function renderThreadMarkdown(result: WorkspaceThreadResult): string {
+  const branchLabel = result.unbranched && result.branch === 0
+    ? `未归属分支记录（共 ${result.totalBranches} 条分支，当前显示 ${result.branchTurns} 轮）`
+    : `分支 ${result.branch}/${result.totalBranches}（共 ${result.branchTurns} 轮${result.unbranched ? "，未分叉记录" : ""}）`;
   const lines: string[] = [
     `# 对话回读：[${result.host}] ${result.title}`,
     "",
-    `会话 ID：\`${result.id}\` · 文件：\`${result.path}\` · 视图：${result.view} · 分支 ${result.branch}/${result.totalBranches}（共 ${result.branchTurns} 轮${result.unbranched ? "，未分叉记录" : ""}）`,
+    `会话 ID：\`${result.id}\` · 文件：\`${result.path}\` · 视图：${result.view} · ${branchLabel}`,
     `时间跨度：${shortTime(result.from)} ~ ${shortTime(result.to)}`,
   ];
 
@@ -122,7 +125,7 @@ export function renderThreadMarkdown(result: WorkspaceThreadResult): string {
   if (result.branchesSummary?.length) {
     lines.push("", "## 分支概览", "");
     for (const item of result.branchesSummary) {
-      const current = item.branch === result.branch ? "（当前）" : "";
+      const current = result.branch > 0 && item.branch === result.branch ? "（当前）" : "";
       const anchor = item.containsAnchor ? " · 含锚点" : "";
       const diverge = item.divergedAfterTurn ? ` · 第 ${item.divergedAfterTurn} 轮后分叉` : "";
       lines.push(

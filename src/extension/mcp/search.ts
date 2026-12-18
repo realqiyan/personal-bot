@@ -4,10 +4,10 @@ import { readWorkspaceThread } from "../../services/search/conversation-thread.j
 import { searchWorkspace } from "../../services/search/workspace-search.js";
 import { booleanArgument, integerArgument, stringArgument } from "./tool-contract.js";
 
-function optionalQueryArgument(args: Record<string, unknown>): string | undefined {
-  const value = args.query;
+function optionalTrimmedString(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key];
   if (value === undefined || value === null) return undefined;
-  requireThat(typeof value === "string", "参数 query 必须是字符串。");
+  requireThat(typeof value === "string", `参数 ${key} 必须是字符串。`);
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
@@ -18,10 +18,10 @@ export async function callWorkspaceSearchTool(
   includeMessages: boolean,
   signal?: AbortSignal,
 ) {
-  const query = optionalQueryArgument(args);
+  const query = optionalTrimmedString(args, "query");
   const scope = stringArgument(args, "scope");
   if (scope !== undefined) requireThat(isOneOf(scope, searchScopes), `无效的 scope：${scope}（可选：${searchScopes.join("、")}）。`);
-  const pathPrefix = stringArgument(args, "pathPrefix");
+  const pathPrefix = optionalTrimmedString(args, "pathPrefix");
   const host = stringArgument(args, "host");
   if (host !== undefined) requireThat(isMessageIdentifier(host), `无效的 host：${host}（仅允许字母、数字、点、下划线和连字符）。`);
   const from = stringArgument(args, "from");
@@ -56,10 +56,10 @@ export function callWorkspaceThreadTool(
   const id = stringArgument(args, "id", true);
   const view = stringArgument(args, "view");
   if (view !== undefined) requireThat(isOneOf(view, threadViews), `无效的 view：${view}（可选：${threadViews.join("、")}）。`);
-  const branch = integerArgument(args, "branch", 1, 10_000);
+  const branch = integerArgument(args, "branch", 1, Number.MAX_SAFE_INTEGER);
   const before = integerArgument(args, "before", 0, threadLimits.maxBefore);
   const after = integerArgument(args, "after", 0, threadLimits.maxAfter);
-  const fromTurn = integerArgument(args, "fromTurn", 1, 100_000);
+  const fromTurn = integerArgument(args, "fromTurn", 1, Number.MAX_SAFE_INTEGER);
   const limit = integerArgument(args, "limit", 1, threadLimits.maxTurns);
 
   return readWorkspaceThread(root, {

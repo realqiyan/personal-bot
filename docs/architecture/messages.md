@@ -20,7 +20,7 @@
 
 ## 工作区统一搜索与分支回读（外合内拆）
 
-对外提供一对职责正交的只读工具，并在 Pi/dsh 原生工具、MCP 和 CLI 共享同一套契约与紧凑渲染（[契约](../../src/tools/search/contract.ts)、[渲染](../../src/tools/search/render.ts)）：
+对外提供一对职责正交的只读工具，在 Pi/dsh 原生工具、MCP 和 CLI 共享同一套契约（[契约](../../src/tools/search/contract.ts)）；Pi 与 dsh 原生工具使用专用紧凑 Markdown 渲染（[渲染](../../src/tools/search/render.ts)），MCP 与 CLI 输出结构化 JSON：
 
 - **`workspace_search`**：唯一搜索入口，参数精简为 `query`、`scope`、`from`、`to`、`pathPrefix`、`host`、`exact`、`limit`。返回结构按 `summary`、`docs` 与 `conversations` 分组，不再使用扁平混排数组。
 - **`workspace_thread`**：按 `archive.branches` 真实分支时间线回读单场历史对话，接受 `archiveId` 或 `exchangeId`，支持 `view: "turns" | "user_only"`、分支切换与锚点前后展开（默认 `before: 1`、`after: 6`，偏向向后核验），多分支会话同时返回各分支概览与分叉点，避免直接按行号读多分支 YAML 导致的串分支问题。

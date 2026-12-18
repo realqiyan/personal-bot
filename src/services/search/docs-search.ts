@@ -414,7 +414,9 @@ function searchDocsWithNode(
   lexical: LexicalQuery,
   prefix?: string,
   excludedPrefixes: readonly string[] = [],
+  signal?: AbortSignal,
 ): ScoredDocHit[] {
+  signal?.throwIfAborted();
   const target = resolveSearchDir(realRoot, prefix);
   if (!target) return [];
   const files: string[] = [];
@@ -428,6 +430,7 @@ function searchDocsWithNode(
   files.sort();
   const matches: ScoredDocHit[] = [];
   for (const relPath of files) {
+    signal?.throwIfAborted();
     if (!matchesPrefix(relPath, prefix)) continue;
     if (!lexical.terms.length) {
       const absPath = join(realRoot, relPath);
@@ -452,12 +455,14 @@ function searchDocsWithNode(
 
 async function listDocsFiles(
   realRoot: string,
+  fetchLimit: number,
   prefix?: string,
   signal?: AbortSignal,
 ): Promise<{ matches: DocSearchHit[]; engine: "rg" | "node" }> {
+  signal?.throwIfAborted();
   const target = resolveSearchDir(realRoot, prefix);
   if (!target) return { matches: [], engine: "node" };
-  const result = await runCommandAsync("rg", ["--files", "--glob", "!.pbot/**", "--glob", "!.git/**", target.dir], {
+  const result = await runCommandAsync("rg", ["--files", "--glob", "!.pbot/**", "--glob", "!.git/**", "--", target.dir], {
     cwd: realRoot,
     timeoutMs: rgTimeoutMs,
     maxBuffer: maxBufferBytes,
@@ -469,11 +474,22 @@ async function listDocsFiles(
       .map(line => line.trim())
       .filter(Boolean)
       .map(file => insideRoot(realRoot, file))
-      .filter((rel): rel is string => Boolean(rel && !rel.startsWith(".pbot/") && !rel.startsWith(".git/") && matchesPrefix(rel, prefix)))
-      .sort()
-      .slice(0, 200);
-    const matches: DocSearchHit[] = [];
+      .filter((rel): rel is string => Boolean(rel && !rel.startsWith(".pbot/") && !rel.startsWith(".git/") && matchesPrefix(rel, prefix)));
+
+    // Sort all candidate paths by filesystem mtime before reading file contents so workspaces with >200 files still surface recent docs.
+    const statRanked: { relPath: string; mtimeMs: number }[] = [];
     for (const relPath of relPaths) {
+      signal?.throwIfAborted();
+      const info = lstatSync(join(realRoot, relPath), { throwIfNoEntry: false });
+      if (!info || !info.isFile() || info.isSymbolicLink() || info.size > maxNodeScanFileBytes) continue;
+      statRanked.push({ relPath, mtimeMs: info.mtimeMs });
+    }
+    statRanked.sort((a, b) => b.mtimeMs - a.mtimeMs || a.relPath.localeCompare(b.relPath));
+
+    const matches: DocSearchHit[] = [];
+    for (const { relPath } of statRanked) {
+      if (matches.length >= fetchLimit) break;
+      signal?.throwIfAborted();
       const absPath = join(realRoot, relPath);
       const content = readBoundedTextFile(absPath);
       if (content === undefined) continue;
@@ -486,12 +502,11 @@ async function listDocsFiles(
         ...fileTimestamps(absPath),
       });
     }
-    matches.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.path.localeCompare(b.path));
     return { matches, engine: "rg" };
   }
-  const nodeListed = searchDocsWithNode(realRoot, analyzeLexicalQuery("", false), prefix);
+  const nodeListed = searchDocsWithNode(realRoot, analyzeLexicalQuery("", false), prefix, [], signal);
   nodeListed.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.path.localeCompare(b.path));
-  return { matches: nodeListed.map(({ rankScore: _rank, ...hit }) => hit), engine: "node" };
+  return { matches: nodeListed.slice(0, fetchLimit).map(({ rankScore: _rank, ...hit }) => hit), engine: "node" };
 }
 
 /**
@@ -532,6 +547,27 @@ function mergeQmdAndOutsideHits(
   return merged.map(entry => entry.hit);
 }
 
+async function fallbackFullLocalDocs(
+  realRoot: string,
+  lexical: LexicalQuery,
+  prefix: string | undefined,
+  qmdEngine: "qmd-query" | "qmd-search",
+  signal?: AbortSignal,
+): Promise<{ matches: DocSearchHit[]; engine: SearchEngineName }> {
+  const rgFallback = await searchDocsWithRg(realRoot, lexical, prefix, [], signal);
+  if (rgFallback.ok) {
+    if (rgFallback.matches.length > 0) {
+      return { matches: sortScoredDocs(rgFallback.matches, false), engine: "rg" };
+    }
+    return { matches: [], engine: qmdEngine };
+  }
+  const nodeFallback = searchDocsWithNode(realRoot, lexical, prefix, [], signal);
+  if (nodeFallback.length > 0) {
+    return { matches: sortScoredDocs(nodeFallback, false), engine: "node" };
+  }
+  return { matches: [], engine: qmdEngine };
+}
+
 async function searchDocsRaw(
   realRoot: string,
   query: string,
@@ -544,7 +580,7 @@ async function searchDocsRaw(
   signal?.throwIfAborted();
   const trimmed = query.trim();
   if (!trimmed) {
-    return listDocsFiles(realRoot, prefix, signal);
+    return listDocsFiles(realRoot, fetchLimit, prefix, signal);
   }
 
   const lexical = analyzeLexicalQuery(trimmed, exact);
@@ -562,7 +598,7 @@ async function searchDocsRaw(
 
       const outsidePromise = needOutsideSupplemental
         ? searchDocsWithRg(realRoot, lexical, prefix, excludedPrefixes, signal).then(res =>
-          res.ok ? res.matches : searchDocsWithNode(realRoot, lexical, prefix, excludedPrefixes),
+          res.ok ? res.matches : searchDocsWithNode(realRoot, lexical, prefix, excludedPrefixes, signal),
         )
         : Promise.resolve<ScoredDocHit[]>([]);
 
@@ -578,28 +614,19 @@ async function searchDocsRaw(
             engine: "qmd-query",
           };
         }
-        // 0 qmd hits: fall back to full rg (covers unindexed files inside collections as well as outside).
-        const rgFallback = await searchDocsWithRg(realRoot, lexical, prefix, [], signal);
-        if (rgFallback.ok) {
-          if (rgFallback.matches.length > 0) {
-            return { matches: sortScoredDocs(rgFallback.matches, false), engine: "rg" };
-          }
-          return { matches: [], engine: "qmd-query" };
-        }
-        const nodeFallback = searchDocsWithNode(realRoot, lexical, prefix);
-        if (nodeFallback.length > 0) {
-          return { matches: sortScoredDocs(nodeFallback, false), engine: "node" };
-        }
-        return { matches: [], engine: "qmd-query" };
+        return fallbackFullLocalDocs(realRoot, lexical, prefix, "qmd-query", signal);
       }
 
       const bm25 = await runQmd(realRoot, "search", trimmed, cols, fetchLimit, searchConfig.qmdIndex, prefix, signal);
       if (bm25.ok) {
         warnings.push(`qmd query 不可用，已降级为 qmd search：${hybrid.reason}`);
-        return {
-          matches: mergeQmdAndOutsideHits(bm25.matches, outsideHits),
-          engine: "qmd-search",
-        };
+        if (bm25.matches.length > 0) {
+          return {
+            matches: mergeQmdAndOutsideHits(bm25.matches, outsideHits),
+            engine: "qmd-search",
+          };
+        }
+        return fallbackFullLocalDocs(realRoot, lexical, prefix, "qmd-search", signal);
       }
       warnings.push(`qmd 不可用，已降级为本地搜索：${hybrid.reason}`);
     }
@@ -608,7 +635,7 @@ async function searchDocsRaw(
   signal?.throwIfAborted();
   const rg = await searchDocsWithRg(realRoot, lexical, prefix, [], signal);
   if (rg.ok) return { matches: sortScoredDocs(rg.matches, exact), engine: "rg" };
-  return { matches: sortScoredDocs(searchDocsWithNode(realRoot, lexical, prefix), exact), engine: "node" };
+  return { matches: sortScoredDocs(searchDocsWithNode(realRoot, lexical, prefix, [], signal), exact), engine: "node" };
 }
 
 export const docsSearchSource: SearchSourceAdapter<"docs", WorkspaceSearchDocsGroup> = {

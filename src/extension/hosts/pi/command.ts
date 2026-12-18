@@ -97,7 +97,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
         }
         return;
       }
-      ctx.ui.notify('/pbot init | status | search [关键词|JSON] | message [status|migrate [--dry-run]|JSON] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]', "info");
+      ctx.ui.notify('/pbot init | status | search [关键词|JSON] | message [status|migrate [--dry-run]|search [关键词]|thread <ID>|JSON] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]', "info");
     },
   });
 }

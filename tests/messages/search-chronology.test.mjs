@@ -221,17 +221,42 @@ test("cross-host superseding, follow-up question without override, historical cu
   const questionConv = all.conversations.items.find(item => item.host === "dsh");
   assert.equal(questionConv?.completed, false);
 
-  // Historical cutoff (`to`) restores state as of 2026-12-04 without leaking Dec 6 follow-up turn.
+  // Historical cutoff (`to`) restores state as of 2026-12-04 without leaking Dec 6 follow-up turn or metadata.
   const cutoff = await searchWorkspace(root, {
     query: "工具 手册",
     scope: "messages",
     to: "2026-12-04T00:00:00.000Z",
   });
+  assert.ok(cutoff.conversations.timeSpan);
+  assert.ok(cutoff.conversations.timeSpan.latest <= "2026-12-04T00:00:00.000Z");
   const agyAtCutoff = cutoff.conversations.items.find(item => item.host === "antigravity");
   assert.ok(agyAtCutoff);
+  assert.equal(agyAtCutoff.turns, 1);
+  assert.equal(agyAtCutoff.to, "2026-12-03T10:05:00.000Z");
+  assert.equal(agyAtCutoff.hits[0].branchTurns, 1);
   assert.equal(agyAtCutoff.hits[0].subsequentTurns, 0);
   assert.equal(agyAtCutoff.followUps, undefined);
   assert.equal(cutoff.conversations.items.some(item => item.host === "dsh"), false);
+
+  // Queryless list with historical cutoff (`to`) returns visible turn on Dec 3, never leaking Dec 6 turn;
+  // a window falling in the gap between turns (Dec 4) excludes the session cleanly.
+  const listAtCutoff = await searchWorkspace(root, {
+    scope: "messages",
+    host: "antigravity",
+    to: "2026-12-04T00:00:00.000Z",
+  });
+  assert.equal(listAtCutoff.conversations.totalSessions, 1);
+  assert.equal(listAtCutoff.conversations.items[0].turns, 1);
+  assert.equal(listAtCutoff.conversations.items[0].to, "2026-12-03T10:05:00.000Z");
+  assert.ok(!listAtCutoff.conversations.items[0].hits[0].snippet.includes("文档已同步拆分"));
+
+  const gapWindow = await searchWorkspace(root, {
+    scope: "messages",
+    host: "antigravity",
+    from: "2026-12-04T00:00:00.000Z",
+    to: "2026-12-04T23:59:59.000Z",
+  });
+  assert.equal(gapWindow.conversations.totalSessions, 0);
 });
 
 test("multi-branch shared prefix never mixes sibling branches and long follow-ups sample adjacent + last turns", async t => {
@@ -321,6 +346,57 @@ test("multi-branch shared prefix never mixes sibling branches and long follow-up
 
   // Requesting an exchange that does not belong to the chosen branch fails clearly.
   assert.throws(() => readWorkspaceThread(root, { id: `${archive.id}:0:a3`, branch: 2 }));
+
+  // Orphan exchange in a multi-branch archive stays isolated (branch: 0) instead of stitching sibling branches or marking branch 1 current.
+  const files = new MessageFiles(join(root, ".pbot/messages"), "antigravity");
+  const current = files.read(archive.id);
+  const orphanId = `${archive.id}:0:orphan1`;
+  files.save({
+    ...current,
+    exchanges: [
+      ...current.exchanges,
+      {
+        id: orphanId,
+        entryIds: ["orphan1"],
+        inputs: ["孤立观察记录"],
+        assistant: "仅孤立节点",
+        from: "2026-12-10T04:00:00.000Z",
+        to: "2026-12-10T04:01:00.000Z",
+        completed: true,
+      },
+    ],
+  });
+  const orphanThread = readWorkspaceThread(root, { id: orphanId });
+  assert.equal(orphanThread.unbranched, true);
+  assert.equal(orphanThread.branch, 0);
+  assert.equal(orphanThread.branchTurns, 1);
+  assert.equal(orphanThread.turns.length, 1);
+  assert.equal(orphanThread.turns[0].id, orphanId);
+  assert.equal(orphanThread.branchesSummary?.length, 2);
+  const orphanMd = renderThreadMarkdown(orphanThread);
+  assert.equal(orphanMd.includes("（当前）"), false);
+});
+
+test("queryless docs listing ranks across more than 200 files by mtime rather than lexicographic prefix", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-search-manydocs-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  await mkdir(join(root, ".pbot"), { recursive: true });
+  await mkdir(join(root, "docs"), { recursive: true });
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "rg" } }));
+
+  const { utimes } = await import("node:fs/promises");
+  const older = new Date("2026-10-01T00:00:00.000Z");
+  for (let i = 0; i < 205; i++) {
+    const file = join(root, "docs", `a-${String(i).padStart(3, "0")}.md`);
+    await writeFile(file, `# Old ${i}\n`);
+    await utimes(file, older, older);
+  }
+  const newest = join(root, "docs", "z-newest.md");
+  await writeFile(newest, "# Newest Doc\n");
+
+  const listed = await searchWorkspace(root, { scope: "docs", limit: 5 });
+  assert.equal(listed.docs.items[0].path, "docs/z-newest.md");
 });
 
 test("createWorkspaceSearch supports pluggable custom sources and custom conversation backends", async t => {

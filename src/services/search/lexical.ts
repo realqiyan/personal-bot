@@ -11,7 +11,7 @@ const stopWords = new Set([
   "怎么", "怎样", "如何", "什么", "哪些", "哪儿", "哪里", "为什么", "是否", "要不要", "能不能",
   "可以", "应该", "需要", "这个", "那个", "这些", "那些", "一下", "一个", "一些", "我们", "你们",
   "他们", "自己", "目前", "现在", "以前", "之前", "之后", "以后", "后来", "当初", "已经", "一直",
-  "有没有", "还是", "或者", "如果", "那么", "关于", "一下", "进行", "通过",
+  "有没有", "还是", "或者", "如果", "那么", "关于", "进行", "通过",
   // English function words
   "the", "a", "an", "is", "are", "was", "were", "be", "been", "to", "of", "in", "on", "at",
   "for", "with", "and", "or", "not", "how", "what", "why", "when", "where", "which", "who",
@@ -103,11 +103,9 @@ export function analyzeLexicalQuery(query: string, exact: boolean): LexicalQuery
     .filter(item => item.isWordLike)
     .map(item => item.segment.toLowerCase());
 
-  const nonStopSegments: string[] = [];
   for (let i = 0; i < segments.length; i++) {
     const current = segments[i]!;
     if (stopWords.has(current)) continue;
-    nonStopSegments.push(current);
 
     if (cjkSinglePattern.test(current)) {
       const next = segments[i + 1];

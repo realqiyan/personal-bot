@@ -141,4 +141,11 @@ test("workspace_search integrates with real qmd collections and falls back clean
   assert.equal(exact.summary.engines.docs, "rg");
   assert.equal(exact.docs.total, 1);
   assert.equal(exact.docs.items[0].path, "knowledge/options.md");
+
+  // Unindexed new file inside a qmd collection is still found when qmd returns 0 hits (including BM25 fallback).
+  await writeFile(join(ws, "knowledge/unindexed-new.md"), "# New Note\n\nUNINDEXED_COLLECTION_TOKEN\n");
+  const unindexed = await searchWorkspace(ws, { query: "UNINDEXED_COLLECTION_TOKEN", scope: "docs" });
+  assert.equal(unindexed.docs.total, 1);
+  assert.equal(unindexed.docs.items[0].path, "knowledge/unindexed-new.md");
+  assert.equal(unindexed.summary.engines.docs, "rg");
 });

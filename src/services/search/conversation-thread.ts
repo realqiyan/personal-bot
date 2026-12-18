@@ -148,7 +148,9 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
       selectedBranchNumber = best.idx + 1;
       selectedIds = best.ids;
     } else {
-      selectedIds = ordered.map(item => item.id);
+      // Orphan exchange not present in any recorded branch: isolate to the anchor itself instead of stitching sibling branches.
+      selectedBranchNumber = 0;
+      selectedIds = [anchorId];
       unbranched = true;
     }
   } else {
@@ -207,7 +209,9 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
   if (branches.length > 1) {
     branchesSummary = branches.map((ids, idx) => {
       const info = branchSpanAndPreview(ids, byId);
-      const prefixLen = idx + 1 === selectedBranchNumber ? 0 : sharedPrefixLength(selectedIds, ids);
+      const prefixLen = selectedBranchNumber > 0 && idx + 1 !== selectedBranchNumber
+        ? sharedPrefixLength(selectedIds, ids)
+        : 0;
       return {
         branch: idx + 1,
         turns: ids.length,
