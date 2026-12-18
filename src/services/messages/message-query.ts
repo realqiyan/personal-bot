@@ -214,7 +214,7 @@ export function searchWorkspaceMessageArchives(root: string, options: MessageSea
   const tokens = tokenizeQuery(options.query ?? "", exact);
   const after = from === undefined ? -Infinity : Date.parse(from);
   const before = to === undefined ? Infinity : Date.parse(to);
-  requireThat(!Number.isNaN(after) && !Number.isNaN(before) && after <= before, "时间范围无效，请使用 ISO 日期或时间。");
+  requireThat(!Number.isNaN(after) && !Number.isNaN(before) && after <= before, "时间范围无效：请使用 ISO 日期或时间，且 from 不晚于 to。");
 
   const files = workspaceMessageFiles(root);
   const warnings: string[] = [];

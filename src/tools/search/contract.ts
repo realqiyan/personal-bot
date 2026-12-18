@@ -50,23 +50,23 @@ export const searchResultSchema = Type.Object({
 });
 
 export const searchDescription =
-  "搜索工作区文档和跨宿主对话消息（.pbot/messages/，自动适配 qmd query、qmd search、rg），返回相对路径与行号供直接读取。";
+  "搜索工作区文档和跨宿主历史对话，返回匹配片段、工作区相对路径和行号，便于直接读取原文。";
 
 export const searchParameters = Type.Object({
-  query: nullable(Type.String({ description: "搜索关键词或自然语言问题。省略时列出最近会话消息或文档。" })),
+  query: nullable(Type.String({ description: "关键词或自然语言问题。省略时列出最近对话；查文档时按路径列出文件。" })),
   scope: nullable(Type.Union(searchScopes.map(v => Type.Literal(v)), {
-    description: "搜索范围：all（默认，工作区文档与对话消息）、docs（仅工作区文档）、messages（仅对话消息）。",
+    description: "all（文档与对话）、docs（仅文档）、messages（仅对话）。默认 all，传单类筛选条件时自动收窄。",
   })),
   mode: nullable(Type.Union(searchModes.map(v => Type.Literal(v)), {
-    description: "检索模式：auto（默认，文档优先 qmd query 自动降级 rg）、hybrid、bm25、exact（强制精确子串）。",
+    description: "auto（默认，文档优先混合检索）、hybrid（语义与词法混合）、bm25（关键词相关性）、exact（精确子串，不区分大小写）。hybrid 与 bm25 仅作用于文档。",
   })),
   pathPrefix: nullable(Type.String({ description: "按工作区相对路径前缀筛选文档，如 projects/ 或 knowledge/。" })),
-  host: nullable(Type.String({ pattern: messageIdentifierPattern.source, description: "按消息来源宿主筛选，如 claude、pi。" })),
-  sessionId: nullable(Type.String({ description: "按原始宿主会话 ID 筛选消息。" })),
-  from: nullable(Type.String({ description: "消息时间区间起点（含），用 ISO 日期或时间。" })),
-  to: nullable(Type.String({ description: "消息时间区间终点（含），仅填日期表示该日 UTC 零点。" })),
+  host: nullable(Type.String({ pattern: messageIdentifierPattern.source, description: "按对话来源宿主筛选，如 claude、pi，省略查全部。" })),
+  sessionId: nullable(Type.String({ description: "按宿主会话 ID 筛选对话。" })),
+  from: nullable(Type.String({ description: "对话时间起点（含），ISO 日期或时间。" })),
+  to: nullable(Type.String({ description: "对话时间终点（含），ISO 日期或时间；仅填日期按当天 UTC 零点计，含当天全天请填次日或完整时间。" })),
   offset: nullable(Type.Integer({ minimum: 0, maximum: 10_000_000, description: "翻页传上页的 nextOffset，默认 0。" })),
-  limit: nullable(Type.Integer({ minimum: 1, maximum: searchPageLimits.max, description: `每页条数，默认 ${searchPageLimits.default}，最多 ${searchPageLimits.max}。` })),
+  limit: nullable(Type.Integer({ minimum: 1, maximum: searchPageLimits.max, description: `每页条数，默认 ${searchPageLimits.default}。` })),
 }, { additionalProperties: false });
 
 const valid = schema(searchParameters);

@@ -19,12 +19,12 @@ export async function callWorkspaceSearchTool(
 ) {
   const query = optionalQueryArgument(args);
   const scope = stringArgument(args, "scope");
-  if (scope !== undefined) requireThat(isOneOf(scope, searchScopes), `无效的 scope：${scope}`);
+  if (scope !== undefined) requireThat(isOneOf(scope, searchScopes), `无效的 scope：${scope}（可选：${searchScopes.join("、")}）。`);
   const mode = stringArgument(args, "mode");
-  if (mode !== undefined) requireThat(isOneOf(mode, searchModes), `无效的 mode：${mode}`);
+  if (mode !== undefined) requireThat(isOneOf(mode, searchModes), `无效的 mode：${mode}（可选：${searchModes.join("、")}）。`);
   const pathPrefix = stringArgument(args, "pathPrefix");
   const host = stringArgument(args, "host");
-  if (host !== undefined) requireThat(isMessageIdentifier(host), "无效的 host 来源：" + host);
+  if (host !== undefined) requireThat(isMessageIdentifier(host), `无效的 host：${host}（仅允许字母、数字、点、下划线和连字符）。`);
   const sessionId = stringArgument(args, "sessionId");
   const from = stringArgument(args, "from");
   const to = stringArgument(args, "to");

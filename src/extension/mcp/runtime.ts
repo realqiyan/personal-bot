@@ -18,7 +18,7 @@ const workerCapabilityInstruction =
 
 const workspaceMcpCapabilityInstruction = "使用工作区共享的 MCP 工具。";
 
-const searchCapabilityInstruction = "搜索本工作区文档与跨宿主对话消息（.pbot/messages/），按返回路径与行号直接读取原文。";
+const searchCapabilityInstruction = "查找工作区资料或往期跨宿主对话时，使用工作区搜索。";
 
 export function buildMcpInstructions(options: { workers?: boolean; workspaceMcp: boolean; search: boolean }): string {
   const parts = options.workers === false ? [] : [workerCapabilityInstruction];
