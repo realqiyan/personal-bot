@@ -99,7 +99,7 @@ for (const noSkills of [false, true]) test(`dsh ACP member loads and refreshes n
     const handle = await host.ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: root }, agentOptions: { provider: "not-configured", model: "none" },
       setup: async scope => { await host.ctx.agentPresets.mount(scope, "pbot-test-standard"); } });
     const child = handle.agent;
-    const names = host.ctx.tools.definitions(child).map(tool => tool.name);
+    const names = host.ctx.tools.getAll(child).map(tool => tool.name);
     assert.ok(names.includes("read")); assert.ok(names.includes("write")); assert.equal(names.includes("subagent_fork"), false);
     assert.equal(names.includes("skill"), !noSkills);
     child.followup(createUserMessage({ content: [{ type: "text", text: "Local inspection" }], source: { kind: "user" } }));

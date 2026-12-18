@@ -55,8 +55,8 @@ test("dsh records root-session YAML messages and exposes /pbot search, /pbot mes
   const parent = parentHandle.agent;
   t.after(() => parentHandle.dispose());
 
-  assert.ok(host.ctx.tools.definitions(parent).some(tool => tool.name === "workspace_search"));
-  assert.equal(host.ctx.tools.definitions(parent).some(tool => tool.name === "pbot_history"), false);
+  assert.ok(host.ctx.tools.getAll(parent).some(tool => tool.name === "workspace_search"));
+  assert.equal(host.ctx.tools.getAll(parent).some(tool => tool.name === "pbot_history"), false);
 
   emitDshExchange(parent.session, 1, "请记录这条 dsh 对话", "已经记录完成。");
   await host.ctx.sessions.flush(parent.session);

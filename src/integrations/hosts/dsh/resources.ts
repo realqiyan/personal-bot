@@ -64,7 +64,7 @@ export async function dshResources(
 
 /** Map an ACP dsh worker's native loadout without interfering with coordinator sessions. */
 export function dshExpertTools(ctx: Context, agent: Agent, options: AgentOptions) {
-  const names = new Set(ctx.tools.definitions(agent).map(tool => tool.name));
+  const names = new Set(ctx.tools.getAll(agent).map(tool => tool.name));
   const forbidden = new Set([
     "workspace_search",
     "subagent", "subagent_fork", "list_subagent_models", "list_agents", "send_message", "interrupt_agent",

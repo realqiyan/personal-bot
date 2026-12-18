@@ -26,6 +26,14 @@ export async function apply(ctx: Context) {
     requireThat(reference.host === "acp" && reference.backend === "dsh" && agent.session.header.cwd === member.d.workspace &&
       (reference.sessionId === null || reference.sessionId === agent.id), "dsh ACP 会话身份或工作目录不匹配。");
     await agent.ctx.plugin({ name: "pbot-acp-expert", inject: dshAgentServices(member.features), apply: async scope => {
+      if (member.d.options.noSkills) {
+        scope.on("agent/pre-step", async (event, next) => {
+          const decision = await next();
+          if (event.agent !== agent || decision.kind === "reject") return decision;
+          const messages = decision.messages.filter(message => (message.source.kind as string) !== "skill-catalog");
+          return messages.length === decision.messages.length ? decision : { ...decision, messages };
+        }, { prepend: true });
+      }
       if (member.features.skills) await mountDshSkills(scope, agent, member.d.workspace);
       if (member.features.mcp && process.env.PBOT_ACP_VALIDATE !== "1") {
         await loadNativeWorkspaceServers(member.d.workspace, async server => {

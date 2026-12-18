@@ -59,7 +59,7 @@ test("dsh management exposes snapshot, history, and /pbot worker while rejecting
     await disabled.dispose();
 
     // Child Agents never own coordinator management.
-    const unlabeled = await host.ctx.agents.create({ sessionId: randomUUID(), parentAgent: parent, meta: { cwd: root } });
+    const unlabeled = await host.ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: root, parentSession: parent.id } });
     await assert.rejects(management.snapshot({ parentSessionId: unlabeled.agent.id }, signal));
     await unlabeled.dispose();
 

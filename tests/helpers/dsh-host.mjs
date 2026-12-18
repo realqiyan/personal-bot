@@ -1,10 +1,11 @@
 import { Context } from "@deepseek-ai/cordis";
+import SessionData from "@deepseek-ai/dsh-session-data-persisted";
 import SessionProjection from "@deepseek-ai/dsh-session-projection";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import Tools from "@deepseek-ai/dsh-tools";
-import * as Executor from "@deepseek-ai/dsh-tool-executor-native";
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
 import Llm from "@deepseek-ai/dsh-llm";
-import Sessions from "@deepseek-ai/dsh-session";
+import Sessions from "@deepseek-ai/dsh-session-store";
 import Agents from "@deepseek-ai/dsh-agent";
 import AgentLoop from "@deepseek-ai/dsh-agent-loop";
 import * as Persistence from "@deepseek-ai/dsh-session-persistence-jsonl";
@@ -26,8 +27,8 @@ import * as Fork from "@deepseek-ai/dsh-subagent-fork-in-process";
 export async function dshHost(directory, { presets = false, skills = true, sessionQuery = true } = {}) {
   const ctx = new Context();
   try {
-    for (const plugin of [Typert, SessionProjection, SystemPrompt, Tools, Llm, Sessions, Agents, Commands]) await ctx.plugin(plugin);
-    await ctx.plugin(Executor);
+    for (const plugin of [Typert, SessionData, SessionProjection, SystemPrompt, Tools, Llm, Sessions, Agents, Commands]) await ctx.plugin(plugin);
+    await ctx.plugin(NativeToolRegistry);
     await ctx.plugin(Fs, { cwd: directory });
     if (skills) await ctx.plugin(Skills);
     await ctx.plugin(WorkingDirectory, { defaultDirectory: directory });
