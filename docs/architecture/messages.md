@@ -1,6 +1,6 @@
 # 消息归档与工作区搜索设计
 
-消息模块把同一工作区各宿主的主会话问答保存为结构化 YAML 文件，供工作区搜索与回溯使用。绑定工作区的宿主和命令入口检查 `features.messages`（采集与消息检索）与 `features.search`（统一搜索工具），再把根目录传给服务。消息归档与锁均归该工作区所有。[宿主事件映射](extensibility.md) · [配置和使用](../guides/messages.md)
+消息模块把同一工作区各宿主的主会话问答保存为结构化 YAML 文件，供工作区搜索与分支回溯使用。绑定工作区的宿主和命令入口检查 `features.messages`（采集、消息检索与分支回读）与 `features.search`（统一搜索工具与分支回读工具），再把根目录传给服务。消息归档与锁均归该工作区所有。[宿主事件映射](extensibility.md) · [配置和使用](../guides/messages.md)
 
 ## 从事件到消息归档
 
@@ -18,10 +18,18 @@
 
 归档按最早有效输入时间选择 UTC `<yyyy>/<mm>` 目录与 `<dd>` 日期段，缺少时间时使用 `unknown/<host>-<sessionId>.yaml`。用户显式执行迁移时，服务在迁移锁内逐项校验来源，将旧版 `.pbot/history/raw/` 中的 `.json`/`.yaml` 无损拆分并重命名写入 `.pbot/messages/` 目标路径；迁移只做复制写入、不删除原文件，重复执行保持幂等，遇到目标同名但归属不同的文件时跳过。[迁移实现](../../src/services/messages/message-migrate.ts)
 
-## 工作区统一搜索
+## 工作区统一搜索与分支回读（外合内拆）
 
-[工作区搜索服务](../../src/services/search/workspace-search.ts)同时服务 MCP 工具 `workspace_search`、Pi/dsh 原生工具 `workspace_search` 以及 `pbot search` CLI。搜索默认覆盖工作区文档与对话消息（`scope: "all"`），返回工作区相对路径、1-based 行号与内容片段，由模型使用宿主原生文件读取工具按需阅读完整内容。
+对外提供一对职责正交的只读工具，并在 Pi/dsh 原生工具、MCP 和 CLI 共享同一套契约与紧凑渲染（[契约](../../src/tools/search/contract.ts)、[渲染](../../src/tools/search/render.ts)）：
 
-文档检索按环境自动适配引擎：若 `search.engine` 未限定为 `rg` 且非 `exact` 模式，服务读取本机 `qmd` 配置中路径位于当前 `workspaceRoot` 内的集合，默认执行结构化 `qmd query`（`lex:` + `vec:` + `--no-rerank` + `--full-path` + `--format json`），不可用时自动降级为 `qmd search`（BM25），再降级为遵循 `.gitignore`/`.rgignore` 的 `rg`，最终回退 Node 扫描。`auto` 模式下 `qmd` 返回零命中时也会自动补查 `rg`，避免遗漏集合外的根目录文件或脚本。
+- **`workspace_search`**：唯一搜索入口，参数精简为 `query`、`scope`、`from`、`to`、`pathPrefix`、`host`、`exact`、`limit`。返回结构按 `summary`、`docs` 与 `conversations` 分组，不再使用扁平混排数组。
+- **`workspace_thread`**：按 `archive.branches` 真实分支时间线回读单场历史对话，接受 `archiveId` 或 `exchangeId`，支持 `view: "turns" | "user_only"`、分支切换与锚点前后展开（默认 `before: 1`、`after: 6`，偏向向后核验），多分支会话同时返回各分支概览与分叉点，避免直接按行号读多分支 YAML 导致的串分支问题。
 
-消息检索由 [查询服务](../../src/services/messages/message-query.ts)提供，默认通过 `rg` 预筛 `.pbot/messages/**/*.yaml` 候选文件并在解析后做多词匹配与时间/宿主/会话筛选，定位出对应问答在 YAML 中的精确行号。dsh Web 工作台的消息页内部沿用只读会话/问答回读接口，不再向模型暴露独立的 `read` 工具。数据契约见[消息模型](../../src/model/message.ts)与[搜索模型](../../src/model/search.ts)。
+对内采用模块化组合，支持横向新增数据源（`SearchSourceAdapter`）和纵向替换检索引擎（`MessageSearchBackend`）：
+
+- **[统一编排门面](../../src/services/search/workspace-search.ts)**：校验范围、时间窗与上限，并行调度各检索子模块并组装分组结果。`from` / `to` 仅按问答时间筛选历史对话，不过滤文档；仅传 `pathPrefix` 自动收窄为 `docs`，仅传 `host`/`from`/`to` 自动收窄为 `messages`。
+- **[文档检索子模块](../../src/services/search/docs-search.ts)**：当非 `exact` 且 `search.engine` 未限定为 `rg` 时，发现本机 `qmd` 配置中属于当前 `workspaceRoot` 的集合，优先执行结构化 `qmd query`（`lex:` + `vec:` + `--no-rerank` + `--full-path` + `--format json`），不可用时降级为 `qmd search`（BM25）、`rg` 与 Node 扫描。当已发现的 `qmd` 集合未覆盖工作区根路径时，并行对集合外文件执行排除集合目录的轻量 `rg` 补查并去重合并，防止根目录文档（如 `AGENTS.md`）被子目录集合屏蔽。所有命中文档通过文件系统 `stat` 注入客观 `createdAt`（支持时）与 `updatedAt`，不从文件名解析日期。
+- **[对话检索子模块](../../src/services/search/conversation-search.ts)**：通过 `MessageSearchBackend` 接收候选命中。基线词法后端在 `exact: true` 时执行严格子串匹配，默认模式基于 Node 内置 `Intl.Segmenter("zh")` 与 [lexical.ts](../../src/services/search/lexical.ts) 做中英文分词、停用词降权、`rg` 多词 OR 预筛、字段加权（`inputs`/`title` 高于 `assistant`）及会话级跨轮词项覆盖。上层负责按会话聚合、计算命中角色（`speaker`）与分支坐标（`turn`、`branchTurns`、`subsequentTurns`、`forkBranches`）、沿同一分支抽取后续用户轨迹（`followUps`，并严格遵守 `to` 历史截点）、对空标题会话以首轮用户原话兜底，以及采用“相关性主力 + 候选最新保障”筛选后按会话时间倒序、会话内轮次正序呈现。
+- **[分支回读子模块](../../src/services/search/conversation-thread.ts)**：严格沿 `archive.branches` 展开单条分支并返回 `branchesSummary`，绝不跨分支拼接。
+
+dsh Web 工作台的消息页内部继续沿用 [查询服务](../../src/services/messages/message-query.ts) 提供的只读分页与读取接口，与统一搜索解耦。数据契约见[消息模型](../../src/model/message.ts)与[搜索模型](../../src/model/search.ts)。

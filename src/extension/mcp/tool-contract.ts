@@ -1,7 +1,7 @@
 import { object } from "../../common/json.js";
 import { messageIdentifierPattern, requireThat } from "../../common/validation.js";
 import { inspectAcpBackends } from "../../integrations/acp/launch.js";
-import { searchModes, searchPageLimits, searchScopes } from "../../model/search.js";
+import { searchGroupLimits, searchScopes, threadLimits, threadViews } from "../../model/search.js";
 import { acpElicitationActions, type AcpCommands } from "../../model/acp.js";
 
 export const defaultWaitMs = Infinity;
@@ -274,76 +274,121 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
   ];
 }
 
-export function buildSearchMcpTools(workspaceBound = false) {
+export function buildSearchMcpTools(workspaceBound = false, includeMessages = true) {
   const workspace = workspaceProperty(workspaceBound);
-  return [
-    {
-      name: "workspace_search" as const,
-      description: "搜索工作区文档和跨宿主历史对话，返回匹配片段、工作区相对路径和行号，便于直接读取原文。",
-      annotations: {
-        title: "Search Workspace Docs & Messages",
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: [],
-        properties: {
-          query: {
-            type: "string",
-            description: "关键词或自然语言问题。省略时列出最近对话；查文档时按路径列出文件。",
-          },
-          scope: {
-            type: "string",
-            enum: [...searchScopes],
-            description: "all（文档与对话）、docs（仅文档）、messages（仅对话）。默认 all，传单类筛选条件时自动收窄。",
-          },
-          mode: {
-            type: "string",
-            enum: [...searchModes],
-            description: "auto（默认，文档优先混合检索）、hybrid（语义与词法混合）、bm25（关键词相关性）、exact（精确子串，不区分大小写）。hybrid 与 bm25 仅作用于文档。",
-          },
-          pathPrefix: {
-            type: "string",
-            description: "按工作区相对路径前缀筛选文档，如 projects/ 或 knowledge/。",
-          },
-          host: {
-            type: "string",
-            pattern: messageIdentifierPattern.source,
-            description: "按对话来源宿主筛选，如 claude、pi，省略查全部。",
-          },
-          sessionId: {
-            type: "string",
-            description: "按宿主会话 ID 筛选对话。",
-          },
-          from: {
-            type: "string",
-            description: "对话时间起点（含），ISO 日期或时间。",
-          },
-          to: {
-            type: "string",
-            description: "对话时间终点（含），ISO 日期或时间；仅填日期按当天 UTC 零点计，含当天全天请填次日或完整时间。",
-          },
-          offset: {
-            type: "integer",
-            minimum: 0,
-            maximum: maxOffset,
-            description: "翻页传上页的 nextOffset，默认 0。",
-          },
-          limit: {
-            type: "integer",
-            minimum: 1,
-            maximum: searchPageLimits.max,
-            description: `每页条数，默认 ${searchPageLimits.default}。`,
-          },
-          workspace,
+  const searchTool = {
+    name: "workspace_search" as const,
+    description: "搜索工作区文档和跨宿主历史对话，按 docs 与 conversations 分组返回时间戳、命中角色、分支位置与同分支后续用户轨迹。若会话存在后续轮次（subsequentTurns > 0）或多分支，请用 workspace_thread 核验是否存在推翻或变更，并区分提议、确认、撤销与重新询问。",
+    annotations: {
+      title: "Search Workspace Docs & Conversations",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [],
+      properties: {
+        query: {
+          type: "string",
+          description: "关键词或自然语言问题。省略时列出近期文档或最近会话概览。",
         },
+        scope: {
+          type: "string",
+          enum: [...searchScopes],
+          description: "all（文档与对话）、docs（仅文档）、messages（仅对话）。默认 all，传单类筛选条件时自动收窄。",
+        },
+        from: {
+          type: "string",
+          description: "对话时间起点（含），ISO 日期或时间。仅筛选历史对话。",
+        },
+        to: {
+          type: "string",
+          description: "对话时间终点（含），ISO 日期或时间；纯日期按当天 UTC 零点计，含当天请填次日或完整时间。仅筛选历史对话。",
+        },
+        pathPrefix: {
+          type: "string",
+          description: "按工作区相对路径前缀筛选文档，如 projects/ 或 areas/。",
+        },
+        host: {
+          type: "string",
+          pattern: messageIdentifierPattern.source,
+          description: "按对话来源宿主筛选，如 pi、antigravity、dsh、claude，省略查全部。",
+        },
+        exact: {
+          type: "boolean",
+          description: "默认 false（智能混合与分词检索）；true 时执行严格字面子串匹配（不区分大小写）。",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: searchGroupLimits.max,
+          description: `每组最大条数（默认 docs ${searchGroupLimits.docsDefault}、conversations ${searchGroupLimits.conversationsDefault}，上限 ${searchGroupLimits.max}）。`,
+        },
+        workspace,
       },
     },
-  ];
+  };
+  const threadTool = {
+    name: "workspace_thread" as const,
+    description: "按真实分支时间线回读单场历史对话。传入 workspace_search 返回的轮次 ID（exchangeId）时默认向前 1 轮、向后展开 6 轮以核验后续变更；传 view=\"user_only\" 可快速扫读长会话的全部用户发言，多分支会话同时返回各分支概览。",
+    annotations: {
+      title: "Read Conversation Branch Thread",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["id"],
+      properties: {
+        id: {
+          type: "string",
+          minLength: 1,
+          description: "会话 ID（archiveId）或命中轮次 ID（exchangeId），从 workspace_search 结果获取。",
+        },
+        view: {
+          type: "string",
+          enum: [...threadViews],
+          description: "turns（默认，返回完整问答）或 user_only（仅返回用户发言轨迹，适合快速扫读长会话反转）。",
+        },
+        branch: {
+          type: "integer",
+          minimum: 1,
+          description: "多分支对话的 1-based 分支序号，省略时默认选最新活动分支。",
+        },
+        before: {
+          type: "integer",
+          minimum: 0,
+          maximum: threadLimits.maxBefore,
+          description: `以 exchangeId 为锚点时向前包含的轮数，默认 ${threadLimits.defaultBefore}。`,
+        },
+        after: {
+          type: "integer",
+          minimum: 0,
+          maximum: threadLimits.maxAfter,
+          description: `以 exchangeId 为锚点时向后包含的轮数，默认 ${threadLimits.defaultAfter}。`,
+        },
+        fromTurn: {
+          type: "integer",
+          minimum: 1,
+          description: "按 archiveId 浏览长会话时的 1-based 起始轮次，默认 1。",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: threadLimits.maxTurns,
+          description: `按 archiveId 浏览时的返回轮数（turns 默认 ${threadLimits.defaultTurns}，user_only 默认 ${threadLimits.defaultUserOnlyTurns}）。`,
+        },
+        workspace,
+      },
+    },
+  };
+  return includeMessages ? [searchTool, threadTool] : [searchTool];
 }
 
 export const pbotWorkerTools = buildPbotWorkerTools();
@@ -394,5 +439,12 @@ export function integerArgument(args: Record<string, unknown>, key: string, min:
   if (value === undefined || value === null) return undefined;
   requireThat(typeof value === "number" && Number.isInteger(value) && value >= min && value <= max,
     `参数 ${key} 必须是 ${min}–${max} 的整数。`);
+  return value;
+}
+
+export function booleanArgument(args: Record<string, unknown>, key: string): boolean | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  requireThat(typeof value === "boolean", `参数 ${key} 必须是布尔值。`);
   return value;
 }

@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Confirmations } from "./ui/pi/confirmation.js";
-import { registerPiSearchTool } from "./tools/search/pi-tool.js";
+import { registerPiSearchTools } from "./tools/search/pi-tool.js";
 import { Lifecycle, WorkspaceInstance } from "./extension/hosts/pi/lifecycle.js";
 import { registerCommand } from "./extension/hosts/pi/command.js";
 import { registerEvents } from "./extension/hosts/pi/events.js";
@@ -26,7 +26,7 @@ export default function pbot(pi: ExtensionAPI) {
       return new WorkspaceInstance(root, sessionId, workers, features);
     },
     async instance => {
-      if (instance.features.search) hideSearch = registerPiSearchTool(pi, instance.root, instance);
+      if (instance.features.search) hideSearch = registerPiSearchTools(pi, instance.root, instance);
       const server = instance.workers?.nativeServer(instance.root);
       if (server) {
         pi.registerMcpServer(mcpServerName, {

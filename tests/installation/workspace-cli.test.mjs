@@ -86,12 +86,16 @@ test("workspace CLI binds roots, searches docs and raw archives, and migrates on
   await writeFile(join(workspace, "projects/note.md"), `# Note\n\nContains ${query}\n`);
   await recordMessageCapture(workspace, "codex", { kind: "input", sessionId: "thread", text: query });
   await recordMessageCapture(workspace, "codex", { kind: "answer", sessionId: "thread", assistantText: "done", completed: true });
-  const search = await call("message", "search", query, "--host", "codex", "--session-id", "thread", "--limit", "1");
-  assert.equal(search.total, 1);
-  assert.ok(search.matches[0].path.startsWith(".pbot/messages/"));
-  assert.ok(search.matches[0].path.endsWith(".yaml"));
+  const search = await call("message", "search", query, "--host", "codex", "--limit", "1");
+  assert.equal(search.conversations.totalSessions, 1);
+  assert.ok(search.conversations.items[0].path.startsWith(".pbot/messages/"));
+  assert.ok(search.conversations.items[0].path.endsWith(".yaml"));
+  const thread = await call("message", "thread", search.conversations.items[0].id);
+  assert.equal(thread.turns.length, 1);
+  assert.equal(thread.turns[0].inputs[0], query);
   const unified = await call("search", query);
-  assert.equal(unified.total, 2);
+  assert.equal(unified.docs.total, 1);
+  assert.equal(unified.conversations.totalSessions, 1);
   await assert.rejects(call("message", "search", "--limit", "51"), { code: 1 });
   await assert.rejects(call("search", "--limit", "51"), { code: 1 });
 
@@ -114,10 +118,10 @@ test("workspace CLI binds roots, searches docs and raw archives, and migrates on
   assert.equal((await call("message", "migrate", "--dry-run")).moved.length, 1);
   assert.equal((await call("message", "migrate")).moved.length, 1);
   assert.equal((await call("message", "migrate")).moved.length, 0);
-  assert.equal((await call("message", "search", query)).total, 1);
+  assert.equal((await call("message", "search", query)).conversations.totalSessions, 1);
   await writeFile(config, JSON.stringify({ enabled: true, features: { messages: false } }));
-  for (const subcommand of ["status", "migrate", "search"]) {
-    await assert.rejects(call("message", subcommand), { code: 1 });
+  for (const subcommand of ["status", "migrate", "search", "thread"]) {
+    await assert.rejects(call("message", subcommand, ...(subcommand === "thread" ? [search.conversations.items[0].id] : [])), { code: 1 });
   }
   await writeFile(config, JSON.stringify({ enabled: true, features: { search: false } }));
   await assert.rejects(call("search", query), { code: 1 });

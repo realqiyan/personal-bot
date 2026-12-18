@@ -192,18 +192,19 @@ function namedLegacyJson(value: unknown, relPath: string): MessageArchive {
 }
 
 /**
- * Use ripgrep when available to pre-filter candidate YAML files containing a literal query token.
+ * Use ripgrep when available to pre-filter candidate YAML files containing any literal query token.
  * Queries containing control characters or quotes fall back to direct Node reading to avoid false negatives.
  */
-export function findCandidateYamlFiles(
+export function findCandidateYamlFilesAny(
   directory: string,
-  query: string,
+  terms: readonly string[],
 ): { files: string[]; engine: "rg" | "node" } {
   if (!ordinaryDirectory(directory)) return { files: [], engine: "node" };
-  const trimmed = query.trim();
-  if (!trimmed) return { files: listBucketFiles(directory, ".yaml"), engine: "node" };
+  const cleaned = [...new Set(terms.map(term => term.trim()).filter(Boolean))].slice(0, 12);
+  if (!cleaned.length) return { files: listBucketFiles(directory, ".yaml"), engine: "node" };
 
-  if (!rgUnsafeChars.test(trimmed) && JSON.stringify(trimmed).slice(1, -1) === trimmed) {
+  const allSafe = cleaned.every(term => !rgUnsafeChars.test(term) && JSON.stringify(term).slice(1, -1) === term);
+  if (allSafe) {
     const args = [
       "--ignore-case",
       "--fixed-strings",
@@ -211,10 +212,9 @@ export function findCandidateYamlFiles(
       "--glob", "*.yaml",
       "--no-ignore",
       "--hidden",
-      "--",
-      trimmed,
-      directory,
     ];
+    for (const term of cleaned) args.push(`--regexp=${term}`);
+    args.push("--", directory);
     const result = spawnSync("rg", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, timeout: 10_000 });
     if (!result.error && (result.status === 0 || result.status === 1)) {
       if (result.status === 1) return { files: [], engine: "rg" };
@@ -233,6 +233,13 @@ export function findCandidateYamlFiles(
   }
 
   return { files: listBucketFiles(directory, ".yaml"), engine: "node" };
+}
+
+export function findCandidateYamlFiles(
+  directory: string,
+  query: string,
+): { files: string[]; engine: "rg" | "node" } {
+  return findCandidateYamlFilesAny(directory, query.trim() ? [query] : []);
 }
 
 export interface LegacyMessageInventory {
@@ -585,6 +592,12 @@ export class MessageFiles {
   /** Isolated read-only candidate search across `.pbot/messages/` YAML files. */
   searchCandidateWithPaths(query: string): { items: LocatedMessageArchive[]; engine: "rg" | "node" } {
     const { files, engine } = findCandidateYamlFiles(this.directory, query);
+    return { items: this.listWithPaths(undefined, files), engine };
+  }
+
+  /** Isolated read-only OR candidate pre-filter across `.pbot/messages/` YAML files. */
+  searchCandidateAnyWithPaths(terms: readonly string[]): { items: LocatedMessageArchive[]; engine: "rg" | "node" } {
+    const { files, engine } = findCandidateYamlFilesAny(this.directory, terms);
     return { items: this.listWithPaths(undefined, files), engine };
   }
 }

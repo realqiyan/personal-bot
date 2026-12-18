@@ -11,6 +11,7 @@ import { indexMessages } from "../../dist/services/messages/message-index.js";
 import { checkMessageMigrationNotice, inspectWorkspaceMessages, migrateWorkspaceMessages } from "../../dist/services/messages/message-migrate.js";
 import { readWorkspaceMessages, searchWorkspaceMessages } from "../../dist/services/messages/message-query.js";
 import { searchWorkspace } from "../../dist/services/search/workspace-search.js";
+import { readWorkspaceThread } from "../../dist/services/search/conversation-thread.js";
 import { readWorkspaceConfig, workspaceSearchConfig } from "../../dist/services/workspace/workspace-config.js";
 import { MessageFiles } from "../../dist/storage/message-files.js";
 import { splitLegacyExchangeText } from "../../dist/storage/message-format.js";
@@ -191,7 +192,7 @@ test("migrate converts legacy .pbot/history/raw JSON into .pbot/messages/<yyyy>/
   assert.equal(converted.exchanges[0].assistant, "旧版回答\n第二行");
 });
 
-test("workspace_search searches workspace docs and .pbot/messages YAML together, respects scope/mode/filters, and returns exact paths and lines", async t => {
+test("workspace_search returns grouped docs and conversations, respects scope/exact/filters, and supports workspace_thread", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-workspace-search-")));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -241,48 +242,67 @@ test("workspace_search searches workspace docs and .pbot/messages YAML together,
   }, undefined, "pi"));
   assert.deepEqual(await readdir(join(root, ".pbot/messages/unknown")), ["pi-undated.yaml"]);
 
-  // Default scope ("all") searches both docs and messages.
+  // Default scope ("all") searches both docs and messages in separate groups with timestamps.
   const combined = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN" });
-  assert.equal(combined.total, 2);
-  assert.ok(combined.matches.some(m => m.kind === "doc" && m.path === "knowledge/options/wheel.md" && m.line === 4));
-  const msgHit = combined.matches.find(m => m.kind === "exchange");
-  assert.ok(msgHit);
-  assert.equal(msgHit.path, ".pbot/messages/2026/10/pi-31-cross-month.yaml");
-  assert.ok(typeof msgHit.line === "number" && msgHit.line > 1);
-  const yamlLines = (await readFile(join(root, msgHit.path), "utf8")).split(/\r?\n/);
-  assert.ok(yamlLines[msgHit.line - 1].includes("SHARED_TOPIC_TOKEN"));
+  assert.equal(combined.summary.scope, "all");
+  assert.equal(combined.docs.total, 1);
+  assert.equal(combined.docs.items[0].path, "knowledge/options/wheel.md");
+  assert.equal(combined.docs.items[0].line, 4);
+  assert.ok(!Number.isNaN(Date.parse(combined.docs.items[0].updatedAt)));
+  assert.equal(combined.conversations.totalSessions, 1);
+  const convHit = combined.conversations.items[0];
+  assert.ok(convHit);
+  assert.equal(convHit.path, ".pbot/messages/2026/10/pi-31-cross-month.yaml");
+  assert.equal(convHit.hits.length, 1);
+  assert.equal(convHit.hits[0].speaker, "user");
+  assert.ok(typeof convHit.hits[0].line === "number" && convHit.hits[0].line > 1);
+  const yamlLines = (await readFile(join(root, convHit.path), "utf8")).split(/\r?\n/);
+  assert.ok(yamlLines[convHit.hits[0].line - 1].includes("SHARED_TOPIC_TOKEN"));
 
   // pathPrefix narrows automatically to docs.
   const prefixed = await searchWorkspace(root, { query: "ALPHA_ONLY_TOKEN", pathPrefix: "projects/" });
-  assert.equal(prefixed.total, 1);
-  assert.equal(prefixed.matches[0].kind, "doc");
-  assert.equal(prefixed.matches[0].path, "projects/alpha/README.md");
+  assert.equal(prefixed.summary.scope, "docs");
+  assert.equal(prefixed.docs.total, 1);
+  assert.equal(prefixed.docs.items[0].path, "projects/alpha/README.md");
+  assert.equal(prefixed.conversations.totalSessions, 0);
 
   // host filter narrows automatically to messages.
   const hostFiltered = await searchWorkspace(root, { query: "MSG_ONLY_TOKEN", host: "claude" });
-  assert.equal(hostFiltered.total, 1);
-  assert.equal(hostFiltered.matches[0].kind, "exchange");
-  assert.equal(hostFiltered.matches[0].host, "claude");
-  assert.equal(hostFiltered.matches[0].path, ".pbot/messages/2026/11/claude-05-nov-sess.yaml");
+  assert.equal(hostFiltered.summary.scope, "messages");
+  assert.equal(hostFiltered.docs.total, 0);
+  assert.equal(hostFiltered.conversations.totalSessions, 1);
+  assert.equal(hostFiltered.conversations.items[0].host, "claude");
+  assert.equal(hostFiltered.conversations.items[0].path, ".pbot/messages/2026/11/claude-05-nov-sess.yaml");
 
-  // Multi-token AND match in auto mode vs exact mode.
+  // Multi-token match in default mode vs exact mode.
   const multiToken = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN 补充多行说明", scope: "messages" });
-  assert.equal(multiToken.total, 1);
-  const exactMiss = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN 补充多行说明", scope: "messages", mode: "exact" });
-  assert.equal(exactMiss.total, 0);
+  assert.equal(multiToken.conversations.totalSessions, 1);
+  assert.equal(multiToken.conversations.items[0].hits[0].speaker, "both");
+  const exactMiss = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN 补充多行说明", scope: "messages", exact: true });
+  assert.equal(exactMiss.conversations.totalSessions, 0);
 
   // includeMessages: false disables messages while keeping docs searchable.
   const docsOnly = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN" }, { includeMessages: false });
-  assert.equal(docsOnly.total, 1);
-  assert.equal(docsOnly.matches[0].kind, "doc");
+  assert.equal(docsOnly.docs.total, 1);
+  assert.equal(docsOnly.conversations.totalSessions, 0);
 
-  // CLI `pbot search` and `pbot message status` work from both standalone and bundled plugin CLI.
+  // workspace_thread reads by archiveId or exchangeId.
+  const thread = readWorkspaceThread(root, { id: convHit.hits[0].id });
+  assert.equal(thread.id, convHit.id);
+  assert.equal(thread.turns.length, 1);
+  assert.equal(thread.turns[0].isAnchor, true);
+
+  // CLI `pbot search`, `pbot message thread`, and `pbot message status` work from both standalone and bundled plugin CLI.
   const bundled = fileURLToPath(new URL("../../lib/antigravity-plugin/lib/extension/cli.js", import.meta.url));
   const standalone = fileURLToPath(new URL("../../bin/pbot.mjs", import.meta.url));
   const run = (entry, args) => JSON.parse(execFileSync(process.execPath, [entry, ...args, "--workspace", root, "--json"],
     { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
   const cliSearch = run(bundled, ["search", "SHARED_TOPIC_TOKEN"]);
-  assert.equal(cliSearch.total, 2);
+  assert.equal(cliSearch.docs.total, 1);
+  assert.equal(cliSearch.conversations.totalSessions, 1);
+  const cliThread = run(standalone, ["message", "thread", convHit.id, "--view", "user_only"]);
+  assert.equal(cliThread.view, "user_only");
+  assert.equal(cliThread.turns[0].assistant, undefined);
   const cliStatus = run(standalone, ["message", "status"]);
   assert.equal(cliStatus.count, 3);
   assert.equal(cliStatus.legacyCount, 0);
@@ -299,13 +319,14 @@ test("workspace_search searches workspace docs and .pbot/messages YAML together,
   assert.equal(exchangeNode.assistant, "十一月任务完成。");
 });
 
-test("parseMessageCommand handles status, migrate, search, and JSON message search", () => {
+test("parseMessageCommand handles status, migrate, search, thread, and JSON message search", () => {
   assert.deepEqual(parseMessageCommand(""), { kind: "status" });
   assert.deepEqual(parseMessageCommand("status"), { kind: "status" });
   assert.deepEqual(parseMessageCommand("migrate"), { kind: "migrate", dryRun: false });
   assert.deepEqual(parseMessageCommand("migrate --dry-run"), { kind: "migrate", dryRun: true });
   assert.deepEqual(parseMessageCommand("search"), { kind: "search", input: {} });
   assert.deepEqual(parseMessageCommand("search 关键决策"), { kind: "search", input: { query: "关键决策" } });
+  assert.deepEqual(parseMessageCommand("thread pi-01-abc"), { kind: "thread", input: { id: "pi-01-abc" } });
   assert.deepEqual(parseMessageCommand('{"query":"abc"}'), { kind: "search", input: { query: "abc" } });
   assert.throws(() => parseMessageCommand("migrate --unknown"));
   assert.throws(() => parseMessageCommand("summary"));

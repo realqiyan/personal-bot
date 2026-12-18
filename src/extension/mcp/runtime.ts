@@ -7,7 +7,7 @@ import { pluginMcpWorkspaceRoot } from "../../integrations/hosts/plugin-registry
 import type { WorkspaceConfiguration } from "../../model/workspace-config.js";
 import { readWorkspaceConfig, requireWorkspaceWorkers, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
 import { WorkspaceMcpBridge } from "./bridge.js";
-import { callWorkspaceSearchTool } from "./search.js";
+import { callWorkspaceSearchTool, callWorkspaceThreadTool } from "./search.js";
 import { buildSearchMcpTools, buildWorkspaceMcpTools, mcpToolFeature, parseMcpToolCall, stringArgument, type McpToolFeature } from "./tool-contract.js";
 import { WorkerSessions } from "./worker-sessions.js";
 
@@ -18,7 +18,7 @@ const workerCapabilityInstruction =
 
 const workspaceMcpCapabilityInstruction = "使用工作区共享的 MCP 工具。";
 
-const searchCapabilityInstruction = "查找工作区资料或往期跨宿主对话时，使用工作区搜索。";
+const searchCapabilityInstruction = "查找工作区资料或往期跨宿主对话时，使用 workspace_search；需要沿真实分支核验对话后续演进时，使用 workspace_thread。";
 
 export function buildMcpInstructions(options: { workers?: boolean; workspaceMcp: boolean; search: boolean }): string {
   const parts = options.workers === false ? [] : [workerCapabilityInstruction];
@@ -92,6 +92,7 @@ export class McpWorkerRuntime {
       workers: features.workers,
       workspaceMcp: features.mcp && !this.#nativeWorkspaceMcp,
       search: features.search && !this.#nativeSearch,
+      messages: features.messages,
     };
   }
 
@@ -100,11 +101,11 @@ export class McpWorkerRuntime {
   }
 
   async toolDefinitions(defaultWorkspace?: string) {
-    const { commands, workers, workspaceMcp, search, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
+    const { commands, workers, workspaceMcp, search, messages, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
     return [
       ...this.#workers.toolDefinitions(commands, workspaceBound, workers, defaultWorkspace ?? this.#workspaceRoot ?? undefined),
       ...(workspaceMcp ? buildWorkspaceMcpTools(workspaceBound) : []),
-      ...(search ? buildSearchMcpTools(workspaceBound) : []),
+      ...(search ? buildSearchMcpTools(workspaceBound, messages) : []),
     ];
   }
 
@@ -168,6 +169,11 @@ export class McpWorkerRuntime {
         requireThat(!this.#nativeSearch, `请在工作区 ${root} 使用宿主提供的 workspace_search 搜索。`);
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
         return callWorkspaceSearchTool(root, rawArgs, workspaceFeatures(configuration).messages, searchSignal);
+      }
+      case "workspace_thread": {
+        requireThat(!this.#nativeSearch, `请在工作区 ${root} 使用宿主提供的 workspace_thread 回读对话。`);
+        const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
+        return callWorkspaceThreadTool(root, rawArgs, workspaceFeatures(configuration).messages, searchSignal);
       }
     }
 

@@ -112,9 +112,11 @@ test("Codex app-server exposes plugin MCP, native skills and trusted SessionStar
       const threadId = thread.id;
       const { data: [server] } = await request("mcpServerStatus/list", { threadId, serverName: "pbot" });
       assert.equal(server.serverInfo.version, version);
-      for (const name of ["worker_discover", "shared_tool_discover", "workspace_search"]) assert.ok(server.tools[name], name);
+      for (const name of ["worker_discover", "shared_tool_discover", "workspace_search", "workspace_thread"]) assert.ok(server.tools[name], name);
       const call = await request("mcpServer/tool/call", { threadId, server: "pbot", tool: "workspace_search", arguments: { query: randomUUID() } });
-      assert.equal(JSON.parse(call.content[0].text).total, 0);
+      const parsed = JSON.parse(call.content[0].text);
+      assert.equal(parsed.docs.total, 0);
+      assert.equal(parsed.conversations.totalSessions, 0);
       const { turn } = await request("turn/start", { threadId, input: [{ type: "text", text: "Inspect fixture context." }] });
       const hookResult = () => client.notifications.find(n => n.method === "hook/completed" && n.params.turnId === turn.id
         && n.params.run.eventName === "sessionStart")?.params.run;

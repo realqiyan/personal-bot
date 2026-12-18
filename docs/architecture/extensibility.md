@@ -12,7 +12,7 @@
 | 消息事件 | `before_agent_start` 记录用户输入（图片以占位符表示），`agent_end` 记录最后的助手文本和完成状态 | `session/event` 从根会话接收用户消息、助手消息和回合结果。原生 `session/flush` 及实例卸载等待已提交的归档写入结束 |
 | 释放 | 切换或结束会话时取消在途操作。关闭实例时撤销工具及 MCP 注册，重载且工作区仍允许委派时保留 worker | 根 Agent 或插件作用域销毁时终止实例、释放挂载和所属 worker。旧实例上的查询被拒绝 |
 
-两个宿主的工作区搜索使用原生工具 `workspace_search`。委派开关控制原生挂载的 `pbot` stdio 服务，工作区 MCP 开关单独控制共享服务的原生挂载。宿主把主工作区、控制目录和会话 ID 传给 `pbot`，因此聊天命令与 MCP 工具管理同一批 worker。由该服务处理的协议和所有权见 [MCP 服务与工具桥接](mcp.md)及 [ACP worker](acp.md)。
+两个宿主的工作区检索使用原生工具 `workspace_search` 与 `workspace_thread`（停用消息归档时仅提供 `workspace_search`）。委派开关控制原生挂载的 `pbot` stdio 服务，工作区 MCP 开关单独控制共享服务的原生挂载。宿主把主工作区、控制目录和会话 ID 传给 `pbot`，因此聊天命令与 MCP 工具管理同一批 worker。由该服务处理的协议和所有权见 [MCP 服务与工具桥接](mcp.md)及 [ACP worker](acp.md)。
 
 Pi 和 dsh 的 ACP 成员由专用 `acp-member` 入口加载。常规宿主入口识别到 `PBOT_SUBAGENT_RUN_ID` 后退出。成员从 worker 的控制记录取得上下文和请求，只把本次请求的结果交还 worker。
 

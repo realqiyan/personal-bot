@@ -545,6 +545,9 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const rejectedSearch = await nativeMcp.call("workspace_search", { workspace });
   assert.equal(rejectedSearch.isError, true);
   assert.ok(rejectedSearch.text.includes("workspace_search"));
+  const rejectedThread = await nativeMcp.call("workspace_thread", { workspace, id: "pi-01-s1" });
+  assert.equal(rejectedThread.isError, true);
+  assert.ok(rejectedThread.text.includes("workspace_thread"));
   for (const name of ["shared_tool_discover", "workspace_search"]) {
     const disabled = await nativeMcp.call(name, { workspace: workerOnlyWorkspace });
     assert.equal(disabled.isError, true);
@@ -689,6 +692,7 @@ test("bound MCP discovery and direct calls honor each feature in both workspaces
         assert.equal(names.filter(name => name.startsWith("worker_")).length, workers ? 6 : 0);
         assert.equal(names.filter(name => name.startsWith("shared_tool_")).length, mcp ? 2 : 0);
         assert.equal(names.filter(name => name === "workspace_search").length, search ? 1 : 0);
+        assert.equal(names.filter(name => name === "workspace_thread").length, search ? 1 : 0);
         const instructions = (await client.request("initialize")).result.instructions;
         assert.equal(Boolean(instructions), workers || mcp || search);
         for (const workspace of [root, other]) {

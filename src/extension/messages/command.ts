@@ -1,15 +1,16 @@
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { inspectWorkspaceMessages, migrateWorkspaceMessages } from "../../services/messages/message-migrate.js";
-import { executeSearch } from "../../tools/search/actions.js";
-import { searchInput } from "../../tools/search/contract.js";
+import { executeSearch, executeThread } from "../../tools/search/actions.js";
+import { searchInput, threadInput } from "../../tools/search/contract.js";
 
-const usage = '用法：/pbot message status | migrate [--dry-run] | search [关键词] | {"query":…}';
+const usage = '用法：/pbot message status | migrate [--dry-run] | search [关键词] | thread <ID> | {"query":…}';
 
 export type ParsedMessageCommand =
   | { kind: "status" }
   | { kind: "migrate"; dryRun: boolean }
-  | { kind: "search"; input: unknown };
+  | { kind: "search"; input: unknown }
+  | { kind: "thread"; input: unknown };
 
 function parseJsonObjectOrQuery(text: string): unknown {
   const trimmed = text.trim();
@@ -21,6 +22,18 @@ function parseJsonObjectOrQuery(text: string): unknown {
     } catch { /* Treat non-JSON brace text as a literal search query. */ }
   }
   return { query: trimmed };
+}
+
+function parseJsonObjectOrThreadId(text: string): unknown {
+  const trimmed = text.trim();
+  requireThat(trimmed.length > 0, usage);
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (object(parsed)) return parsed;
+    } catch { /* Treat non-JSON brace text as an ID. */ }
+  }
+  return { id: trimmed };
 }
 
 export function parseMessageCommand(input: string | readonly string[]): ParsedMessageCommand {
@@ -37,6 +50,10 @@ export function parseMessageCommand(input: string | readonly string[]): ParsedMe
     if (trimmed === "search" || /^search\s+/u.test(trimmed)) {
       const rest = trimmed.slice("search".length).trim();
       return { kind: "search", input: parseJsonObjectOrQuery(rest) };
+    }
+    if (trimmed === "thread" || /^thread\s+/u.test(trimmed)) {
+      const rest = trimmed.slice("thread".length).trim();
+      return { kind: "thread", input: parseJsonObjectOrThreadId(rest) };
     }
     return parseMessageCommand(trimmed.split(/\s+/));
   }
@@ -57,6 +74,9 @@ export function parseMessageCommand(input: string | readonly string[]): ParsedMe
   }
   if (sub === "search") {
     return { kind: "search", input: parseJsonObjectOrQuery(rest.join(" ")) };
+  }
+  if (sub === "thread") {
+    return { kind: "thread", input: parseJsonObjectOrThreadId(rest.join(" ")) };
   }
   throw new Error(usage);
 }
@@ -82,6 +102,8 @@ export async function runMessageCommand(
       return migrateWorkspaceMessages(root, { dryRun: command.dryRun });
     case "search":
       return executeSearch(root, { ...searchInput(command.input), scope: "messages" }, { includeMessages: true }, signal);
+    case "thread":
+      return executeThread(root, threadInput(command.input), signal);
   }
 }
 

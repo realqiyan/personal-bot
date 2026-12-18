@@ -222,9 +222,10 @@ test("time range filtering excludes undated records, line lookup ignores message
 
   // MCP search accepts empty query "" and runSearchCommand falls back to literal query for non-JSON brace text.
   const mcpEmpty = await callWorkspaceSearchTool(root, { query: "", scope: "messages" }, true);
-  assert.equal(mcpEmpty.total, 2);
+  assert.equal(mcpEmpty.conversations.totalSessions, 2);
   const braceSearch = await runSearchCommand({ root, features: { messages: true, search: true } }, "{not-json}", new AbortController().signal);
-  assert.equal(braceSearch.total, 0);
+  assert.equal(braceSearch.docs.total, 0);
+  assert.equal(braceSearch.conversations.totalSessions, 0);
 });
 
 test("Antigravity missing step_index stays unique and prompt-hooks handles empty agent_id and interrupted Stop", async () => {

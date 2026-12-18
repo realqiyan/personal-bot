@@ -67,6 +67,7 @@ export function dshExpertTools(ctx: Context, agent: Agent, options: AgentOptions
   const names = new Set(ctx.tools.getAll(agent).map(tool => tool.name));
   const forbidden = new Set([
     "workspace_search",
+    "workspace_thread",
     "subagent", "subagent_fork", "list_subagent_models", "list_agents", "send_message", "interrupt_agent",
   ]);
   if (options.noSkills) forbidden.add("skill");

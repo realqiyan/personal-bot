@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { requireThat } from "../../common/validation.js";
 import { messagePageLimits } from "../../model/message.js";
 import type { MessageArchive, MessageHost, MessageQuery } from "../../model/message.js";
-import type { WorkspaceMessageMatch, WorkspaceSearchMode } from "../../model/search.js";
 import type { LocatedMessageArchive } from "../../storage/message-files.js";
 import { workspaceMessageFiles } from "./workspace-messages.js";
 import { formatExchangeText, messageSessionSpan, messageSessionTitle, orderedMessageExchanges } from "./message-index.js";
@@ -60,7 +59,7 @@ const page = <T>(values: readonly T[], offset: number, limit: number) => ({
 const previewText = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 100);
 const workspaceMessagePath = (relPath: string) => `.pbot/messages/${relPath}`;
 
-function parseExchangeNodeId(id: string): { archiveId: string } | undefined {
+export function parseExchangeNodeId(id: string): { archiveId: string } | undefined {
   const index = id.indexOf(":0:");
   if (index <= 0) return undefined;
   return { archiveId: id.slice(0, index) };
@@ -116,7 +115,7 @@ function sliceSnippet(text: string, tokens: readonly string[]): string {
   return text.slice(start, start + 400);
 }
 
-function inTimeRange(from: string, to: string, after: number, before: number): boolean {
+export function inTimeRange(from: string, to: string, after: number, before: number): boolean {
   const fromMs = from ? Date.parse(from) : NaN;
   const toMs = to ? Date.parse(to) : NaN;
   const startMs = Number.isNaN(fromMs) ? toMs : fromMs;
@@ -143,7 +142,7 @@ function longestToken(tokens: readonly string[]): string {
 }
 
 /** Find 1-based line numbers for each exchange id (and optionally a matching token inside it) in a message YAML file. */
-function buildExchangeLineLookup(absolutePath: string): { lines: string[]; byExchangeId: Map<string, { start: number; end: number }> } | undefined {
+export function buildExchangeLineLookup(absolutePath: string): { lines: string[]; byExchangeId: Map<string, { start: number; end: number }> } | undefined {
   let content: string;
   try { content = readFileSync(absolutePath, "utf8"); }
   catch { return undefined; }
@@ -176,7 +175,7 @@ function buildExchangeLineLookup(absolutePath: string): { lines: string[]; byExc
   return { lines, byExchangeId };
 }
 
-function locateMatchLine(
+export function locateMatchLine(
   lookup: ReturnType<typeof buildExchangeLineLookup>,
   exchangeId: string,
   tokens: readonly string[],
@@ -192,25 +191,39 @@ function locateMatchLine(
   return span.start;
 }
 
-export interface MessageSearchOptions {
+interface ArchiveSearchItem {
+  kind: "session" | "exchange";
+  path: string;
+  line?: number;
+  host: MessageHost;
+  id: string;
+  sessionId: string;
+  name: string;
+  from: string;
+  to: string;
+  completed: boolean;
+  snippet: string;
+  engine: "rg" | "node";
+}
+
+interface MessageSearchOptions {
   query?: string;
-  mode?: WorkspaceSearchMode;
+  exact?: boolean;
   host?: MessageHost;
   sessionId?: string;
   from?: string;
   to?: string;
 }
 
-export interface MessageArchiveSearchOutput {
-  matches: WorkspaceMessageMatch[];
+interface MessageArchiveSearchOutput {
+  matches: ArchiveSearchItem[];
   engine: "rg" | "node";
   warnings: string[];
 }
 
-/** Search or list workspace `.pbot/messages/` YAML files, returning workspace-relative paths and 1-based line numbers. */
-export function searchWorkspaceMessageArchives(root: string, options: MessageSearchOptions = {}): MessageArchiveSearchOutput {
-  const { host, sessionId, from, to, mode = "auto" } = options;
-  const exact = mode === "exact";
+/** Search or list workspace `.pbot/messages/` YAML files for dsh Web UI pagination. */
+function searchWorkspaceMessageArchives(root: string, options: MessageSearchOptions = {}): MessageArchiveSearchOutput {
+  const { host, sessionId, from, to, exact = false } = options;
   const tokens = tokenizeQuery(options.query ?? "", exact);
   const after = from === undefined ? -Infinity : Date.parse(from);
   const before = to === undefined ? Infinity : Date.parse(to);
@@ -220,7 +233,7 @@ export function searchWorkspaceMessageArchives(root: string, options: MessageSea
   const warnings: string[] = [];
   const legacyNotice = files.migrationNotice();
   if (legacyNotice) warnings.push(legacyNotice);
-  const matches: WorkspaceMessageMatch[] = [];
+  const matches: ArchiveSearchItem[] = [];
   let engine: "rg" | "node" = "node";
 
   if (!tokens.length) {
@@ -301,7 +314,6 @@ export function searchWorkspaceMessages(root: string, query: MessageQuery = {}):
     ...(query.sessionId !== undefined ? { sessionId: query.sessionId } : {}),
     ...(query.from !== undefined ? { from: query.from } : {}),
     ...(query.to !== undefined ? { to: query.to } : {}),
-    mode: "auto",
   });
   const paged = page(result.matches, offset, limit);
   return {

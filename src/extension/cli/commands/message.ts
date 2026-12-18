@@ -9,45 +9,75 @@ import type { CliCommand } from "../types.js";
 const messageUsage = `用法：
   pbot message status
   pbot message migrate [--dry-run]
-  pbot message search [关键词] [--mode auto|exact] [--host <来源>] [--session-id <ID>] [--from <时间>] [--to <时间>] [--offset N] [--limit N]
+  pbot message search [关键词] [--exact] [--host <来源>] [--from <时间>] [--to <时间>] [--limit N]
+  pbot message thread <ID> [--view turns|user_only] [--branch N] [--before N] [--after N] [--from-turn N] [--limit N]
 所有消息命令支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
 
 function parseMessageAction(args: string[]): ParsedMessageCommand {
   const [action, ...rest] = args;
-  if (action !== "search") return parseMessageCommand(args);
   const string = { type: "string" } as const;
-  const { values, positionals } = parseArgs({
-    args: rest,
-    allowPositionals: true,
-    options: {
-      mode: string,
-      host: string,
-      "session-id": string,
-      from: string,
-      to: string,
-      offset: string,
-      limit: string,
-    },
-  });
-  requireThat(positionals.length <= 1, messageUsage);
-  if (values.mode !== undefined) {
-    requireThat(values.mode === "auto" || values.mode === "exact", "pbot message search 仅支持 --mode auto 或 exact。");
-  }
-  const input: Record<string, unknown> = { scope: "messages" };
-  if (positionals.length) input.query = positionals[0];
-  for (const [key, value] of Object.entries(values)) {
-    if (key === "offset" || key === "limit") {
-      input[key] = requireNonNegativeInt(value, "--" + key);
-    } else {
-      input[key === "session-id" ? "sessionId" : key] = value;
+  const boolean = { type: "boolean" } as const;
+
+  if (action === "search") {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        exact: boolean,
+        host: string,
+        from: string,
+        to: string,
+        limit: string,
+      },
+    });
+    requireThat(positionals.length <= 1, messageUsage);
+    const input: Record<string, unknown> = { scope: "messages" };
+    if (positionals.length) input.query = positionals[0];
+    for (const [key, value] of Object.entries(values)) {
+      if (key === "limit") {
+        input.limit = requireNonNegativeInt(value, "--limit");
+      } else if (key === "exact") {
+        if (value) input.exact = true;
+      } else {
+        input[key] = value;
+      }
     }
+    return { kind: "search", input };
   }
-  return { kind: "search", input };
+
+  if (action === "thread") {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        view: string,
+        branch: string,
+        before: string,
+        after: string,
+        "from-turn": string,
+        limit: string,
+      },
+    });
+    requireThat(positionals.length === 1, messageUsage);
+    const input: Record<string, unknown> = { id: positionals[0] };
+    for (const [key, value] of Object.entries(values)) {
+      if (key === "branch" || key === "before" || key === "after" || key === "limit") {
+        input[key] = requireNonNegativeInt(value, "--" + key);
+      } else if (key === "from-turn") {
+        input.fromTurn = requireNonNegativeInt(value, "--from-turn");
+      } else {
+        input[key] = value;
+      }
+    }
+    return { kind: "thread", input };
+  }
+
+  return parseMessageCommand(args);
 }
 
 export const messageCommand: CliCommand = {
   name: "message",
-  summary: "管理与检索跨宿主工作区对话消息（.pbot/messages/）",
+  summary: "管理、检索与按分支回读跨宿主工作区对话消息（.pbot/messages/）",
   usage: messageUsage,
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,

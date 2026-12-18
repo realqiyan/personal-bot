@@ -142,10 +142,13 @@ test("smoke: packed sources load tools and the standalone CLI without dist or in
   const pi = await workspace.start(packed);
   const resources = await pi.inspect();
   assert.ok(resources.tools.includes("workspace_search"));
+  assert.ok(resources.tools.includes("workspace_thread"));
   assert.ok(resources.skills.length > 0);
   assert.equal((await pi.driver("context")).environment.workspaceRoot, workspace.root);
   assert.deepEqual(await readdir(workspace.root), [".pbot"]);
-  assert.deepEqual((await pi.tool("workspace_search", {})).total, 0);
+  const emptySearch = await pi.tool("workspace_search", {});
+  assert.equal(emptySearch.docs.total, 0);
+  assert.equal(emptySearch.conversations.totalSessions, 0);
   assert.ok(!pi.records.some(record => record.type === "extension_error"));
   assert.deepEqual(await pi.stop(), { code: 0, signal: null });
 });

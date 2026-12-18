@@ -56,6 +56,7 @@ test("dsh records root-session YAML messages and exposes /pbot search, /pbot mes
   t.after(() => parentHandle.dispose());
 
   assert.ok(host.ctx.tools.getAll(parent).some(tool => tool.name === "workspace_search"));
+  assert.ok(host.ctx.tools.getAll(parent).some(tool => tool.name === "workspace_thread"));
   assert.equal(host.ctx.tools.getAll(parent).some(tool => tool.name === "pbot_history"), false);
 
   emitDshExchange(parent.session, 1, "请记录这条 dsh 对话", "已经记录完成。");
@@ -81,15 +82,17 @@ test("dsh records root-session YAML messages and exposes /pbot search, /pbot mes
   assert.equal(migrateEmpty.moved.length, 0);
 
   const docSearch = await runCmd("/pbot search DSH_DOC_FACT");
-  assert.equal(docSearch.total, 1);
-  assert.equal(docSearch.matches[0].kind, "doc");
-  assert.equal(docSearch.matches[0].path, "knowledge/notes.md");
+  assert.equal(docSearch.docs.total, 1);
+  assert.equal(docSearch.docs.items[0].path, "knowledge/notes.md");
 
   const searchResult = await runCmd('/pbot message {"query":"请记录这条 dsh 对话"}');
-  assert.equal(searchResult.total, 1);
-  assert.equal(searchResult.matches[0].kind, "exchange");
-  assert.ok(searchResult.matches[0].path.startsWith(".pbot/messages/"));
-  assert.ok(searchResult.matches[0].path.endsWith(".yaml"));
+  assert.equal(searchResult.conversations.totalSessions, 1);
+  assert.ok(searchResult.conversations.items[0].path.startsWith(".pbot/messages/"));
+  assert.ok(searchResult.conversations.items[0].path.endsWith(".yaml"));
+
+  const threadResult = await runCmd(`/pbot message thread ${searchResult.conversations.items[0].id}`);
+  assert.equal(threadResult.turns.length, 1);
+  assert.deepEqual(threadResult.turns[0].inputs, ["请记录这条 dsh 对话"]);
 
   const msgSearch = searchWorkspaceMessages(root, { query: "请记录这条 dsh 对话" });
   assert.equal(msgSearch.total, 1);

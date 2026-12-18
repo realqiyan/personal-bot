@@ -1,14 +1,24 @@
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { markdownResult } from "../result.js";
-import { searchDescription, searchInput, searchParameters, searchResultSchema } from "./contract.js";
-import { executeSearch } from "./actions.js";
+import { result as toolResult } from "../result.js";
+import {
+  searchDescription,
+  searchInput,
+  searchParameters,
+  searchResultSchema,
+  threadDescription,
+  threadInput,
+  threadParameters,
+  threadResultSchema,
+} from "./contract.js";
+import { executeSearch, executeThread } from "./actions.js";
+import { renderSearchMarkdown, renderThreadMarkdown } from "./render.js";
 
-export function registerPiSearchTool(
+export function registerPiSearchTools(
   pi: ExtensionAPI,
   root: string,
   access: { check(): void; features: { messages: boolean } },
 ) {
-  const tool = defineTool({
+  const searchTool = defineTool({
     namespace: { name: "pbot", description: "工作区文档与对话消息搜索。" },
     name: "workspace_search",
     label: "工作区搜索",
@@ -17,11 +27,37 @@ export function registerPiSearchTool(
     outputSchema: searchResultSchema,
     async execute(_id, args, signal) {
       access.check();
-      const result = await executeSearch(root, searchInput(args), { includeMessages: access.features.messages }, signal);
+      const output = await executeSearch(root, searchInput(args), { includeMessages: access.features.messages }, signal);
       access.check();
-      return markdownResult(result, "工作区搜索");
+      return toolResult(output, false, renderSearchMarkdown(output));
     },
   });
-  pi.registerTool(tool);
-  return () => pi.registerTool({ ...tool, exposure: "hidden" });
+  pi.registerTool(searchTool);
+
+  const hideCallbacks: (() => void)[] = [
+    () => pi.registerTool({ ...searchTool, exposure: "hidden" }),
+  ];
+
+  if (access.features.messages) {
+    const threadTool = defineTool({
+      namespace: { name: "pbot", description: "工作区文档与对话消息搜索。" },
+      name: "workspace_thread",
+      label: "对话分支回读",
+      description: threadDescription,
+      parameters: threadParameters,
+      outputSchema: threadResultSchema,
+      async execute(_id, args, signal) {
+        access.check();
+        const output = executeThread(root, threadInput(args), signal);
+        access.check();
+        return toolResult(output, false, renderThreadMarkdown(output));
+      },
+    });
+    pi.registerTool(threadTool);
+    hideCallbacks.push(() => pi.registerTool({ ...threadTool, exposure: "hidden" }));
+  }
+
+  return () => {
+    for (const hide of hideCallbacks) hide();
+  };
 }

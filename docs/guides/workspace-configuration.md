@@ -79,8 +79,8 @@ pbot update [--workspace <目录>]
 | `features.skills: false` | 关闭 Personal Bot 的工作区与内置方法索引及 Pi/dsh 技能注册。插件宿主仍可显示原生入口 |
 | `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`shared_tool_*` 桥接与 ACP `mcpServers` 透传 |
 | `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板 |
-| `features.messages: false` | 关闭跨宿主消息归档采集及 `workspace_search` 中的消息归档检索 |
-| `features.search: false` | 关闭 `workspace_search` 工具与 `pbot search` 命令 |
+| `features.messages: false` | 关闭跨宿主消息归档采集、`workspace_search` 中的对话归档检索以及 `workspace_thread` |
+| `features.search: false` | 关闭 `workspace_search`、`workspace_thread` 工具与 `pbot search` 命令 |
 | 文件不存在、缺少 `enabled` 或 `enabled: false` | 工作区保持停用。CLI 可查询状态和初始化。已安装的插件可显示技能入口，新会话的 Personal Bot 方法索引为空 |
 | JSON 损坏、字段类型错误或不可读 | 保持未启用并报告具体错误，修复后重新启用 |
 

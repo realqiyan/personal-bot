@@ -1,0 +1,577 @@
+import { join } from "node:path";
+import { requireThat } from "../../common/validation.js";
+import type { MessageArchive, MessageExchange } from "../../model/message.js";
+import type {
+  ConversationExchangeHit,
+  ConversationFollowUp,
+  ConversationHitSpeaker,
+  ConversationSearchHit,
+  MessageBackendCandidate,
+  MessageSearchBackend,
+  MessageSearchBackendRequest,
+  MessageSearchBackendResult,
+  SearchSourceAdapter,
+  SearchSourceContext,
+  SearchSourceOutput,
+  WorkspaceSearchConversationsGroup,
+} from "../../model/search.js";
+import type { LocatedMessageArchive } from "../../storage/message-files.js";
+import { formatExchangeText, messageSessionSpan, messageSessionTitle, orderedMessageExchanges } from "../messages/message-index.js";
+import { buildExchangeLineLookup, inTimeRange, locateMatchLine } from "../messages/message-query.js";
+import { workspaceMessageFiles } from "../messages/workspace-messages.js";
+import { analyzeLexicalQuery, scoreTextMatch, type LexicalQuery } from "./lexical.js";
+
+const maxHitsPerConversation = 3;
+const maxInlineFollowUps = 5;
+const workspaceMessagePath = (relPath: string) => `.pbot/messages/${relPath}`;
+
+function compactPreview(text: string, maxChars: number): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= maxChars) return collapsed;
+  return collapsed.slice(0, Math.max(1, maxChars - 1)) + "…";
+}
+
+function fallbackSessionTitle(archive: MessageArchive, ordered: readonly (MessageExchange & { id: string })[]): string {
+  const explicit = messageSessionTitle(archive);
+  if (explicit) return explicit;
+  for (const item of ordered) {
+    const firstInput = item.inputs.find(text => text.trim().length > 0);
+    if (firstInput) return compactPreview(firstInput, 60);
+  }
+  return archive.id;
+}
+
+function formatFollowUpPreview(exchange: MessageExchange): string {
+  const userText = exchange.inputs.filter(text => text.trim().length > 0).join(" ");
+  if (userText) return compactPreview(userText, 120);
+  if (exchange.assistant?.trim()) return `[助手续跑] ${compactPreview(exchange.assistant, 80)}`;
+  return "(空轮次)";
+}
+
+function buildExchangeSnippet(exchange: MessageExchange, tokens: readonly string[], speaker: ConversationHitSpeaker): string {
+  const userText = exchange.inputs.filter(Boolean).map(text => `Q: ${text}`).join("\n\n");
+  const fullText = formatExchangeText(exchange);
+  const primary = (speaker === "user" || speaker === "both") && userText ? userText : fullText;
+  if (!tokens.length) return primary.slice(0, 400);
+
+  const lower = primary.toLowerCase();
+  let best = -1;
+  for (const token of tokens) {
+    const idx = lower.indexOf(token);
+    if (idx >= 0 && (best < 0 || idx < best)) best = idx;
+  }
+  if (best < 0 && primary !== fullText) {
+    const fullLower = fullText.toLowerCase();
+    for (const token of tokens) {
+      const idx = fullLower.indexOf(token);
+      if (idx >= 0 && (best < 0 || idx < best)) best = idx;
+    }
+    const start = best >= 0 ? Math.max(0, best - 80) : 0;
+    return fullText.slice(start, start + 400);
+  }
+  const start = best >= 0 ? Math.max(0, best - 80) : 0;
+  return primary.slice(start, start + 400);
+}
+
+interface BranchContext {
+  branchIds: readonly string[];
+  turn: number;
+  branchTurns: number;
+  subsequentTurns: number;
+  forkBranches?: number;
+}
+
+function branchEndTimestamp(branch: readonly string[], byId: ReadonlyMap<string, MessageExchange & { id: string }>): string {
+  let latest = "";
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const ex = byId.get(branch[i]!);
+    const ts = ex?.to || ex?.from || "";
+    if (ts && ts > latest) latest = ts;
+  }
+  return latest;
+}
+
+/** Locate an exchange along its canonical branch (picking the most recently active branch if on a shared prefix). */
+function resolveExchangeBranchContext(
+  archive: MessageArchive,
+  ordered: readonly (MessageExchange & { id: string })[],
+  byId: ReadonlyMap<string, MessageExchange & { id: string }>,
+  exchangeId: string,
+): BranchContext {
+  const containing: { ids: readonly string[]; index: number; latest: string }[] = [];
+  for (const branch of archive.branches) {
+    const idx = branch.indexOf(exchangeId);
+    if (idx >= 0) {
+      containing.push({ ids: branch, index: idx, latest: branchEndTimestamp(branch, byId) });
+    }
+  }
+  if (containing.length > 0) {
+    containing.sort((a, b) => b.latest.localeCompare(a.latest) || b.ids.length - a.ids.length);
+    const primary = containing[0]!;
+    const turn = primary.index + 1;
+    const branchTurns = primary.ids.length;
+    return {
+      branchIds: primary.ids,
+      turn,
+      branchTurns,
+      subsequentTurns: branchTurns - turn,
+      ...(containing.length > 1 ? { forkBranches: containing.length } : {}),
+    };
+  }
+  const orderedIds = ordered.map(item => item.id);
+  const idx = Math.max(0, orderedIds.indexOf(exchangeId));
+  return {
+    branchIds: orderedIds,
+    turn: idx + 1,
+    branchTurns: orderedIds.length,
+    subsequentTurns: Math.max(0, orderedIds.length - (idx + 1)),
+  };
+}
+
+function extractFollowUps(
+  branchIds: readonly string[],
+  afterTurn: number,
+  byId: ReadonlyMap<string, MessageExchange & { id: string }>,
+  beforeMs: number,
+): { followUps?: ConversationFollowUp[]; visibleSubsequentTurns: number } {
+  const remaining = branchIds
+    .slice(afterTurn)
+    .map((id, offset) => ({ id, turn: afterTurn + offset + 1, exchange: byId.get(id) }))
+    .filter((entry): entry is { id: string; turn: number; exchange: MessageExchange & { id: string } } => {
+      if (!entry.exchange) return false;
+      if (beforeMs === Infinity) return true;
+      return inTimeRange(entry.exchange.from, entry.exchange.to, -Infinity, beforeMs);
+    });
+  if (!remaining.length) return { visibleSubsequentTurns: 0 };
+
+  const picked = remaining.length <= maxInlineFollowUps
+    ? remaining
+    : [remaining[0]!, remaining[1]!, remaining.at(-1)!];
+
+  const followUps: ConversationFollowUp[] = picked.map(entry => ({
+    id: entry.id,
+    turn: entry.turn,
+    time: entry.exchange.to || entry.exchange.from,
+    preview: formatFollowUpPreview(entry.exchange),
+  }));
+  return {
+    ...(followUps.length ? { followUps } : {}),
+    visibleSubsequentTurns: remaining.length,
+  };
+}
+
+function evaluateExchangeMatch(
+  titleLower: string,
+  exchange: MessageExchange,
+  lexical: LexicalQuery,
+): {
+  matched: boolean;
+  score: number;
+  speaker: ConversationHitSpeaker;
+  matchedTokens: string[];
+  partialTokens: string[];
+  partialScore: number;
+} {
+  const userLower = exchange.inputs.join("\n").toLowerCase();
+  const asstLower = (exchange.assistant ?? "").toLowerCase();
+
+  const userMatch = userLower ? scoreTextMatch(userLower, lexical) : { matched: false, score: 0, matchedTokens: [], exactPhrase: false };
+  const asstMatch = asstLower ? scoreTextMatch(asstLower, lexical) : { matched: false, score: 0, matchedTokens: [], exactPhrase: false };
+  const titleMatch = titleLower ? scoreTextMatch(titleLower, lexical) : { matched: false, score: 0, matchedTokens: [], exactPhrase: false };
+  const combinedText = `${titleLower}\n${userLower}\n${asstLower}`;
+  const combinedMatch = scoreTextMatch(combinedText, lexical);
+
+  const userHitTokens = lexical.terms.filter(term => userLower.includes(term.text)).map(term => term.text);
+  const asstHitTokens = lexical.terms.filter(term => asstLower.includes(term.text)).map(term => term.text);
+  const titleHitTokens = lexical.terms.filter(term => titleLower.includes(term.text)).map(term => term.text);
+  const allHitTokens = [...new Set([...userHitTokens, ...asstHitTokens, ...titleHitTokens])];
+
+  let speaker: ConversationHitSpeaker;
+  if (userHitTokens.length && asstHitTokens.length) speaker = "both";
+  else if (userHitTokens.length) speaker = "user";
+  else if (asstHitTokens.length) speaker = "assistant";
+  else speaker = "title";
+
+  const roleBias = speaker === "user" || speaker === "both" ? 0.25 : speaker === "title" ? 0.1 : 0;
+  const completionFactor = exchange.completed ? 1 : 0.85;
+
+  if (!userMatch.matched && !asstMatch.matched && !titleMatch.matched && !combinedMatch.matched) {
+    if (!allHitTokens.length || lexical.exact) {
+      return { matched: false, score: 0, speaker, matchedTokens: [], partialTokens: [], partialScore: 0 };
+    }
+    const partialWeight = lexical.terms
+      .filter(term => allHitTokens.includes(term.text))
+      .reduce((sum, term) => sum + term.weight, 0);
+    const partialCoverage = lexical.totalCoreWeight > 0 ? partialWeight / lexical.totalCoreWeight : 0;
+    const partialScore = Number((((partialCoverage * 0.75) + roleBias * 0.7) * completionFactor).toFixed(4));
+    return { matched: false, score: 0, speaker, matchedTokens: [], partialTokens: allHitTokens, partialScore };
+  }
+
+  const baseScore = Math.max(
+    userMatch.score * 1.15,
+    titleMatch.score * 1.0,
+    combinedMatch.score * (userHitTokens.length ? 1.0 : 0.65),
+    asstMatch.score * 0.55,
+  );
+  const score = Number(((baseScore + roleBias) * completionFactor).toFixed(4));
+  const matchedTokens = [...new Set([
+    ...userMatch.matchedTokens,
+    ...asstMatch.matchedTokens,
+    ...titleMatch.matchedTokens,
+    ...combinedMatch.matchedTokens,
+  ])];
+  return { matched: true, score, speaker, matchedTokens, partialTokens: allHitTokens, partialScore: score };
+}
+
+/** Stage-1 baseline lexical backend: rg OR pre-filter + Intl.Segmenter tokenization + speaker-weighted scoring. */
+export const lexicalMessageBackend: MessageSearchBackend = {
+  name: "lexical",
+  async search(request: MessageSearchBackendRequest): Promise<MessageSearchBackendResult> {
+    request.signal?.throwIfAborted();
+    const files = workspaceMessageFiles(request.realRoot);
+    const warnings: string[] = [];
+    const legacyNotice = files.migrationNotice();
+    if (legacyNotice) warnings.push(legacyNotice);
+
+    const lexical = analyzeLexicalQuery(request.query, request.exact);
+    const prefiltered = request.exact
+      ? files.searchCandidateWithPaths(request.query)
+      : files.searchCandidateAnyWithPaths(lexical.prefilterTerms);
+    warnings.push(...files.warnings);
+
+    const candidates: MessageBackendCandidate[] = [];
+    for (const { archive } of prefiltered.items) {
+      if (request.host && archive.host !== request.host) continue;
+      const titleLower = messageSessionTitle(archive).toLowerCase();
+      const archiveDirect: MessageBackendCandidate[] = [];
+      const archivePartials: { exchangeId: string; tokens: string[]; speaker: ConversationHitSpeaker; score: number }[] = [];
+
+      for (const item of orderedMessageExchanges(archive)) {
+        if (!inTimeRange(item.from, item.to, request.afterMs, request.beforeMs)) continue;
+        const evaluated = evaluateExchangeMatch(titleLower, item, lexical);
+        if (evaluated.matched) {
+          archiveDirect.push({
+            archiveId: archive.id,
+            exchangeId: item.id,
+            score: evaluated.score,
+            speaker: evaluated.speaker,
+            matchedTokens: evaluated.matchedTokens,
+          });
+        } else if (evaluated.partialTokens.length > 0) {
+          archivePartials.push({
+            exchangeId: item.id,
+            tokens: evaluated.partialTokens,
+            speaker: evaluated.speaker,
+            score: evaluated.partialScore,
+          });
+        }
+      }
+
+      if (archiveDirect.length > 0) {
+        candidates.push(...archiveDirect);
+      } else if (!request.exact && lexical.terms.length >= 2 && archivePartials.length >= 2) {
+        // Session-level cross-turn coverage: e.g. turn 1 mentions "手册" and turn 3 says "维护".
+        const unionTokens = new Set(archivePartials.flatMap(entry => entry.tokens));
+        const unionWeight = lexical.terms
+          .filter(term => unionTokens.has(term.text))
+          .reduce((sum, term) => sum + term.weight, 0);
+        const meetsSessionThreshold = lexical.terms.length >= 3
+          ? unionTokens.size >= 2
+          : unionWeight >= lexical.minScore;
+        if (meetsSessionThreshold) {
+          for (const partial of archivePartials) {
+            candidates.push({
+              archiveId: archive.id,
+              exchangeId: partial.exchangeId,
+              score: partial.score,
+              speaker: partial.speaker,
+              matchedTokens: partial.tokens,
+            });
+          }
+        }
+      }
+    }
+
+    const engine = request.exact ? prefiltered.engine : prefiltered.engine === "rg" ? "lexical" : "node";
+    return {
+      candidates,
+      engine,
+      warnings: [...new Set(warnings)],
+    };
+  },
+};
+
+function selectConversations(
+  sessions: readonly (ConversationSearchHit & { rankScore: number })[],
+  limit: number,
+  exact: boolean,
+): ConversationSearchHit[] {
+  if (sessions.length <= limit) {
+    return [...sessions]
+      .sort((a, b) => b.to.localeCompare(a.to) || b.rankScore - a.rankScore || a.id.localeCompare(b.id))
+      .map(({ rankScore: _rank, ...item }) => item);
+  }
+
+  if (exact) {
+    return [...sessions]
+      .sort((a, b) => b.to.localeCompare(a.to) || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map(({ rankScore: _rank, ...item }) => item);
+  }
+
+  // Relevance primary + recency safeguard: pull from a broad relevance pool (top 30),
+  // guarantee up to 1-2 slots for the newest relevant sessions in the pool, then present newest-first.
+  const poolSize = Math.max(30, limit * 3);
+  const byRelevance = [...sessions]
+    .sort((a, b) => b.rankScore - a.rankScore || b.to.localeCompare(a.to) || a.id.localeCompare(b.id))
+    .slice(0, poolSize);
+
+  const selected = byRelevance.slice(0, limit);
+  const selectedIds = new Set(selected.map(item => item.id));
+  const recentReserve = limit >= 4 ? 2 : limit >= 2 ? 1 : 0;
+  if (recentReserve > 0) {
+    const newestNotSelected = [...byRelevance]
+      .sort((a, b) => b.to.localeCompare(a.to) || b.rankScore - a.rankScore || a.id.localeCompare(b.id))
+      .filter(item => !selectedIds.has(item.id))
+      .slice(0, recentReserve);
+    for (let i = 0; i < newestNotSelected.length; i++) {
+      selected[selected.length - 1 - i] = newestNotSelected[i]!;
+    }
+  }
+
+  selected.sort((a, b) => b.to.localeCompare(a.to) || b.rankScore - a.rankScore || a.id.localeCompare(b.id));
+  return selected.map(({ rankScore: _rank, ...item }) => item);
+}
+
+function computeTimeSpan(sessions: readonly { from: string; to: string }[]): { earliest: string; latest: string } | undefined {
+  const times = sessions.flatMap(item => [item.from, item.to]).filter(Boolean).sort();
+  if (!times.length) return undefined;
+  return { earliest: times[0]!, latest: times.at(-1)! };
+}
+
+function listRecentConversations(
+  realRoot: string,
+  host: string | undefined,
+  afterMs: number,
+  beforeMs: number,
+  limit: number,
+): SearchSourceOutput<WorkspaceSearchConversationsGroup> {
+  const files = workspaceMessageFiles(realRoot);
+  const warnings: string[] = [];
+  const legacyNotice = files.migrationNotice();
+  if (legacyNotice) warnings.push(legacyNotice);
+
+  const archives = files.listWithPaths(host);
+  warnings.push(...files.warnings);
+
+  const sessions: ConversationSearchHit[] = [];
+  let totalExchanges = 0;
+  for (const { archive, relPath } of archives) {
+    const ordered = orderedMessageExchanges(archive);
+    const span = messageSessionSpan(ordered);
+    if (!inTimeRange(span.from, span.to, afterMs, beforeMs)) continue;
+    totalExchanges += ordered.length;
+    const byId = new Map(ordered.map(item => [item.id, item]));
+    const latest = ordered.at(-1);
+    const hits: ConversationExchangeHit[] = [];
+    if (latest) {
+      const ctx = resolveExchangeBranchContext(archive, ordered, byId, latest.id);
+      const speaker: ConversationHitSpeaker = latest.inputs.some(t => t.trim())
+        ? (latest.assistant?.trim() ? "both" : "user")
+        : "assistant";
+      const lookup = buildExchangeLineLookup(join(files.directory, relPath));
+      const line = locateMatchLine(lookup, latest.id, []);
+      hits.push({
+        id: latest.id,
+        turn: ctx.turn,
+        branchTurns: ctx.branchTurns,
+        subsequentTurns: ctx.subsequentTurns,
+        ...(ctx.forkBranches !== undefined ? { forkBranches: ctx.forkBranches } : {}),
+        time: latest.to || latest.from,
+        speaker,
+        completed: latest.completed,
+        ...(line !== undefined ? { line } : {}),
+        snippet: buildExchangeSnippet(latest, [], speaker),
+      });
+    }
+    sessions.push({
+      id: archive.id,
+      host: archive.host,
+      path: workspaceMessagePath(relPath),
+      title: fallbackSessionTitle(archive, ordered),
+      from: span.from,
+      to: span.to,
+      turns: ordered.length,
+      branches: Math.max(1, archive.branches.length),
+      completed: span.completed,
+      hits,
+    });
+  }
+
+  sessions.sort((a, b) => b.to.localeCompare(a.to) || a.id.localeCompare(b.id));
+  const timeSpan = computeTimeSpan(sessions);
+  const items = sessions.slice(0, limit);
+  return {
+    group: {
+      totalSessions: sessions.length,
+      totalExchanges,
+      truncated: sessions.length > items.length,
+      ...(timeSpan ? { timeSpan } : {}),
+      items,
+    },
+    engine: "node",
+    warnings: [...new Set(warnings)],
+  };
+}
+
+/** Create a conversation search source backed by any pluggable MessageSearchBackend. */
+export function createConversationSearchSource(
+  backend: MessageSearchBackend = lexicalMessageBackend,
+): SearchSourceAdapter<"conversations", WorkspaceSearchConversationsGroup> {
+  return {
+    key: "conversations",
+    async search(context: SearchSourceContext): Promise<SearchSourceOutput<WorkspaceSearchConversationsGroup>> {
+      const afterMs = context.from === undefined ? -Infinity : Date.parse(context.from);
+      const beforeMs = context.to === undefined ? Infinity : Date.parse(context.to);
+      requireThat(
+        !Number.isNaN(afterMs) && !Number.isNaN(beforeMs) && afterMs <= beforeMs,
+        "时间范围无效：请使用 ISO 日期或时间，且 from 不晚于 to。",
+      );
+
+      if (!context.query) {
+        return listRecentConversations(context.realRoot, context.host, afterMs, beforeMs, context.limit);
+      }
+
+      const backendResult = await backend.search({
+        realRoot: context.realRoot,
+        query: context.query,
+        exact: context.exact,
+        ...(context.host ? { host: context.host } : {}),
+        afterMs,
+        beforeMs,
+        ...(context.signal ? { signal: context.signal } : {}),
+      });
+
+      const byArchive = new Map<string, MessageBackendCandidate[]>();
+      for (const candidate of backendResult.candidates) {
+        let list = byArchive.get(candidate.archiveId);
+        if (!list) {
+          list = [];
+          byArchive.set(candidate.archiveId, list);
+        }
+        list.push(candidate);
+      }
+
+      const files = workspaceMessageFiles(context.realRoot);
+      const locatedCache = new Map<string, LocatedMessageArchive>();
+      const sessions: (ConversationSearchHit & { rankScore: number })[] = [];
+      let totalMatchedExchanges = 0;
+
+      for (const [archiveId, candidates] of byArchive) {
+        let located = locatedCache.get(archiveId);
+        if (!located) {
+          located = files.readWithPath(archiveId);
+          if (!located) continue;
+          locatedCache.set(archiveId, located);
+        }
+        const { archive, relPath } = located;
+        const ordered = orderedMessageExchanges(archive);
+        const byId = new Map(ordered.map(item => [item.id, item]));
+        const span = messageSessionSpan(ordered);
+        const lookup = buildExchangeLineLookup(join(files.directory, relPath));
+
+        // Deduplicate candidates per exchangeId keeping highest score.
+        const bestByExchange = new Map<string, MessageBackendCandidate>();
+        for (const c of candidates) {
+          const prev = bestByExchange.get(c.exchangeId);
+          if (!prev || c.score > prev.score) bestByExchange.set(c.exchangeId, c);
+        }
+        totalMatchedExchanges += bestByExchange.size;
+
+        // Pick top representative hits within a competitive score band, then order chronologically within the conversation.
+        const rankedCandidates = [...bestByExchange.values()]
+          .sort((a, b) => b.score - a.score || a.exchangeId.localeCompare(b.exchangeId));
+        const topScore = rankedCandidates[0]?.score ?? 0;
+        const scoreFloor = context.exact ? 0 : topScore * 0.65;
+        const picked = rankedCandidates
+          .filter((item, index) => index === 0 || item.score >= scoreFloor)
+          .slice(0, maxHitsPerConversation);
+
+        const resolvedHits: { hit: ConversationExchangeHit; ctx: BranchContext }[] = [];
+        for (const candidate of picked) {
+          const exchange = byId.get(candidate.exchangeId);
+          if (!exchange) continue;
+          const ctx = resolveExchangeBranchContext(archive, ordered, byId, exchange.id);
+          const line = locateMatchLine(lookup, exchange.id, candidate.matchedTokens);
+          resolvedHits.push({
+            ctx,
+            hit: {
+              id: exchange.id,
+              turn: ctx.turn,
+              branchTurns: ctx.branchTurns,
+              subsequentTurns: ctx.subsequentTurns,
+              ...(ctx.forkBranches !== undefined ? { forkBranches: ctx.forkBranches } : {}),
+              time: exchange.to || exchange.from,
+              speaker: candidate.speaker,
+              completed: exchange.completed,
+              ...(line !== undefined ? { line } : {}),
+              snippet: buildExchangeSnippet(exchange, candidate.matchedTokens, candidate.speaker),
+            },
+          });
+        }
+        if (!resolvedHits.length) continue;
+
+        resolvedHits.sort((a, b) => a.hit.time.localeCompare(b.hit.time) || a.hit.turn - b.hit.turn || a.hit.id.localeCompare(b.hit.id));
+        const lastResolved = resolvedHits.at(-1)!;
+        const followUpInfo = lastResolved.hit.subsequentTurns > 0
+          ? extractFollowUps(lastResolved.ctx.branchIds, lastResolved.hit.turn, byId, beforeMs)
+          : { visibleSubsequentTurns: 0 };
+        if (beforeMs !== Infinity) {
+          for (const entry of resolvedHits) {
+            const visibleAfter = entry.ctx.branchIds.slice(entry.hit.turn).filter(id => {
+              const ex = byId.get(id);
+              return Boolean(ex && inTimeRange(ex.from, ex.to, -Infinity, beforeMs));
+            }).length;
+            entry.hit.subsequentTurns = visibleAfter;
+          }
+        }
+        const followUps = followUpInfo.followUps;
+
+        const multiHitBonus = Math.min(0.2, (bestByExchange.size - 1) * 0.05);
+        const rankScore = Number((topScore + multiHitBonus).toFixed(4));
+
+        sessions.push({
+          id: archive.id,
+          host: archive.host,
+          path: workspaceMessagePath(relPath),
+          title: fallbackSessionTitle(archive, ordered),
+          from: span.from,
+          to: span.to,
+          turns: ordered.length,
+          branches: Math.max(1, archive.branches.length),
+          completed: span.completed,
+          ...(context.exact ? {} : { score: rankScore }),
+          hits: resolvedHits.map(entry => entry.hit),
+          ...(followUps ? { followUps } : {}),
+          rankScore,
+        });
+      }
+
+      const timeSpan = computeTimeSpan(sessions);
+      const items = selectConversations(sessions, context.limit, context.exact);
+      return {
+        group: {
+          totalSessions: sessions.length,
+          totalExchanges: totalMatchedExchanges,
+          truncated: sessions.length > items.length,
+          ...(timeSpan ? { timeSpan } : {}),
+          items,
+        },
+        engine: backendResult.engine,
+        warnings: [...new Set([...backendResult.warnings, ...files.warnings])],
+      };
+    },
+  };
+}
+
+export const conversationSearchSource = createConversationSearchSource();

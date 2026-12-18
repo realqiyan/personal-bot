@@ -77,8 +77,8 @@ test("workspace_search integrates with real qmd collections and falls back clean
     mkdir(xdgCache, { recursive: true }),
   ]);
   await writeFile(join(ws, ".pbot/config.json"), JSON.stringify({ enabled: true }));
-  await writeFile(join(ws, "knowledge/options.md"), "# 期权手册\n\n卖出看跌期权行权处理：QMD_WORKSPACE_MATCH。\n");
-  await writeFile(join(ws, "AGENTS.md"), "# Root Guide\n\nROOT_ONLY_FALLBACK_TOKEN\n");
+  await writeFile(join(ws, "knowledge/options.md"), "# 期权手册\n\n卖出看跌期权行权处理：QMD_WORKSPACE_MATCH 与 BOTH_ROOT_AND_COL_TOKEN。\n");
+  await writeFile(join(ws, "AGENTS.md"), "# Root Guide\n\nROOT_ONLY_FALLBACK_TOKEN 与 BOTH_ROOT_AND_COL_TOKEN。\n");
   await writeFile(join(foreign, "knowledge/secret.md"), "# Foreign\n\nQMD_WORKSPACE_MATCH FOREIGN_LEAK_TOKEN\n");
 
   const env = { ...process.env, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache };
@@ -98,17 +98,23 @@ test("workspace_search integrates with real qmd collections and falls back clean
     else process.env.XDG_CACHE_HOME = prevXdgCache;
   });
 
-  // BM25 mode hits workspace collection via qmd-search and never leaks foreign collection results.
-  const bm25 = await searchWorkspace(ws, { query: "QMD_WORKSPACE_MATCH", scope: "docs", mode: "bm25" });
-  assert.equal(bm25.engines.docs, "qmd-search");
-  assert.equal(bm25.total, 1);
-  assert.equal(bm25.matches[0].path, "knowledge/options.md");
+  // Default mode uses qmd (query or bm25 fallback), never leaks foreign collection results, and injects filesystem timestamps.
+  const qmdHit = await searchWorkspace(ws, { query: "QMD_WORKSPACE_MATCH", scope: "docs" });
+  assert.ok(qmdHit.summary.engines.docs === "qmd-query" || qmdHit.summary.engines.docs === "qmd-search");
+  assert.equal(qmdHit.docs.total, 1);
+  assert.equal(qmdHit.docs.items[0].path, "knowledge/options.md");
+  assert.ok(!Number.isNaN(Date.parse(qmdHit.docs.items[0].updatedAt)));
+
+  // Root-level files outside qmd sub-collections (e.g. AGENTS.md) are still surfaced alongside qmd hits.
+  const bothHit = await searchWorkspace(ws, { query: "BOTH_ROOT_AND_COL_TOKEN", scope: "docs" });
+  assert.ok(bothHit.docs.items.some(item => item.path === "knowledge/options.md"));
+  assert.ok(bothHit.docs.items.some(item => item.path === "AGENTS.md"));
 
   // Auto mode falls through to rg when qmd collections have 0 hits (e.g. root AGENTS.md outside collections).
-  const rootHit = await searchWorkspace(ws, { query: "ROOT_ONLY_FALLBACK_TOKEN", scope: "docs", mode: "auto" });
-  assert.equal(rootHit.total, 1);
-  assert.equal(rootHit.matches[0].path, "AGENTS.md");
-  assert.equal(rootHit.engines.docs, "rg");
+  const rootHit = await searchWorkspace(ws, { query: "ROOT_ONLY_FALLBACK_TOKEN", scope: "docs" });
+  assert.equal(rootHit.docs.total, 1);
+  assert.equal(rootHit.docs.items[0].path, "AGENTS.md");
+  assert.equal(rootHit.summary.engines.docs, "rg");
 
   // Auto mode falls through to node scan when qmd collections have 0 hits and rg is unavailable on PATH.
   const qmdPath = spawnSync("which", ["qmd"], { encoding: "utf8" }).stdout.trim();
@@ -120,10 +126,10 @@ test("workspace_search integrates with real qmd collections and falls back clean
     const prevPath = process.env.PATH;
     process.env.PATH = noRgBin;
     try {
-      const nodeHit = await searchWorkspace(ws, { query: "ROOT_ONLY_FALLBACK_TOKEN", scope: "docs", mode: "auto" });
-      assert.equal(nodeHit.total, 1);
-      assert.equal(nodeHit.matches[0].path, "AGENTS.md");
-      assert.equal(nodeHit.engines.docs, "node");
+      const nodeHit = await searchWorkspace(ws, { query: "ROOT_ONLY_FALLBACK_TOKEN", scope: "docs" });
+      assert.equal(nodeHit.docs.total, 1);
+      assert.equal(nodeHit.docs.items[0].path, "AGENTS.md");
+      assert.equal(nodeHit.summary.engines.docs, "node");
     } finally {
       if (prevPath === undefined) delete process.env.PATH;
       else process.env.PATH = prevPath;
@@ -131,8 +137,8 @@ test("workspace_search integrates with real qmd collections and falls back clean
   }
 
   // Exact mode uses rg directly.
-  const exact = await searchWorkspace(ws, { query: "QMD_WORKSPACE_MATCH", scope: "docs", mode: "exact" });
-  assert.equal(exact.engines.docs, "rg");
-  assert.equal(exact.total, 1);
-  assert.equal(exact.matches[0].path, "knowledge/options.md");
+  const exact = await searchWorkspace(ws, { query: "QMD_WORKSPACE_MATCH", scope: "docs", exact: true });
+  assert.equal(exact.summary.engines.docs, "rg");
+  assert.equal(exact.docs.total, 1);
+  assert.equal(exact.docs.items[0].path, "knowledge/options.md");
 });

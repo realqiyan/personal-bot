@@ -98,16 +98,17 @@ function scriptValue(result) {
 test("real codemode discovers Personal Bot and uses native CLI without initialization", async t => {
   const { session } = await host(t);
   const result = await runScript(session, "native-tools", `
-    const names = ALL_TOOLS.filter(tool => tool.name === "workspace_search").map(tool => tool.name).sort();
+    const names = ALL_TOOLS.filter(tool => tool.name === "workspace_search" || tool.name === "workspace_thread").map(tool => tool.name).sort();
     const namespace = await describeNamespace("pbot");
     const output = await tools.bash({ command: "printf '%s' 42" });
     const search = await tools.workspace_search({});
     return { names, namespace: namespace.name, search, output };
   `);
   const data = scriptValue(result);
-  assert.deepEqual(data.names, ["workspace_search"]);
+  assert.deepEqual(data.names, ["workspace_search", "workspace_thread"]);
   assert.equal(data.namespace, "pbot");
-  assert.equal(data.search.total, 0);
+  assert.equal(data.search.docs.total, 0);
+  assert.equal(data.search.conversations.totalSessions, 0);
   assert.ok(result.details.calls.every(call => call.status === "ok"));
 });
 
@@ -149,7 +150,8 @@ test("a coordinator can discover worker templates and pick up changes made by th
 
 test("remaining tool declarations and structured outputs match their contracts", async t => {
   const { session } = await host(t);
-  const tools = session.agent.state.tools.filter(t => t.name === "workspace_search");
+  const tools = session.agent.state.tools.filter(t => t.name === "workspace_search" || t.name === "workspace_thread");
+  assert.deepEqual(tools.map(t => t.name).sort(), ["workspace_search", "workspace_thread"]);
   for (const tool of JSON.parse(JSON.stringify(convertResponsesTools(tools)))) {
     assert.equal(tool.parameters.type, "object", tool.name);
     for (const keyword of ["anyOf", "oneOf", "allOf"]) assert.equal(tool.parameters[keyword], undefined);
@@ -157,7 +159,8 @@ test("remaining tool declarations and structured outputs match their contracts",
   const search = tools.find(t => t.name === "workspace_search");
   const found = await search.execute("search", {});
   assert.ok(schema(search.outputSchema)(found.structuredContent));
-  assert.equal(found.structuredContent.total, 0);
+  assert.equal(found.structuredContent.docs.total, 0);
+  assert.equal(found.structuredContent.conversations.totalSessions, 0);
   await assert.rejects(search.execute("bad-scope", { scope: "summary" }));
 });
 

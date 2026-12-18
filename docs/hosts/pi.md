@@ -1,6 +1,6 @@
 # Pi 使用指南
 
-Personal Bot 以 Pi 扩展形式接入 [Pi](https://pi.dev)，提供共享工作区资料、专业技能、工作区外写保护、`workspace_search` 工作区文档与消息归档检索，并通过 Pi 原生 `registerMcpServer` 自动挂载统一的跨 Harness 调度 MCP 服务（`worker_*`）。会话、模型、认证与外部 MCP 均由 Pi 管理。
+Personal Bot 以 Pi 扩展形式接入 [Pi](https://pi.dev)，提供共享工作区资料、专业技能、工作区外写保护、`workspace_search` 工作区文档与消息归档分组检索及 `workspace_thread` 对话分支回读，并通过 Pi 原生 `registerMcpServer` 自动挂载统一的跨 Harness 调度 MCP 服务（`worker_*`）。会话、模型、认证与外部 MCP 均由 Pi 管理。
 
 ## 安装与启用
 
@@ -31,7 +31,7 @@ pi
 
 已启用工作区向模型暴露：
 - **MCP 工具 `worker_*`**（`worker_create` / `worker_close` / `worker_send` / `worker_reply` / `worker_result` / `worker_discover`，在 `features.workers` 开启时通过 `pbot` MCP 服务自动注册，直连共享 `lib/extension/mcp.js`）：用于调度其他 ACP Harness，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
-- **原生工具 `workspace_search`**：统一检索工作区文档（自动适配 `qmd query` / `qmd search` / `rg`）与跨宿主消息归档 YAML，详见[搜索与消息归档](../guides/messages.md)。
+- **原生工具 `workspace_search` 与 `workspace_thread`**：统一分组检索工作区文档（自动适配 `qmd query` / `qmd search` / `rg`）与跨宿主消息归档 YAML，并按真实分支回读历史对话，详见[搜索与消息归档](../guides/messages.md)。
 
 未启用或配置损坏时，Personal Bot 保持完全静默，不弹出启动通知、不注入提示词、不注册技能与工具，也不挂载 MCP 服务；需要核对状态时手动执行 `/pbot status` 或 `pbot status`。
 

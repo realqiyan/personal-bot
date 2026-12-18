@@ -15,7 +15,7 @@
 | 需要 | 使用入口 |
 | --- | --- |
 | 运行项目脚本或第三方 CLI | 使用宿主提供的 shell、项目解释器与原生 CLI profile |
-| 搜索工作区文档与消息归档 | 通过统一工具 `workspace_search` 或 `pbot search` 查询，按路径和行号直接读取源文件。[搜索与消息归档指南](messages.md) |
+| 搜索工作区文档与消息归档 | 通过统一工具 `workspace_search`（或 `pbot search`）分组检索文档与历史对话，文档按路径和行号读取原文，历史对话按需用 `workspace_thread` 沿真实分支回读。[搜索与消息归档指南](messages.md) |
 | 委派给另一个 Harness | `worker_*` 工具。[跨 Harness 委派](cross-harness-workers.md) |
 | 共用供应商约定或操作方法 | 将数据口径写入 `providers/<id>/GUIDE.md`，工作区技能放在 `.pbot/skills/<name>/SKILL.md`。[模型上下文](../architecture/model-context.md) |
 | 限定执行权限 | 在实际工具、服务端、凭据或宿主沙箱中设置权限，任务范围和需要的人工确认由用户与协调者决定 |

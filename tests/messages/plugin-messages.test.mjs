@@ -163,22 +163,27 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
 
   const listedTools = (await mcp.request("tools/list")).result.tools.map(tool => tool.name);
   assert.ok(listedTools.includes("workspace_search"));
+  assert.ok(listedTools.includes("workspace_thread"));
   assert.equal(listedTools.some(name => name.startsWith("history_")), false);
   assert.equal(listedTools.includes("workspace_read"), false);
 
   const docHit = await mcp.call("workspace_search", { workspace, query: "WORKSPACE_DOC_FACT" });
   assert.equal(docHit.isError, false, docHit.text);
-  assert.equal(docHit.data.total, 1);
-  assert.equal(docHit.data.matches[0].kind, "doc");
-  assert.equal(docHit.data.matches[0].path, "knowledge/guide.md");
+  assert.equal(docHit.data.docs.total, 1);
+  assert.equal(docHit.data.docs.items[0].path, "knowledge/guide.md");
+  assert.ok(!Number.isNaN(Date.parse(docHit.data.docs.items[0].updatedAt)));
 
   const agyHit = await mcp.call("workspace_search", { workspace, host: "antigravity", query: "Antigravity 完整答复 4" });
   assert.equal(agyHit.isError, false, agyHit.text);
-  assert.equal(agyHit.data.total, 1);
-  assert.equal(agyHit.data.matches[0].kind, "exchange");
-  assert.match(agyHit.data.matches[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/antigravity-\d{2}-agy-conv-1\.yaml$/);
-  const yamlContent = await readFile(join(workspace, agyHit.data.matches[0].path), "utf8");
+  assert.equal(agyHit.data.conversations.totalSessions, 1);
+  assert.match(agyHit.data.conversations.items[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/antigravity-\d{2}-agy-conv-1\.yaml$/);
+  const yamlContent = await readFile(join(workspace, agyHit.data.conversations.items[0].path), "utf8");
   assert.ok(yamlContent.includes("Antigravity 完整答复 4"));
+
+  const agyThread = await mcp.call("workspace_thread", { workspace, id: agyHit.data.conversations.items[0].hits[0].id });
+  assert.equal(agyThread.isError, false, agyThread.text);
+  assert.equal(agyThread.data.id, agyHit.data.conversations.items[0].id);
+  assert.ok(agyThread.data.turns.some(turn => turn.isAnchor && turn.assistant?.includes("Antigravity 完整答复 4")));
 
   // features.messages: false disables recording and message results while docs remain searchable.
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { messages: false } }));
@@ -188,12 +193,14 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
   assert.equal(filesAfterDisable.length, 2);
   const stillDocHit = await mcp.call("workspace_search", { workspace, query: "WORKSPACE_DOC_FACT" });
   assert.equal(stillDocHit.isError, false);
-  assert.equal(stillDocHit.data.total, 1);
+  assert.equal(stillDocHit.data.docs.total, 1);
   const noMsgHit = await mcp.call("workspace_search", { workspace, query: "Antigravity 完整答复 4" });
   assert.equal(noMsgHit.isError, false);
-  assert.equal(noMsgHit.data.total, 0);
+  assert.equal(noMsgHit.data.conversations.totalSessions, 0);
+  const deniedThread = await mcp.call("workspace_thread", { workspace, id: agyHit.data.conversations.items[0].id });
+  assert.equal(deniedThread.isError, true);
 
-  // features.search: false denies workspace_search via MCP.
+  // features.search: false denies workspace_search and workspace_thread via MCP.
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { search: false } }));
   const denied = await mcp.call("workspace_search", { workspace });
   assert.equal(denied.isError, true);
@@ -214,11 +221,10 @@ test("CLI searches quoted and multiline text from a real hook and returns readab
   await hook;
 
   for (const query of ['"alpha"', "to\nline"]) {
-    const result = await cli("message", "search", query, "--mode", "exact");
-    assert.equal(result.total, 1, query);
-    assert.equal(result.matches[0].kind, "exchange");
-    assert.ok(result.matches[0].path.startsWith(".pbot/messages/"));
-    assert.match(result.matches[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/claude-\d{2}-s\.yaml$/);
+    const result = await cli("message", "search", query, "--exact");
+    assert.equal(result.conversations.totalSessions, 1, query);
+    assert.ok(result.conversations.items[0].path.startsWith(".pbot/messages/"));
+    assert.match(result.conversations.items[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/claude-\d{2}-s\.yaml$/);
   }
 });
 

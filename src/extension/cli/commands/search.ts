@@ -8,23 +8,22 @@ import { printJson, requireNonNegativeInt, resolveCliWorkspace, withSignals } fr
 import type { CliCommand } from "../types.js";
 
 const searchUsage = `用法：
-  pbot search [关键词] [--scope all|docs|messages] [--mode auto|hybrid|bm25|exact] [--path <前缀>] [--host <来源>] [--session-id <ID>] [--from <时间>] [--to <时间>] [--offset N] [--limit N]
+  pbot search [关键词] [--scope all|docs|messages] [--exact] [--path <前缀>] [--host <来源>] [--from <时间>] [--to <时间>] [--limit N]
 支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
 
 function parseSearchArgs(args: string[]): Record<string, unknown> {
   const string = { type: "string" } as const;
+  const boolean = { type: "boolean" } as const;
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
     options: {
       scope: string,
-      mode: string,
+      exact: boolean,
       path: string,
       host: string,
-      "session-id": string,
       from: string,
       to: string,
-      offset: string,
       limit: string,
     },
   });
@@ -32,12 +31,12 @@ function parseSearchArgs(args: string[]): Record<string, unknown> {
   const input: Record<string, unknown> = {};
   if (positionals.length) input.query = positionals[0];
   for (const [key, value] of Object.entries(values)) {
-    if (key === "offset" || key === "limit") {
-      input[key] = requireNonNegativeInt(value, "--" + key);
-    } else if (key === "session-id") {
-      input.sessionId = value;
+    if (key === "limit") {
+      input.limit = requireNonNegativeInt(value, "--limit");
     } else if (key === "path") {
       input.pathPrefix = value;
+    } else if (key === "exact") {
+      if (value) input.exact = true;
     } else {
       input[key] = value;
     }
@@ -47,7 +46,7 @@ function parseSearchArgs(args: string[]): Record<string, unknown> {
 
 export const searchCommand: CliCommand = {
   name: "search",
-  summary: "搜索工作区文档和跨宿主对话消息（自动适配 qmd、rg）",
+  summary: "搜索工作区文档和跨宿主对话消息（按 docs 与 conversations 分组返回）",
   usage: searchUsage,
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,

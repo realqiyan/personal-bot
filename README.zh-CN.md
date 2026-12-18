@@ -35,7 +35,7 @@ pbot status
 | 要做的事 | 从哪里开始 |
 | --- | --- |
 | 继续已有项目 | 在工作区根目录的 `AGENTS.md` 中按项目名称或常用称呼找到对应入口。未收录时，按主题或交付物名称搜索。 |
-| 查工作区文档或历史对话 | 各宿主统一调用 `workspace_search`（终端可用 `pbot search "评审决定"`），默认同时检索工作区文档（自动适配 `qmd query`、`qmd search`、`rg`）和 `.pbot/messages/` 对话消息 YAML，按返回的相对路径与行号直接读取原文。[搜索与消息](docs/guides/messages.md) |
+| 查工作区文档或历史对话 | 各宿主统一调用 `workspace_search`（终端可用 `pbot search "评审决定"`），按 `docs`（含文件系统创建与修改时间）和 `conversations`（按会话聚合、带命中角色、分支坐标与同分支后续轨迹）分组返回结果；需要核验后续演进或分叉时调用 `workspace_thread` 按真实分支回读。[搜索与消息](docs/guides/messages.md) |
 | 使用工作区共享的 MCP 工具 | Pi、dsh 直接调用宿主列出的工具。其他宿主用 `shared_tool_discover` 查服务，指定 `server` 查工具和参数，再用 `shared_tool_call` 调用。用 `pbot mcp list` 查看工作区登记的服务。[接入共享 MCP](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson) |
 | 共享可复用的操作步骤 | 把 Personal Bot 工作区技能保存在 `.pbot/skills/<名称>/SKILL.md`。项目交付物按对应项目的约定归档。[工作区技能与工具](docs/guides/capabilities.md) |
 

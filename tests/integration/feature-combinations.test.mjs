@@ -49,7 +49,10 @@ test("workspace feature combinations independently govern hook context, history 
 
     const tools = (await mcp.request("tools/list")).result.tools;
     for (const [prefix, enabled, count] of [
-      ["worker_", features.workers, 6], ["shared_tool_", features.mcp, 2], ["workspace_search", features.search, 1],
+      ["worker_", features.workers, 6],
+      ["shared_tool_", features.mcp, 2],
+      ["workspace_search", features.search, 1],
+      ["workspace_thread", features.search && features.messages, 1],
     ]) {
       assert.equal(tools.filter(tool => tool.name.startsWith(prefix)).length, enabled ? count : 0, config);
     }

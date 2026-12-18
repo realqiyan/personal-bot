@@ -6,7 +6,7 @@ import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
 import { dshAgentServices, dshResources, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
 import { registerDshFileEvents } from "./files.js";
 import { registerDshMessageEvents } from "./messages.js";
-import { registerDshSearchTool } from "../../../tools/search/dsh-tool.js";
+import { registerDshSearchTools } from "../../../tools/search/dsh-tool.js";
 import { requireThat } from "../../../common/validation.js";
 import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
@@ -49,7 +49,7 @@ export class DshWorkspace {
         }
         registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
         if (this.features.search) {
-          registerDshSearchTool(ctx, this.agent, this.root, this.features.messages, this.lifetime.signal, this.check);
+          registerDshSearchTools(ctx, this.agent, this.root, this.features.messages, this.lifetime.signal, this.check);
         }
         if (this.features.messages) {
           registerDshMessageEvents(ctx, this.agent, this.root);

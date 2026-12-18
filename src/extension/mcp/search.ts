@@ -1,7 +1,8 @@
 import { isMessageIdentifier, isOneOf, requireThat } from "../../common/validation.js";
-import { searchModes, searchPageLimits, searchScopes } from "../../model/search.js";
+import { searchGroupLimits, searchScopes, threadLimits, threadViews } from "../../model/search.js";
+import { readWorkspaceThread } from "../../services/search/conversation-thread.js";
 import { searchWorkspace } from "../../services/search/workspace-search.js";
-import { integerArgument, maxOffset, stringArgument } from "./tool-contract.js";
+import { booleanArgument, integerArgument, stringArgument } from "./tool-contract.js";
 
 function optionalQueryArgument(args: Record<string, unknown>): string | undefined {
   const value = args.query;
@@ -20,31 +21,54 @@ export async function callWorkspaceSearchTool(
   const query = optionalQueryArgument(args);
   const scope = stringArgument(args, "scope");
   if (scope !== undefined) requireThat(isOneOf(scope, searchScopes), `无效的 scope：${scope}（可选：${searchScopes.join("、")}）。`);
-  const mode = stringArgument(args, "mode");
-  if (mode !== undefined) requireThat(isOneOf(mode, searchModes), `无效的 mode：${mode}（可选：${searchModes.join("、")}）。`);
   const pathPrefix = stringArgument(args, "pathPrefix");
   const host = stringArgument(args, "host");
   if (host !== undefined) requireThat(isMessageIdentifier(host), `无效的 host：${host}（仅允许字母、数字、点、下划线和连字符）。`);
-  const sessionId = stringArgument(args, "sessionId");
   const from = stringArgument(args, "from");
   const to = stringArgument(args, "to");
-  const offset = integerArgument(args, "offset", 0, maxOffset) ?? 0;
-  const limit = integerArgument(args, "limit", 1, searchPageLimits.max) ?? searchPageLimits.default;
+  const exact = booleanArgument(args, "exact");
+  const limit = integerArgument(args, "limit", 1, searchGroupLimits.max);
 
   return searchWorkspace(
     root,
     {
       ...(query ? { query } : {}),
       ...(scope ? { scope } : {}),
-      ...(mode ? { mode } : {}),
       ...(pathPrefix ? { pathPrefix } : {}),
       ...(host ? { host } : {}),
-      ...(sessionId ? { sessionId } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
-      offset,
-      limit,
+      ...(exact !== undefined ? { exact } : {}),
+      ...(limit !== undefined ? { limit } : {}),
     },
     { includeMessages, ...(signal ? { signal } : {}) },
   );
+}
+
+export function callWorkspaceThreadTool(
+  root: string,
+  args: Record<string, unknown>,
+  includeMessages: boolean,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  requireThat(includeMessages, "当前工作区已停用消息归档功能（features.messages: false）。");
+  const id = stringArgument(args, "id", true);
+  const view = stringArgument(args, "view");
+  if (view !== undefined) requireThat(isOneOf(view, threadViews), `无效的 view：${view}（可选：${threadViews.join("、")}）。`);
+  const branch = integerArgument(args, "branch", 1, 10_000);
+  const before = integerArgument(args, "before", 0, threadLimits.maxBefore);
+  const after = integerArgument(args, "after", 0, threadLimits.maxAfter);
+  const fromTurn = integerArgument(args, "fromTurn", 1, 100_000);
+  const limit = integerArgument(args, "limit", 1, threadLimits.maxTurns);
+
+  return readWorkspaceThread(root, {
+    id,
+    ...(view ? { view } : {}),
+    ...(branch !== undefined ? { branch } : {}),
+    ...(before !== undefined ? { before } : {}),
+    ...(after !== undefined ? { after } : {}),
+    ...(fromTurn !== undefined ? { fromTurn } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  });
 }
