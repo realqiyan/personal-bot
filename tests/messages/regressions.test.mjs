@@ -168,7 +168,7 @@ test("migration prefers .yaml over .json for the same session, isolates corrupt 
   // Corrupt legacy file does not trigger a permanent startup migration notice.
   assert.equal(checkMessageMigrationNotice(root), undefined);
 
-  const migrated = new MessageFiles(join(root, ".pbot/messages"), "pi").read("20-pi-same-session");
+  const migrated = new MessageFiles(join(root, ".pbot/messages"), "pi").read("pi-20-same-session");
   assert.ok(migrated);
   assert.equal(migrated.name, "from-yaml");
   assert.deepEqual(migrated.exchanges[0].inputs, ["新 YAML 问题"]);
@@ -284,4 +284,64 @@ test("atomic YAML storage sanitizes lone UTF-16 surrogates via toWellFormed and 
   assert.ok(archive);
   assert.deepEqual(archive.exchanges[0].inputs, ["前置\uFFFD中段\uFFFD后置"]);
   assert.equal(archive.exchanges[0].assistant, "答复\uFFFD结束");
+});
+
+test("findBySessionId resolves truncated long session IDs and continues existing <dd>-<host>-<sessionId>.yaml archives", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-msg-id-compat-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const longSessionId = "session-" + "a".repeat(130);
+  await recordMessageCapture(root, "pi", {
+    kind: "input",
+    sessionId: longSessionId,
+    turnId: "t1",
+    text: "长 ID 第一问",
+    timestamp: "2026-12-19T00:00:00.000Z",
+  });
+  await recordMessageCapture(root, "pi", {
+    kind: "answer",
+    sessionId: longSessionId,
+    turnId: "t1",
+    assistantText: "长 ID 第一答",
+    completed: true,
+    timestamp: "2026-12-19T00:00:05.000Z",
+  });
+  const files = new MessageFiles(join(root, ".pbot/messages"), "pi");
+  const longArchive = files.findBySessionId("pi", longSessionId);
+  assert.ok(longArchive);
+  assert.ok(longArchive.id.startsWith("pi-19-"));
+  assert.ok(longArchive.id.length <= 128);
+  assert.equal(longArchive.exchanges.length, 1);
+
+  // Existing <dd>-<host>-<sessionId>.yaml archive continues appending to the same file without duplicating.
+  await mkdir(join(root, ".pbot/messages/2026/12"), { recursive: true });
+  await writeFile(join(root, ".pbot/messages/2026/12/18-pi-legacy-order.yaml"), [
+    "host: pi",
+    "id: 18-pi-legacy-order",
+    "sessionId: legacy-order",
+    'name: ""',
+    "exchanges:",
+    "  - id: 18-pi-legacy-order:0:pi:turn:t1",
+    "    entryIds:",
+    "      - pi:turn:t1",
+    "    inputs:",
+    "      - 旧顺序提问",
+    "    assistant: 旧顺序回答",
+    '    from: "2026-12-18T10:00:00.000Z"',
+    '    to: "2026-12-18T10:00:05.000Z"',
+    "    completed: true",
+    "branches:",
+    "  - - 18-pi-legacy-order:0:pi:turn:t1",
+  ].join("\n") + "\n");
+  await recordMessageCapture(root, "pi", {
+    kind: "input",
+    sessionId: "legacy-order",
+    turnId: "t2",
+    text: "续写提问",
+    timestamp: "2026-12-19T00:10:00.000Z",
+  });
+  const continued = files.findBySessionId("pi", "legacy-order");
+  assert.ok(continued);
+  assert.equal(continued.id, "18-pi-legacy-order");
+  assert.equal(continued.exchanges.length, 2);
 });

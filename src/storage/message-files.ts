@@ -96,13 +96,13 @@ function safeSessionSlug(sessionId: string): string {
   return `${cleaned}-${hash}`;
 }
 
-/** Build the canonical archive ID / filename stem: `<dd>-<host>-<sessionId>` (or `<host>-<sessionId>` if undated). */
+/** Build the canonical archive ID / filename stem: `<host>-<dd>-<sessionId>` (or `<host>-<sessionId>` if undated). */
 export function messageArchiveId(host: MessageHost, sessionId: string, timestamp?: string): string {
   requireThat(isMessageIdentifier(host), "消息来源无效。");
   requireThat(sessionId.length > 0, "会话 ID 不能为空。");
   const { day } = messageDateParts(timestamp);
   const slug = safeSessionSlug(sessionId);
-  const prefix = day ? `${day}-${host}-` : `${host}-`;
+  const prefix = day ? `${host}-${day}-` : `${host}-`;
   const candidate = prefix + slug;
   if (candidate.length <= 128) return fileId(candidate);
   const hash = createHash("sha256").update(sessionId).digest("hex").slice(0, 12);
@@ -244,7 +244,7 @@ export interface LegacyMessageInventory {
 
 export interface LocatedMessageArchive {
   archive: MessageArchive;
-  /** Relative path under `.pbot/messages/`, e.g. `2026/12/18-pi-<sessionId>.yaml`. */
+  /** Relative path under `.pbot/messages/`, e.g. `2026/12/pi-18-<sessionId>.yaml`. */
   relPath: string;
 }
 
@@ -503,7 +503,9 @@ export class MessageFiles {
     if (!sharedDirectory(this.directory)) return undefined;
     const slug = safeSessionSlug(sessionId);
     const hash = createHash("sha256").update(sessionId).digest("hex").slice(0, 12);
-    const exactSuffix = `-${host}-${slug}.yaml`;
+    const hostPrefix = `${host}-`;
+    const slugSuffix = `-${slug}.yaml`;
+    const legacySuffix = `-${host}-${slug}.yaml`;
     const undatedName = `${host}-${slug}.yaml`;
     const files = listBucketFiles(this.directory, ".yaml");
     const candidates: string[] = [];
@@ -511,8 +513,9 @@ export class MessageFiles {
       const name = basename(rel);
       if (
         name === undatedName ||
-        name.endsWith(exactSuffix) ||
-        (name.includes(`${host}-`) && name.endsWith(`-${hash}.yaml`))
+        (name.startsWith(hostPrefix) && (name.endsWith(slugSuffix) || name.endsWith(`-${hash}.yaml`))) ||
+        name.endsWith(legacySuffix) ||
+        (name.includes(hostPrefix) && name.endsWith(`-${hash}.yaml`))
       ) {
         candidates.push(rel);
       }

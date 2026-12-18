@@ -120,7 +120,7 @@ export function legacyRawArchive(value: unknown): MessageArchive {
   });
 }
 
-/** Re-key an archive and its exchange/branch IDs to a new canonical `<dd>-<host>-<sessionId>` id. */
+/** Re-key an archive and its exchange/branch IDs to a new canonical `<host>-<dd>-<sessionId>` id. */
 export function rekeyMessageArchive(archive: MessageArchive, nextId: string): MessageArchive {
   fileId(nextId);
   if (archive.id === nextId) return archive;

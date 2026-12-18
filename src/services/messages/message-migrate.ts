@@ -44,7 +44,7 @@ export function inspectWorkspaceMessages(root: string): MessageStatus {
 
 /**
  * Explicitly migrate legacy `.pbot/history/raw/**.{json,yaml}` archives into
- * `.pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml`.
+ * `.pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml`.
  * Never deletes legacy source files, never modifies `.pbot/config.json`, and never overwrites existing destinations.
  */
 export function migrateWorkspaceMessages(root: string, options: MigrateMessagesOptions = {}): MessageMigrationReport {

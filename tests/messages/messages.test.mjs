@@ -15,7 +15,7 @@ import { readWorkspaceConfig, workspaceSearchConfig } from "../../dist/services/
 import { MessageFiles } from "../../dist/storage/message-files.js";
 import { splitLegacyExchangeText } from "../../dist/storage/message-format.js";
 
-test("messages store structured inputs and assistant fields in .pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml", async t => {
+test("messages store structured inputs and assistant fields in .pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-messages-yaml-")));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -45,14 +45,14 @@ test("messages store structured inputs and assistant fields in .pbot/messages/<y
   const files = new MessageFiles(join(root, ".pbot/messages"), "pi");
   const [archive] = files.list();
   assert.ok(archive);
-  assert.equal(archive.id, "27-pi-sess-a");
+  assert.equal(archive.id, "pi-27-sess-a");
   assert.equal(archive.exchanges.length, 1);
   assert.deepEqual(archive.exchanges[0].inputs, ["第一行问题\n第二行补充说明", "追加约束：不要单行转义"]);
   assert.equal(archive.exchanges[0].assistant, "结论第一段。\n\n结论第二段含 `code` 与关键标记 YAML_SENTINEL。");
 
   const bucketDir = join(root, ".pbot/messages/2026/11");
   const names = await readdir(bucketDir);
-  assert.deepEqual(names, ["27-pi-sess-a.yaml"]);
+  assert.deepEqual(names, ["pi-27-sess-a.yaml"]);
 
   const yamlText = await readFile(join(bucketDir, names[0]), "utf8");
   assert.equal(yamlText.includes("用户："), false);
@@ -61,7 +61,7 @@ test("messages store structured inputs and assistant fields in .pbot/messages/<y
   assert.ok(yamlText.includes("第一行问题\n"));
   assert.ok(yamlText.includes("结论第二段含 `code` 与关键标记 YAML_SENTINEL。"));
 
-  // Next-day turn in the same session stays in the original <dd>-<host>-<sessionId>.yaml file.
+  // Next-day turn in the same session stays in the original <host>-<dd>-<sessionId>.yaml file.
   await recordMessageCapture(root, "pi", {
     kind: "input",
     sessionId: "sess-a",
@@ -69,8 +69,8 @@ test("messages store structured inputs and assistant fields in .pbot/messages/<y
     text: "次日继续追问",
     timestamp: "2026-11-28T09:00:00.000Z",
   });
-  assert.deepEqual(await readdir(bucketDir), ["27-pi-sess-a.yaml"]);
-  assert.equal(files.read("27-pi-sess-a")?.exchanges.length, 2);
+  assert.deepEqual(await readdir(bucketDir), ["pi-27-sess-a.yaml"]);
+  assert.equal(files.read("pi-27-sess-a")?.exchanges.length, 2);
 
   const status = inspectWorkspaceMessages(root);
   assert.equal(status.count, 1);
@@ -96,7 +96,7 @@ test("splitLegacyExchangeText splits 0.4 user/assistant markers cleanly across e
   });
 });
 
-test("migrate converts legacy .pbot/history/raw JSON into .pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml", async t => {
+test("migrate converts legacy .pbot/history/raw JSON into .pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-messages-migrate-")));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -179,14 +179,14 @@ test("migrate converts legacy .pbot/history/raw JSON into .pbot/messages/<yyyy>/
   assert.deepEqual(repeat.skipped, []);
   assert.deepEqual(repeat.errors, []);
 
-  assert.deepEqual(await readdir(join(root, ".pbot/messages/2026/10")), ["15-pi-s-monthly.yaml"]);
-  assert.deepEqual(await readdir(join(root, ".pbot/messages/2026/11")), ["02-dsh-s-flat.yaml"]);
+  assert.deepEqual(await readdir(join(root, ".pbot/messages/2026/10")), ["pi-15-s-monthly.yaml"]);
+  assert.deepEqual(await readdir(join(root, ".pbot/messages/2026/11")), ["dsh-02-s-flat.yaml"]);
 
   const files = new MessageFiles(join(root, ".pbot/messages"), "pi");
-  const converted = files.read("15-pi-s-monthly");
+  const converted = files.read("pi-15-s-monthly");
   assert.ok(converted);
-  assert.equal(converted.id, "15-pi-s-monthly");
-  assert.equal(converted.exchanges[0].id, "15-pi-s-monthly:0:e1");
+  assert.equal(converted.id, "pi-15-s-monthly");
+  assert.equal(converted.exchanges[0].id, "pi-15-s-monthly:0:e1");
   assert.deepEqual(converted.exchanges[0].inputs, ["第一问", "追问"]);
   assert.equal(converted.exchanges[0].assistant, "旧版回答\n第二行");
 });
@@ -247,7 +247,7 @@ test("workspace_search searches workspace docs and .pbot/messages YAML together,
   assert.ok(combined.matches.some(m => m.kind === "doc" && m.path === "knowledge/options/wheel.md" && m.line === 4));
   const msgHit = combined.matches.find(m => m.kind === "exchange");
   assert.ok(msgHit);
-  assert.equal(msgHit.path, ".pbot/messages/2026/10/31-pi-cross-month.yaml");
+  assert.equal(msgHit.path, ".pbot/messages/2026/10/pi-31-cross-month.yaml");
   assert.ok(typeof msgHit.line === "number" && msgHit.line > 1);
   const yamlLines = (await readFile(join(root, msgHit.path), "utf8")).split(/\r?\n/);
   assert.ok(yamlLines[msgHit.line - 1].includes("SHARED_TOPIC_TOKEN"));
@@ -263,7 +263,7 @@ test("workspace_search searches workspace docs and .pbot/messages YAML together,
   assert.equal(hostFiltered.total, 1);
   assert.equal(hostFiltered.matches[0].kind, "exchange");
   assert.equal(hostFiltered.matches[0].host, "claude");
-  assert.equal(hostFiltered.matches[0].path, ".pbot/messages/2026/11/05-claude-nov-sess.yaml");
+  assert.equal(hostFiltered.matches[0].path, ".pbot/messages/2026/11/claude-05-nov-sess.yaml");
 
   // Multi-token AND match in auto mode vs exact mode.
   const multiToken = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN 补充多行说明", scope: "messages" });

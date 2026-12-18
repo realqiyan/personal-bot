@@ -171,7 +171,7 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 ```
 
 - `search.engine` 可选 `"auto"`（默认，工作区文档优先 `qmd query` 并自动降级 `qmd search` / `rg` / Node）、`"qmd"` 或 `"rg"`（跳过 `qmd` 直接用 `rg`）。`search.qmdIndex` 用于指定非默认 `qmd` 索引名。
-- 对话消息固定按 UTC 路径存入 `.pbot/messages/<yyyy>/<mm>/<dd>-<宿主>-<sessionId>.yaml`。已有旧版 `.pbot/history/raw/` 归档可手工执行 `pbot message migrate` 迁移，不会自动修改配置文件或静默迁移数据。
+- 对话消息固定按 UTC 路径存入 `.pbot/messages/<yyyy>/<mm>/<宿主>-<dd>-<sessionId>.yaml`。已有旧版 `.pbot/history/raw/` 归档可手工执行 `pbot message migrate` 迁移，不会自动修改配置文件或静默迁移数据。
 
 ## 手工修改生效方式
 

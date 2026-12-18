@@ -6,7 +6,7 @@
 
 [采集服务](../../src/services/messages/message-capture.ts)接受三种观察。输入与回复携带宿主和原生会话 ID，可附原生回合 ID。服务优先用回合 ID 关联追加输入、纯附件输入和最终回复。缺少回合 ID 时，回复关联最近未完成的输入，续跑回复直接更新已有 `assistant` 字段。会话快照直接传入原生消息 ID、结构化问答和已知分支。
 
-[索引](../../src/services/messages/message-index.ts)为同一宿主、同一原生会话生成并保留稳定的归档 ID（`<dd>-<host>-<sessionId>`，无时间时为 `<host>-<sessionId>`）。每条问答以最后一个原生条目识别，分支数组保存已观察的顺序。后续快照扩展已有分支，适配器可指出被完整问答取代的未完成条目。Antigravity 仅能提供最后一次输入时，先记录为未完成观察。取得 transcript 后，按上次已知原生回合的位置和新增输入的次序核对这些观察，仅替换对应条目。相同问题的不同原生回合保留各自的 ID。每条问答将用户输入（`inputs: string[]`）与助手回答（`assistant?: string`）拆分为独立字段，另存起止时间及完成状态。
+[索引](../../src/services/messages/message-index.ts)为同一宿主、同一原生会话生成并保留稳定的归档 ID（`<host>-<dd>-<sessionId>`，无时间时为 `<host>-<sessionId>`）。每条问答以最后一个原生条目识别，分支数组保存已观察的顺序。后续快照扩展已有分支，适配器可指出被完整问答取代的未完成条目。Antigravity 仅能提供最后一次输入时，先记录为未完成观察。取得 transcript 后，按上次已知原生回合的位置和新增输入的次序核对这些观察，仅替换对应条目。相同问题的不同原生回合保留各自的 ID。每条问答将用户输入（`inputs: string[]`）与助手回答（`assistant?: string`）拆分为独立字段，另存起止时间及完成状态。
 
 ## 文件归属与存储路径
 
@@ -14,9 +14,9 @@
 
 | 记录 | 相对 `.pbot/messages/` 的路径 | 归属 |
 | --- | --- | --- |
-| 对话消息归档 | `<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml` | 每个宿主写自己的主会话问答，跨日或跨月追加仍用原文件 |
+| 对话消息归档 | `<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml` | 每个宿主写自己的主会话问答，跨日或跨月追加仍用原文件 |
 
-归档按最早有效输入时间选择 UTC `<yyyy>/<mm>` 目录与 `<dd>` 日期前缀，缺少时间时使用 `unknown/<host>-<sessionId>.yaml`。用户显式执行迁移时，服务在迁移锁内逐项校验来源，将旧版 `.pbot/history/raw/` 中的 `.json`/`.yaml` 无损拆分并重命名写入 `.pbot/messages/` 目标路径；迁移只做复制写入、不删除原文件，重复执行保持幂等，遇到目标同名但归属不同的文件时跳过。[迁移实现](../../src/services/messages/message-migrate.ts)
+归档按最早有效输入时间选择 UTC `<yyyy>/<mm>` 目录与 `<dd>` 日期段，缺少时间时使用 `unknown/<host>-<sessionId>.yaml`。用户显式执行迁移时，服务在迁移锁内逐项校验来源，将旧版 `.pbot/history/raw/` 中的 `.json`/`.yaml` 无损拆分并重命名写入 `.pbot/messages/` 目标路径；迁移只做复制写入、不删除原文件，重复执行保持幂等，遇到目标同名但归属不同的文件时跳过。[迁移实现](../../src/services/messages/message-migrate.ts)
 
 ## 工作区统一搜索
 

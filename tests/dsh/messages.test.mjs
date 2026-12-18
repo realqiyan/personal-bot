@@ -63,7 +63,7 @@ test("dsh records root-session YAML messages and exposes /pbot search, /pbot mes
 
   const msgNames = (await readdir(join(root, ".pbot/messages"), { recursive: true })).filter(name => name.endsWith(".yaml"));
   assert.equal(msgNames.length, 1);
-  assert.ok(msgNames[0].includes("-dsh-"));
+  assert.ok(msgNames[0].includes("/dsh-"));
 
   const signal = new AbortController().signal;
   const runCmd = async command => {

@@ -1,6 +1,6 @@
 # 工作区搜索与对话消息
 
-在已启用的工作区中，Pi、dsh、Claude Code、Antigravity、Codex 和 Qoder CLI 会把主会话问答以可读的多行 YAML 归档到 `.pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml`（用户输入与助手回答分别存于独立字段 `inputs` 与 `assistant`），并与工作区知识文档一起通过统一的 `workspace_search` 检索。`features.messages: false` 停用消息采集与消息检索；`features.search: false` 停用 `workspace_search` 工具与 `pbot search` 命令。[工作区配置](workspace-configuration.md)
+在已启用的工作区中，Pi、dsh、Claude Code、Antigravity、Codex 和 Qoder CLI 会把主会话问答以可读的多行 YAML 归档到 `.pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml`（用户输入与助手回答分别存于独立字段 `inputs` 与 `assistant`），并与工作区知识文档一起通过统一的 `workspace_search` 检索。`features.messages: false` 停用消息采集与消息检索；`features.search: false` 停用 `workspace_search` 工具与 `pbot search` 命令。[工作区配置](workspace-configuration.md)
 
 ## 搜索工作区文档与消息
 
@@ -34,4 +34,4 @@ pbot message migrate --dry-run
 pbot message migrate
 ```
 
-迁移会把旧 `.pbot/history/raw/` 中的 `.json`/`.yaml`（拆分 `用户：\n` / `助手：\n` 为结构化 `inputs` 与 `assistant` 字段）转换为 `.pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml`，且不删除任何源文件；已迁移过的会话再次执行迁移会自动跳过（幂等），遇到目标同名但归属不同的文件时跳过并报告冲突。架构与数据契约见[消息归档与工作区搜索设计](../architecture/messages.md)。
+迁移会把旧 `.pbot/history/raw/` 中的 `.json`/`.yaml`（拆分 `用户：\n` / `助手：\n` 为结构化 `inputs` 与 `assistant` 字段）转换为 `.pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml`，且不删除任何源文件；已迁移过的会话再次执行迁移会自动跳过（幂等），遇到目标同名但归属不同的文件时跳过并报告冲突。架构与数据契约见[消息归档与工作区搜索设计](../architecture/messages.md)。

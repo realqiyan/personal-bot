@@ -141,8 +141,8 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
   assert.equal(searchWorkspaceMessages(workspace, { host: "antigravity", query: "Antigravity 问题 1" }).total, 1);
 
   const msgFiles = await readdir(join(workspace, ".pbot/messages"), { recursive: true });
-  assert.equal(msgFiles.filter(name => name.includes("-claude-claude-sess-1.yaml")).length, 1);
-  assert.equal(msgFiles.filter(name => name.includes("-antigravity-agy-conv-1.yaml")).length, 1);
+  assert.equal(msgFiles.filter(name => /(?:^|\/)claude-\d{2}-claude-sess-1\.yaml$/.test(name)).length, 1);
+  assert.equal(msgFiles.filter(name => /(?:^|\/)antigravity-\d{2}-agy-conv-1\.yaml$/.test(name)).length, 1);
   assert.equal(inspectWorkspaceMessages(workspace).count, 2);
 
   assert.equal(searchWorkspaceMessages(workspace, { host: "claude" }).total, 1);
@@ -176,7 +176,7 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
   assert.equal(agyHit.isError, false, agyHit.text);
   assert.equal(agyHit.data.total, 1);
   assert.equal(agyHit.data.matches[0].kind, "exchange");
-  assert.ok(agyHit.data.matches[0].path.includes("-antigravity-agy-conv-1.yaml"));
+  assert.match(agyHit.data.matches[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/antigravity-\d{2}-agy-conv-1\.yaml$/);
   const yamlContent = await readFile(join(workspace, agyHit.data.matches[0].path), "utf8");
   assert.ok(yamlContent.includes("Antigravity 完整答复 4"));
 
@@ -218,7 +218,7 @@ test("CLI searches quoted and multiline text from a real hook and returns readab
     assert.equal(result.total, 1, query);
     assert.equal(result.matches[0].kind, "exchange");
     assert.ok(result.matches[0].path.startsWith(".pbot/messages/"));
-    assert.ok(result.matches[0].path.endsWith("-claude-s.yaml"));
+    assert.match(result.matches[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/claude-\d{2}-s\.yaml$/);
   }
 });
 
