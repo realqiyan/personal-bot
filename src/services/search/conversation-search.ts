@@ -11,6 +11,8 @@ import { instant, timeBounds } from "../messages/message-window.js";
 import { projectTimeline, type Timeline } from "./conversation-timeline.js";
 import { analyzeLexicalQuery } from "./lexical.js";
 
+const pagePreviewChars = 3_600;
+
 /** One corpus per request. Candidate engines see only the projected exchanges that thread can read. */
 export function createConversationSearchSource(
   backend: MessageSearchBackend = conversationBackend,
@@ -80,7 +82,9 @@ export function createConversationSearchSource(
       for (const session of selected) {
         for (const warning of session.timeline.warnings) warnings.add(warning);
       }
-      const items = selected.map(session => presentSession(session, join(realRoot, session.path), context, exact));
+      // Share space for optional context after the primary hit, reply and branch tip.
+      const allowance = Math.floor(pagePreviewChars / Math.max(1, selected.length));
+      const items = selected.map(session => presentSession(session, join(realRoot, session.path), context, exact, allowance));
       const next = sessionOffset + items.length;
       const truncated = sessions.length > items.length || items.some(item =>
         item.omittedMatches > 0 || item.branches > item.timelines.filter(t => t.branch > 0).length ||

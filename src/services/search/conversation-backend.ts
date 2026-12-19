@@ -2,7 +2,7 @@ import type { MessageArchive } from "../../model/message.js";
 import type {
   ConversationHitSpeaker, MessageBackendCandidate, MessageSearchBackend, MessageSearchBackendRequest,
 } from "../../model/search.js";
-import { analyzeLexicalQuery, scoreTextMatch, type LexicalQuery } from "./lexical.js";
+import { analyzeLexicalQuery, lexicalRankWeight, scoreTextMatch, type LexicalQuery } from "./lexical.js";
 import { inputTime, instant, type Exchange } from "../messages/message-window.js";
 
 type Match = MessageBackendCandidate & { direct: boolean };
@@ -26,7 +26,10 @@ function evaluate(archive: MessageArchive, exchange: Exchange, lexical: LexicalQ
   const combined = lexical.exact
     ? userMatch ?? assistant
     : scoreTextMatch([...exchange.inputs, exchange.assistant ?? ""].join("\n").toLowerCase(), lexical);
-  const score = combined.score * (userMatch ? 1.25 : assistant.matched ? 0.65 : 1);
+  // Use the strongest independent input, even when the answer is a long
+  // list that happens to cover additional words.
+  const userScore = inputs.reduce((best, part) => part.matched ? Math.max(best, part.score) : best, 0);
+  const score = Math.max(userScore * 1.25, combined.score * (assistant.matched ? 0.65 : 1));
   return {
     archiveId: archive.id,
     exchangeId: exchange.id,
@@ -66,13 +69,14 @@ function lexicalMatches(archive: MessageArchive, lexical: LexicalQuery): Message
 
 function fuse(request: MessageSearchBackendRequest, lexical: MessageBackendCandidate[], vector: MessageBackendCandidate[]) {
   const scores = new Map<string, MessageBackendCandidate>();
-  for (const [list, weight] of [[lexical, 1.1], [vector, 1]] as const) {
+  for (const list of [lexical, vector]) {
     const sorted = list.sort((a, b) => b.score - a.score || a.exchangeId.localeCompare(b.exchangeId));
     let rank = 1;
     for (const [index, item] of sorted.entries()) {
       if (item.score !== sorted[index - 1]?.score) rank = index + 1;
       const key = item.archiveId + "\0" + item.exchangeId;
       const previous = scores.get(key);
+      const weight = list === lexical ? lexicalRankWeight(item.score) : 1;
       const score = (previous?.score ?? 0) + weight * 30 / (60 + rank);
       scores.set(key, { ...(previous ?? item), score: Number(score.toFixed(4)) });
     }

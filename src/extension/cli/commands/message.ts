@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { threadLimits } from "../../../model/search.js";
+import { jsonRows, object } from "../../../common/json.js";
 import { requireThat } from "../../../common/validation.js";
 import { parseMessageCommand, type ParsedMessageCommand } from "../../messages/command.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
@@ -10,9 +11,9 @@ import type { CliCommand } from "../types.js";
 const messageUsage = `用法
   pbot message status
   pbot message migrate [--dry-run]
-  pbot message search [关键词或问题] [--exact] [--host <宿主>] [--from <时间>] [--to <时间>]
+  pbot message search [关键词或问题] [--exact] [--full] [--host <宿主>] [--from <时间>] [--to <时间>]
                       [--session-offset N] [--limit N]
-  pbot message thread <会话或轮次 ID> [选项]
+  pbot message thread <会话或轮次 ID | read 或 next 的 JSON> [选项]
 
 归档管理
   status                     查看已归档会话数与待迁移的旧记录。
@@ -30,7 +31,7 @@ const messageUsage = `用法
   --from <时间> --to <时间>  限定时间范围（含），轮次在该范围内从 1 起算；纯日期仅到 UTC 00:00，含当天请写完整时间。
   --expected-turn-id <ID>    按 read 或 next 续读时原样传入，手动跳页时省略。
 
-按搜索结果的 read 或上页的 next 续读时，保留分支与时间范围，将 fromTurn 写成 --from-turn，expectedTurnId 写成 --expected-turn-id。
+可直接粘贴单引号包裹的 read 或 next 对象。只看用户输入时加 --view user_only。
 示例（将 ID 换成搜索结果中的值）
   pbot message thread pi-19-example --view user_only --from-turn 4 --limit 5
   pbot message thread pi-19-example:0:e7 --before 2 --after 3
@@ -48,6 +49,7 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
       allowPositionals: true,
       options: {
         exact: boolean,
+        full: boolean,
         host: string,
         from: string,
         to: string,
@@ -89,7 +91,9 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
       },
     });
     requireThat(positionals.length === 1, messageUsage);
-    const input: Record<string, unknown> = { id: positionals[0] };
+    const value = positionals[0]!;
+    const input: unknown = value.trimStart().startsWith("{") ? JSON.parse(value) : { id: value };
+    requireThat(object(input), messageUsage);
     for (const [key, value] of Object.entries(values)) {
       if (key === "branch" || key === "before" || key === "after" || key === "limit") {
         input[key] = requireNonNegativeInt(value, "--" + key);
@@ -140,7 +144,8 @@ export const messageCommand: CliCommand = {
     );
     if (!outcome.ok) return outcome.exitCode;
     const result = outcome.value;
-    printJson(result, ctx.json);
+    if (command.kind === "search" && !ctx.json) console.log(jsonRows(result));
+    else printJson(result, ctx.json);
     if ("errors" in result && (result.errors.length || result.skipped.length)) return 1;
     return 0;
   },

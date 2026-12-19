@@ -86,7 +86,7 @@ test("workspace CLI binds roots, searches docs and raw archives, and migrates on
   await writeFile(join(workspace, "projects/note.md"), `# Note\n\nContains ${query}\n`);
   await recordMessageCapture(workspace, "codex", { kind: "input", sessionId: "thread", text: query });
   await recordMessageCapture(workspace, "codex", { kind: "answer", sessionId: "thread", assistantText: "done", completed: true });
-  const search = await call("message", "search", query, "--host", "codex", "--limit", "1");
+  const search = await call("message", "search", query, "--host", "codex", "--limit", "1", "--full");
   assert.equal(search.conversations.totalSessions, 1);
   assert.ok(search.conversations.items[0].path.startsWith(".pbot/messages/"));
   assert.ok(search.conversations.items[0].path.endsWith(".yaml"));

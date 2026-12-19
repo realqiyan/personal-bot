@@ -311,7 +311,10 @@ test("multi-branch shared prefix never mixes sibling branches and omitted ranges
   assert.equal(timeline.turns.some(f => f.snippet.includes("方案甲")), false);
   assert.equal(timeline.gaps.length, 1);
   assert.equal(search.conversations.truncated, true);
-  assert.equal(readWorkspaceThread(root, timeline.read).turns.length, 9);
+  const first = readWorkspaceThread(root, timeline.read);
+  assert.equal(first.turns.at(-1).turn, timeline.gaps[0].fromTurn - 1);
+  const rest = readWorkspaceThread(root, first.next);
+  assert.deepEqual([...first.turns, ...rest.turns].map(turn => turn.turn), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
   // Reading branch 1 explicitly stays strictly on branch A and reports divergence point.
   const threadA = readWorkspaceThread(root, { id: item.timelines[0].turns[0].id, branch: 1 });
@@ -418,4 +421,34 @@ test("createWorkspaceSearch supports pluggable custom sources and custom convers
   assert.equal(result.summary.engines.docs, "node");
   assert.equal(result.summary.engines.messages, "lexical");
   assert.deepEqual(result.summary.warnings, ["custom backend notice"]);
+});
+
+test("nearby terms outrank scattered mentions, and the preview locates the strongest line", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-search-span-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
+  const scattered = "Orion\nrelease\nchecklist";
+  await writeFile(join(root, "a.md"), scattered);
+  await writeFile(join(root, "b.md"), "Orion " + "x".repeat(320) + " release checklist");
+  await writeFile(join(root, "c.md"), "# Runbook\n" + scattered + "\nOrion: release checklist [manual](https://example.org/manual)");
+  for (const [sessionId, answer] of [["list", scattered], ["near", "Orion: release checklist"]]) {
+    saveSession(root, "pi", { sessionId, name: "", branches: [[{
+      entryIds: ["request"], inputs: ["Check the steps"], assistant: answer, completed: true,
+      from: "2026-12-01T09:00:00Z", to: "2026-12-01T09:01:00Z",
+    }]] });
+  }
+  const result = await searchWorkspace(root, { query: "Orion release checklist", limit: 1 });
+  assert.equal(result.docs.total, 3);
+  const [doc] = result.docs.items;
+  assert.equal(doc.path, "c.md");
+  assert.equal(doc.line, 5);
+  assert.equal(doc.snippet, "Orion: release checklist manual");
+  assert.equal(result.conversations.items[0].id, "pi-01-near");
+  const label = await searchWorkspace(root, { query: "manual" });
+  assert.equal(label.docs.items[0].snippet, "Orion: release checklist manual");
+  const destination = await searchWorkspace(root, { query: "example.org" });
+  assert.ok(destination.docs.items[0].snippet.includes("example.org"));
+  const literal = await searchWorkspace(root, { query: "example.org/manual", exact: true });
+  assert.ok(literal.docs.items[0].snippet.includes("example.org/manual"));
 });

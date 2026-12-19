@@ -92,7 +92,7 @@ test("dsh records root-session YAML messages and exposes /pbot search, /pbot mes
   assert.equal(docSearch.docs.total, 1);
   assert.equal(docSearch.docs.items[0].path, "knowledge/notes.md");
 
-  const searchResult = await runCmd('/pbot message {"query":"请记录这条 dsh 对话"}');
+  const searchResult = await runCmd('/pbot message {"query":"请记录这条 dsh 对话","full":true}');
   assert.equal(searchResult.conversations.totalSessions, 1);
   assert.ok(searchResult.conversations.items[0].path.startsWith(".pbot/messages/"));
   assert.ok(searchResult.conversations.items[0].path.endsWith(".yaml"));

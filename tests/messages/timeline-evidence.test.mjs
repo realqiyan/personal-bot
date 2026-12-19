@@ -84,7 +84,13 @@ test("long timelines reserve the latest user hit and cover every skipped turn th
       for (let i = gap.fromTurn; i <= gap.toTurn; i++) covered.push(i);
     }
     assert.deepEqual(covered.sort((a, b) => a - b), turns.slice(0, 63).map((_, i) => i + 1));
-    const page = readWorkspaceThread(root, { ...timeline.read, view: "user_only" });
+    const focused = readWorkspaceThread(root, timeline.read);
+    assert.ok(focused.turns.some(turn => turn.turn === 52));
+    assert.equal(focused.turns[0].id, timeline.read.expectedTurnId);
+    assert.equal(focused.hasMoreBefore, true);
+    const page = readWorkspaceThread(root, {
+      ...timeline.read, view: "user_only", fromTurn: 1, expectedTurnId: undefined, limit: undefined,
+    });
     assert.ok(validThread(page));
     assert.equal(page.turns.length, 50);
     assert.deepEqual(page.next, { ...timeline.read, view: "user_only", fromTurn: 51, expectedTurnId: page.next.expectedTurnId, limit: 50 });
@@ -183,7 +189,7 @@ test("same-turn steering is separately dated and cannot leak across event cutoff
   const client = new McpClient(child);
   t.after(() => client.close());
   await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "timeline", version: "1" } });
-  const hit = await client.call("workspace_search", { query: "Orion", to, sessionOffset: 0 });
+  const hit = await client.call("workspace_search", { query: "Orion", to, sessionOffset: 0, full: true });
   assert.deepEqual(hit.data.conversations, cutoff);
   const replay = await client.call("workspace_thread", { ...hit.data.conversations.items[0].timelines[0].read, view: "turns" });
   assert.deepEqual(replay.data, result);
@@ -479,4 +485,27 @@ test("recent matches use the latest dated matching input, even with undated hist
     const all = await search(root, "needle", { exact });
     assert.deepEqual(all.items.map(item => item.id), ["antigravity-19-latest", "pi-19-middle", "pi-19-undated"]);
   }
+});
+
+test("each question, intervention and reply gets the same fixed preview, including surrounding inputs", async t => {
+  const root = await workspace(t);
+  const text = "Orion " + "x".repeat(250);
+  const first = turn("initial", "10:00", text, text);
+  first.inputs.push("y".repeat(250));
+  await save(root, "budget", [[first, turn("follow", "10:02", "z".repeat(250))]]);
+  const { turns } = (await search(root, "Orion")).items[0].timelines[0];
+  assert.equal(turns[0].speaker, "both");
+  assert.equal(turns[1].speaker, undefined);
+  const lines = turns.flatMap(t => t.snippet.split("\n").map(line => line.replace(/^[QA](?: \[.*?\])?: /, "")));
+  assert.deepEqual(lines, [text.slice(0, 180), "y".repeat(180), text.slice(0, 180), "z".repeat(180)].map(v => v + "…"));
+});
+
+test("a page of long prior inputs cannot hide the selected hit from its read", async t => {
+  const root = await workspace(t);
+  await save(root, "page", [[turn("a", "10:00", "a".repeat(13000)), turn("b", "10:01", "b".repeat(13000)),
+    turn("c", "10:02", "Orion"), turn("d", "10:03", "Continue")]]);
+  const { read } = (await search(root, "Orion")).items[0].timelines[0];
+  const page = readWorkspaceThread(root, read);
+  assert.equal(page.turns[0].id, read.expectedTurnId);
+  assert.ok(page.turns.some(turn => turn.inputs.includes("Orion")));
 });

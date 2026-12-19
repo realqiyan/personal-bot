@@ -7,7 +7,7 @@ import test from "node:test";
 import { schema } from "../../dist/common/schema.js";
 import { runMessageCommand, runSearchCommand } from "../../dist/extension/messages/command.js";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
-import { searchParameters, threadParameters, searchInput, threadInput } from "../../dist/tools/search/contract.js";
+import { searchParameters, threadParameters, searchInput, threadInput, searchResultSchema } from "../../dist/tools/search/contract.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
 
 async function fixture(t) {
@@ -93,4 +93,37 @@ test("CLI, host commands and stdio agree on results, branch pages and root path 
     read = page.next;
   }
   assert.deepEqual(seen, ["Orion", "Pause", "Resume"]);
+});
+
+test("CLI and stdio print identical search rows and accept the same read and next objects", async t => {
+  const { client, root, cli } = await fixture(t);
+  const validResult = schema(searchResultSchema);
+  await writeFile(join(root, "notes.md"), '# Release notes\nOrion "release" [manual](https://example.org/manual)');
+  for (const [i, text] of ["Orion release", "Wait for review", "Resume"].entries()) {
+    await recordMessageCapture(root, "pi", { kind: "input", sessionId: "release", text, turnId: String(i) });
+  }
+  for (const full of [false, true]) {
+    const query = "Orion release";
+    const flags = full ? ["--full"] : [];
+    const result = await client.call("workspace_search", { query, full });
+    assert.ok(validResult(result.data), JSON.stringify(validResult.errors));
+    const printed = execFileSync(process.execPath, [resolve("bin/pbot.mjs"), "search", query, ...flags],
+      { cwd: root, env: { HOME: root, PATH: process.env.PATH }, encoding: "utf8" });
+    assert.equal(printed.trimEnd(), result.text);
+    assert.deepEqual(cli("search", query, ...flags), result.data);
+    const hit = result.data.conversations.items[0];
+    const timeline = hit.timelines[0];
+    const invalid = structuredClone(result.data);
+    delete invalid.conversations.items[0].timelines[0].read;
+    assert.equal(validResult(invalid), false);
+    assert.equal(timeline.turns[0][full ? "speaker" : "match"], "user");
+    assert.equal("path" in hit, full);
+    assert.equal("id" in timeline.turns[0], full);
+    assert.equal("id" in timeline.read, true);
+    const read = { ...timeline.read, limit: 1 };
+    const first = (await client.call("workspace_thread", read)).data;
+    assert.deepEqual(cli("message", "thread", JSON.stringify(read)), first);
+    const next = (await client.call("workspace_thread", first.next)).data;
+    assert.deepEqual(cli("message", "thread", JSON.stringify(first.next)), next);
+  }
 });

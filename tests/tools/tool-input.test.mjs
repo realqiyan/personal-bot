@@ -7,11 +7,13 @@ function record(parameters, values = {}) {
   return { ...Object.fromEntries(Object.keys(parameters.properties).map(key => [key, null])), ...values };
 }
 
-test("workspace_search keeps a minimal flat parameter schema and validates scope, exact, and limits", () => {
-  assert.deepEqual(Object.keys(searchParameters.properties), ["query", "scope", "from", "to", "pathPrefix", "host", "exact", "sessionOffset", "limit"]);
+test("workspace_search keeps a minimal flat parameter schema and validates scope, exact, full, and limits", () => {
+  assert.deepEqual(Object.keys(searchParameters.properties), ["query", "scope", "from", "to", "pathPrefix", "host", "exact", "full", "sessionOffset", "limit"]);
   assert.equal(schema(searchParameters)(record(searchParameters, { query: "work", scope: "all", exact: false })), true);
   const parsed = searchInput(record(searchParameters, { query: "work", scope: "docs", pathPrefix: "knowledge/", limit: 10 }));
   assert.deepEqual(parsed, { query: "work", scope: "docs", pathPrefix: "knowledge/", limit: 10 });
+  assert.deepEqual(searchInput({ full: true }), { full: true });
+  assert.throws(() => searchInput({ full: "true" }));
   assert.throws(() => searchInput({ scope: "summary" }));
   assert.throws(() => searchInput({ mode: "auto" }));
   assert.throws(() => searchInput({ offset: 0 }));

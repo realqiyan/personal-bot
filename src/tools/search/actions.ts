@@ -1,14 +1,17 @@
-import type { WorkspaceSearchQuery, WorkspaceSearchResult, WorkspaceThreadQuery, WorkspaceThreadResult } from "../../model/search.js";
+import type { WorkspaceThreadQuery, WorkspaceThreadResult } from "../../model/search.js";
 import { readWorkspaceThread } from "../../services/search/conversation-thread.js";
 import { searchWorkspace } from "../../services/search/workspace-search.js";
+import type { SearchInput } from "./contract.js";
+import { searchPreview } from "./preview.js";
 
 export async function executeSearch(
   root: string,
-  args: WorkspaceSearchQuery,
+  { full, ...args }: SearchInput,
   signal?: AbortSignal,
-): Promise<WorkspaceSearchResult> {
+) {
   signal?.throwIfAborted();
-  return searchWorkspace(root, args, signal ? { signal } : {});
+  const result = await searchWorkspace(root, args, signal ? { signal } : {});
+  return full ? result : searchPreview(result);
 }
 
 export function executeThread(

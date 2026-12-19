@@ -155,25 +155,62 @@ export function analyzeLexicalQuery(query: string, exact: boolean): LexicalQuery
   };
 }
 
+export const documentSnippetChars = 120;
+
+/** Find the shortest same-line span with the most distinct terms. Keep only the
+ * next occurrence of each term, so a repeated term cannot dominate the score. */
+function closestTerms(lower: string, tokens: readonly string[], preferred = 0) {
+  const positions = tokens.map(term => lower.indexOf(term));
+  let offset = 0, width = 0, count = 0;
+  let lineEnd = -1;
+  while (true) {
+    let first = -1;
+    for (const pos of positions) if (pos >= 0 && (first < 0 || pos < first)) first = pos;
+    if (first < 0) break;
+    if (first >= lineEnd) {
+      const newline = lower.indexOf("\n", first);
+      lineEnd = newline < 0 ? lower.length : newline;
+    }
+    let hits = 0, end = first;
+    for (const [i, pos] of positions.entries()) {
+      if (pos < 0 || (pos !== first && pos >= lineEnd)) continue;
+      const term = tokens[i]!;
+      if (pos === first) positions[i] = lower.indexOf(term, first + 1);
+      if (pos !== first && pos + term.length - first > documentSnippetChars) continue;
+      hits++;
+      end = Math.max(end, pos + term.length);
+    }
+    const nearer = Math.abs(first - preferred) < Math.abs(offset - preferred);
+    if (hits > count || (hits === count && (end - first < width || (end - first === width && nearer)))) {
+      offset = first;
+      width = end - first;
+      count = hits;
+    }
+    if (tokens.length === 1 && first >= preferred) break;
+  }
+  return { offset, width, count };
+}
+
 export interface TextMatchScore {
   matched: boolean;
   score: number;
   matchedTokens: string[];
-  exactPhrase: boolean;
+  span?: ReturnType<typeof closestTerms>;
 }
 
 /** Score a lowercased text against an analyzed lexical query. */
-export function scoreTextMatch(lowerText: string, query: LexicalQuery): TextMatchScore {
+export function scoreTextMatch(lowerText: string, query: LexicalQuery, preferred = 0): TextMatchScore {
   if (!query.terms.length) {
-    return { matched: true, score: 1, matchedTokens: [], exactPhrase: false };
+    return { matched: true, score: 1, matchedTokens: [] };
   }
   if (query.exact) {
-    const hit = lowerText.includes(query.lower);
+    const offset = lowerText.indexOf(query.lower);
+    const hit = offset >= 0;
     return {
       matched: hit,
       score: hit ? query.totalCoreWeight : 0,
       matchedTokens: hit ? [query.lower] : [],
-      exactPhrase: hit,
+      ...(hit ? { span: { offset, width: query.lower.length, count: 1 } } : {}),
     };
   }
 
@@ -186,23 +223,34 @@ export function scoreTextMatch(lowerText: string, query: LexicalQuery): TextMatc
     }
   }
   if (!matchedTokens.length) {
-    return { matched: false, score: 0, matchedTokens: [], exactPhrase: false };
+    return { matched: false, score: 0, matchedTokens: [] };
   }
 
-  const exactPhrase = query.lower.length >= 2 && lowerText.includes(query.lower);
+  const preferredPhrase = preferred ? lowerText.indexOf(query.lower, preferred) : -1;
+  const phrase = preferredPhrase >= 0 ? preferredPhrase : lowerText.indexOf(query.lower);
+  const span = phrase >= 0
+    ? { offset: phrase, width: query.lower.length, count: matchedTokens.length }
+    : closestTerms(lowerText, matchedTokens, preferred);
   const coverage = query.totalCoreWeight > 0 ? matchedWeight / query.totalCoreWeight : 0;
 
   // For >= 3 core terms, require at least 2 matched terms unless exact phrase matched.
-  const meetsCount = query.terms.length < 3 || matchedTokens.length >= 2 || exactPhrase;
+  const meetsCount = query.terms.length < 3 || matchedTokens.length >= 2 || phrase >= 0;
 
   // Keep partial terms for attribution and same-branch matches. Reward complete phrases.
   const fullCoverageBonus = matchedTokens.length === query.terms.length ? 1.5 : 1;
-  const phraseBonus = exactPhrase ? 0.5 : 0;
-  const normalized = Number(((coverage * fullCoverageBonus) + phraseBonus).toFixed(4));
+  const phraseBonus = phrase >= 0 && query.lower.length >= 2 ? 0.5 : 0;
+  const proximity = matchedTokens.length > 1
+    ? (span.count - 1) / (matchedTokens.length - 1) / (1 + span.width / 80) : 1;
+  const normalized = coverage * fullCoverageBonus * (0.5 + 0.5 * proximity) + phraseBonus;
   return {
     matched: meetsCount,
-    score: normalized,
+    score: Number(normalized.toFixed(4)),
     matchedTokens,
-    exactPhrase,
+    span,
   };
+}
+
+/** A partial or widely scattered match contributes less even after rank fusion. */
+export function lexicalRankWeight(score: number) {
+  return 1.1 * (0.5 + 0.5 * Math.min(1, score / 1.5));
 }

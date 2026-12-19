@@ -10,7 +10,8 @@ import type {
   VectorDocCandidate,
   WorkspaceSearchDocsGroup,
 } from "../../model/search.js";
-import { analyzeLexicalQuery, scoreTextMatch, type LexicalQuery } from "./lexical.js";
+import { excerpt, sourceOffset } from "./excerpt.js";
+import { analyzeLexicalQuery, documentSnippetChars, lexicalRankWeight, scoreTextMatch, type LexicalQuery } from "./lexical.js";
 
 const rrfK = 60;
 
@@ -59,71 +60,77 @@ function readDocTitle(content: string, relPath: string): string {
   return basename(relPath);
 }
 
-function buildContextSnippet(lines: readonly string[], lineNumber: number, before = 1, after = 4): string {
-  const start = Math.max(0, lineNumber - 1 - before);
-  const end = Math.min(lines.length, lineNumber - 1 + after);
-  return lines.slice(start, end).join("\n").trim().slice(0, 500);
+function lineOffset(text: string, line: number) {
+  let start = 0;
+  for (let i = 1; i < line; i++) {
+    const end = text.indexOf("\n", start);
+    if (end < 0) break;
+    start = end + 1;
+  }
+  return start;
 }
 
-/** Use the actual match offset even when a phrase crosses a line boundary. */
-function matchLocation(content: string, lower: string, query: LexicalQuery, tokens: readonly string[]) {
-  let offset = lower.indexOf(query.lower);
-  let length = query.lower.length;
-  if (offset < 0) {
-    let bestCount = 0, lineStart = 0;
-    for (const line of lower.split("\n")) {
-      let first = Infinity, count = 0, width = 0;
-      for (const token of tokens) {
-        const index = line.indexOf(token);
-        if (index < 0) continue;
-        count++;
-        if (index < first) { first = index; width = token.length; }
-      }
-      if (count > bestCount) {
-        offset = lineStart + first;
-        length = width;
-        bestCount = count;
-        if (count === tokens.length) break;
-      }
-      lineStart += line.length + 1;
-    }
-  }
-  // A lowercase mapping can expand a Unicode character. Map back to source
-  // offsets only when the lengths differ.
-  if (content.length !== lower.length) {
-    let source = 0, folded = 0;
-    for (const character of content) {
-      folded += character.toLowerCase().length;
-      if (folded > offset) break;
-      source += character.length;
-    }
-    offset = source;
-  }
+/** Keep the original line and literal matches, even inside a link destination. */
+function documentPreview(content: string, title: string, offset: number, width: number, exact: boolean) {
   const line = content.slice(0, offset).split("\n").length;
-  const before = Math.min(100, Math.max(0, 500 - length));
-  const start = Math.max(0, offset - before);
-  return { line, snippet: content.slice(start, start + 500).trim() };
+  const start = offset ? content.lastIndexOf("\n", offset - 1) + 1 : 0;
+  const lineEnd = content.indexOf("\n", offset + width);
+  const end = lineEnd < 0 ? content.length : lineEnd;
+  if (exact) return { line, snippet: excerpt(content.slice(start, end), documentSnippetChars, offset - start, width).text };
+
+  const heading = content.slice(start, end).trim() === "# " + title;
+  if (heading || !width) {
+    // Browse and vector hits can start on a heading or on a blank line.
+    const body = content.slice(heading ? end : offset).trimStart().split("\n", 1)[0]!;
+    return { line, snippet: linePreview(body) };
+  }
+
+  return { line, snippet: linePreview(content.slice(start, end), offset - start, width) };
+}
+
+function linePreview(text: string, offset = 0, width = 0) {
+  // Process whole links so a hit inside the label still loses the URL.
+  // Keep the original text if the hit spans markup or the destination.
+  let anchor = offset;
+  const clean = text.replace(/\[([^\[\]\n]+)\]\([^)\n]+\)/gu, (link: string, label: string, start: number) => {
+    if (start + link.length <= offset) anchor -= link.length - label.length;
+    else if (start < offset + width) {
+      if (start >= offset || offset + width > start + 1 + label.length) return link;
+      anchor--;
+    }
+    return label;
+  });
+  const before = clean.slice(0, anchor).replace(/\s+/gu, " ");
+  const match = clean.slice(anchor, anchor + width);
+  const after = clean.slice(anchor + width).replace(/\s+/gu, " ");
+  return excerpt(before + match + after, documentSnippetChars, before.length, width).text.trim();
 }
 
 function scoreDocFile(
   realRoot: string,
   relPath: string,
   lexical: LexicalQuery,
+  vectorLine: number | undefined,
 ): ScoredDocHit | undefined {
   const absPath = join(realRoot, relPath);
   const content = readBoundedDocFile(absPath);
   if (content === undefined) return undefined;
   const lower = content.toLowerCase();
-  const match = scoreTextMatch(lower, lexical);
-  if (!match.matched) return undefined;
+  const match = scoreTextMatch(lower, lexical, vectorLine ? lineOffset(lower, vectorLine) : 0);
+  if (!match.matched || !match.span) return undefined;
+  const title = extractDocTitle(content, relPath);
+  const titleMatch = scoreTextMatch(title.toLowerCase(), lexical);
+  const rankScore = match.score + 0.25 * titleMatch.score;
+  const offset = sourceOffset(content, lower, match.span.offset);
+  const end = sourceOffset(content, lower, match.span.offset + match.span.width);
   const times = fileTimestamps(absPath);
   return {
     path: relPath,
-    title: extractDocTitle(content, relPath),
-    ...matchLocation(content, lower, lexical, match.matchedTokens),
+    title,
+    ...documentPreview(content, title, offset, end - offset, lexical.exact),
     ...times,
-    ...(lexical.exact ? {} : { score: match.score }),
-    rankScore: match.score,
+    ...(lexical.exact ? {} : { score: rankScore }),
+    rankScore,
   };
 }
 
@@ -161,12 +168,11 @@ async function listDocsFiles(
     if (content === undefined) continue;
     total++;
     if (total > limit) continue;
-    const lines = content.split(/\r?\n/, 5);
+    const title = extractDocTitle(content, relPath);
     matches.push({
       path: relPath,
-      title: extractDocTitle(content, relPath),
-      line: 1,
-      snippet: lines.join("\n").trim().slice(0, 300),
+      title,
+      ...documentPreview(content, title, 0, 0, false),
       ...fileTimestamps(absPath),
     });
   }
@@ -178,13 +184,12 @@ function buildVectorDocHit(realRoot: string, candidate: VectorDocCandidate): Doc
   const absPath = join(realRoot, safeRel);
   const content = readBoundedDocFile(absPath);
   if (content === undefined) return undefined;
-  const lines = content.split(/\r?\n/);
-  const line = Math.max(1, Math.min(lines.length, candidate.line));
+  const title = extractDocTitle(content, safeRel);
+  const offset = lineOffset(content, candidate.line);
   return {
     path: safeRel,
-    title: extractDocTitle(content, safeRel),
-    line,
-    snippet: buildContextSnippet(lines, line, 0, 7),
+    title,
+    ...documentPreview(content, title, offset, 0, false),
     ...fileTimestamps(absPath),
   };
 }
@@ -209,16 +214,19 @@ function fuseLexicalAndVectorDocs(
 
   const fused = new Map<string, { hit: DocSearchHit; rrf: number }>();
 
+  let rank = 1;
   for (let i = 0; i < sortedLex.length; i++) {
-    const { rankScore: _rank, ...hit } = sortedLex[i]!;
-    fused.set(hit.path, { hit, rrf: 1.1 / (rrfK + i + 1) });
+    const { rankScore, ...hit } = sortedLex[i]!;
+    if (rankScore !== sortedLex[i - 1]?.rankScore) rank = i + 1;
+    fused.set(hit.path, { hit, rrf: lexicalRankWeight(rankScore) / (rrfK + rank) });
   }
 
   let validVectorCount = 0;
   for (let i = 0; i < sortedVec.length; i++) {
     const candidate = sortedVec[i]!;
     const existing = fused.get(candidate.path);
-    const vecContrib = 1.0 / (rrfK + i + 1);
+    if (candidate.score !== sortedVec[i - 1]?.score) rank = i + 1;
+    const vecContrib = 1 / (rrfK + rank);
     if (existing) {
       validVectorCount++;
       existing.rrf += vecContrib;
@@ -261,10 +269,11 @@ async function searchDocsRaw(
 
   const lexical = analyzeLexicalQuery(trimmed, exact);
   const { paths, engine: lexicalEngine } = await listWorkspaceDocRelPaths(realRoot, prefix, signal, { terms: lexical.prefilterTerms });
+  const vectorLines = new Map(vectorCandidates?.map(hit => [hit.path, hit.line]));
   const lexicalMatches: ScoredDocHit[] = [];
   for (const path of paths) {
     signal?.throwIfAborted();
-    const scored = scoreDocFile(realRoot, path, lexical);
+    const scored = scoreDocFile(realRoot, path, lexical, vectorLines.get(path));
     if (scored) lexicalMatches.push(scored);
   }
 

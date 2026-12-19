@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { object } from "../../common/json.js";
+import { jsonRows, object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { packageVersion } from "../../common/version.js";
 import { inputClosed, McpWorkerRuntime } from "./runtime.js";
@@ -114,7 +114,7 @@ export async function handleMcpRequest(
           id,
           result: {
             ...(object(result) && result.isError === true ? { isError: true } : {}),
-            content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+            content: [{ type: "text", text: message.params.name === "workspace_search" ? jsonRows(result) : JSON.stringify(result, null, 2) }],
           },
         };
       } catch (error) {

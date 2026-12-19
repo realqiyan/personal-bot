@@ -1,8 +1,13 @@
 import { requireThat } from "../../common/validation.js";
 import type { MessageArchive } from "../../model/message.js";
-import type { WorkspaceThreadQuery, WorkspaceThreadView } from "../../model/search.js";
+import { threadLimits, type WorkspaceThreadQuery, type WorkspaceThreadView } from "../../model/search.js";
 import { messageSessionSpan } from "../messages/message-index.js";
 import { instant, projectMessages, type Bounds, type Exchange, type TimeWindow } from "../messages/message-window.js";
+
+export function threadTurnChars(turn: Exchange, view: WorkspaceThreadView) {
+  const inputs = turn.inputs.reduce((sum, input) => sum + input.length, 0);
+  return inputs + (view === "turns" ? Math.min(turn.assistant?.length ?? 0, threadLimits.assistantChars) : 0);
+}
 
 /** Bind even a currently single branch to its observed tip. If a fork changes
  * the numbering, resolveBranch rejects a mismatched path instead of switching. */

@@ -174,7 +174,7 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
   assert.equal(docHit.data.docs.items[0].path, "knowledge/guide.md");
   assert.ok(!Number.isNaN(Date.parse(docHit.data.docs.items[0].updatedAt)));
 
-  const agyHit = await mcp.call("workspace_search", { workspace, host: "antigravity", query: "Antigravity 完整答复 4" });
+  const agyHit = await mcp.call("workspace_search", { workspace, host: "antigravity", query: "Antigravity 完整答复 4", full: true });
   assert.equal(agyHit.isError, false, agyHit.text);
   assert.equal(agyHit.data.conversations.totalSessions, 1);
   assert.match(agyHit.data.conversations.items[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/antigravity-\d{2}-agy-conv-1\.yaml$/);
@@ -225,7 +225,7 @@ test("CLI searches quoted and multiline text from a real hook and returns readab
   await hook;
 
   for (const query of ['"alpha"', "to\nline"]) {
-    const result = await cli("message", "search", query, "--exact");
+    const result = await cli("message", "search", query, "--exact", "--full");
     assert.equal(result.conversations.totalSessions, 1, query);
     assert.ok(result.conversations.items[0].path.startsWith(".pbot/messages/"));
     assert.match(result.conversations.items[0].path, /^\.pbot\/messages\/\d{4}\/\d{2}\/claude-\d{2}-s\.yaml$/);

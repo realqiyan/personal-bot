@@ -20,6 +20,8 @@ export const threadLimits = {
   defaultTurns: 10,
   defaultUserOnlyTurns: 50,
   maxTurns: 100,
+  pageChars: 24_000,
+  assistantChars: 3_000,
 } as const;
 
 export const searchEngineNames = ["hybrid", "vector", "rg", "lexical", "node"] as const;

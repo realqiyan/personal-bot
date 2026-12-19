@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { searchGroupLimits } from "../../../model/search.js";
+import { jsonRows } from "../../../common/json.js";
 import { requireThat } from "../../../common/validation.js";
 import {
   clearWorkspaceSearchIndex,
@@ -25,6 +26,7 @@ const searchUsage = `用法
   --path <路径>              限定文档相对路径前缀，如 projects/。
   --host <宿主>              限定对话来源宿主，如 codex、pi。
   --from <时间> --to <时间>  对话起止时间（含），可单独使用；纯日期仅到 UTC 00:00，含当天请写完整时间。
+  --full                     附完整定位信息、时间和评分。
   --exact                    仅在本地按字面子串匹配，忽略大小写。
   --limit N                  每组最多 N 条（1–${searchGroupLimits.max}），默认 ${searchGroupLimits.docsDefault} 篇文档、${searchGroupLimits.conversationsDefault} 场会话。
   --session-offset N         对话翻页偏移，保留原条件并填上次的 nextSessionOffset。
@@ -115,6 +117,7 @@ function parseSearchCliArgs({ args, firstArgument }: CliContext): ParsedSearchCl
     options: {
       scope: string,
       exact: boolean,
+      full: boolean,
       path: string,
       host: string,
       from: string,
@@ -230,7 +233,7 @@ export const searchCommand: CliCommand = {
       () => console.error("搜索已取消。"),
     );
     if (!outcome.ok) return outcome.exitCode;
-    printJson(outcome.value, ctx.json);
+    console.log(ctx.json ? JSON.stringify(outcome.value) : jsonRows(outcome.value));
     return 0;
   },
 };

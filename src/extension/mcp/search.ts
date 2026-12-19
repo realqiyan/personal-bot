@@ -1,7 +1,7 @@
 import { isMessageIdentifier, isOneOf, requireThat } from "../../common/validation.js";
 import { searchGroupLimits, searchScopes, threadLimits, threadViews } from "../../model/search.js";
 import { readWorkspaceThread } from "../../services/search/conversation-thread.js";
-import { searchWorkspace } from "../../services/search/workspace-search.js";
+import { executeSearch } from "../../tools/search/actions.js";
 import { booleanArgument, integerArgument, stringArgument } from "./tool-contract.js";
 
 function optionalTrimmedString(args: Record<string, unknown>, key: string): string | undefined {
@@ -27,11 +27,13 @@ export async function callWorkspaceSearchTool(
   const to = stringArgument(args, "to");
   const sessionOffset = integerArgument(args, "sessionOffset", 0, Number.MAX_SAFE_INTEGER);
   const exact = booleanArgument(args, "exact");
+  const full = booleanArgument(args, "full");
   const limit = integerArgument(args, "limit", 1, searchGroupLimits.max);
 
-  const result = await searchWorkspace(
+  const result = await executeSearch(
     root,
     {
+      ...(full ? { full } : {}),
       ...(query ? { query } : {}),
       ...(scope ? { scope } : {}),
       ...(pathPrefix ? { pathPrefix } : {}),
@@ -42,7 +44,7 @@ export async function callWorkspaceSearchTool(
       ...(exact !== undefined ? { exact } : {}),
       ...(limit !== undefined ? { limit } : {}),
     },
-    signal ? { signal } : {},
+    signal,
   );
   if (args.workspace) {
     for (const item of result.conversations.items) {

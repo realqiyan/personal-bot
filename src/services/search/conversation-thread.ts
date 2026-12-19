@@ -7,10 +7,7 @@ import {
 import { buildExchangeLineLookup, parseExchangeNodeId } from "../messages/message-query.js";
 import { workspaceMessageFiles } from "../messages/workspace-messages.js";
 import { timeBounds } from "../messages/message-window.js";
-import { branchPage, compact, projectTimeline, resolveBranch, type Branch, type Timeline } from "./conversation-timeline.js";
-
-const maxAssistantCharsPerTurn = 3_000;
-const pageCharacterBudget = 24_000;
+import { branchPage, compact, projectTimeline, resolveBranch, threadTurnChars, type Branch, type Timeline } from "./conversation-timeline.js";
 
 function branchPreview(branch: Branch, view: Timeline): string {
   for (let i = branch.ids.length - 1; i >= 0; i--) {
@@ -66,11 +63,10 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
   let end = Math.min(branchTurns, anchored ? position + after + 1 : start + limit);
   if (!anchored) {
     // Page only at turn boundaries. Even an unusually long first input must be readable.
-    let remaining = pageCharacterBudget;
+    let remaining: number = threadLimits.pageChars;
     for (let index = start; index < end; index++) {
       const exchange = byId.get(selected.ids[index]!)!;
-      remaining -= exchange.inputs.reduce((sum, input) => sum + input.length, 0);
-      if (view === "turns") remaining -= Math.min(exchange.assistant?.length ?? 0, maxAssistantCharsPerTurn);
+      remaining -= threadTurnChars(exchange, view);
       if (index > start && remaining < 0) { end = index; break; }
     }
   }
@@ -89,8 +85,8 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
       ...(anchored && turnId === anchor ? { isAnchor: true } : {}),
       inputs: exchange.inputs,
       ...(exchange.inputTimes ? { inputTimes: exchange.inputTimes } : {}),
-      ...(assistant !== undefined ? { assistant: assistant.slice(0, maxAssistantCharsPerTurn) } : {}),
-      ...(assistant && assistant.length > maxAssistantCharsPerTurn ? { assistantTruncated: true } : {}),
+      ...(assistant !== undefined ? { assistant: assistant.slice(0, threadLimits.assistantChars) } : {}),
+      ...(assistant && assistant.length > threadLimits.assistantChars ? { assistantTruncated: true } : {}),
     };
   });
   const branchesSummary = branches.map(branch => {

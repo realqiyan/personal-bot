@@ -9,7 +9,7 @@
 | `--version`、`--at-least <版本>`、`help [命令]` | 在当前 CLI 完成本地探测。最低版本检查用退出码表示比较结果 |
 | `init`、`status` | 使用显式 `--workspace` 或启动目录解析根路径。`init` 创建缺少的目录和材料并启用配置，`status` 读取配置和适用的最低版本。[工作区设计](model-context.md) |
 | `message` | 在根目录检查启用状态，检索与分支回读另检查搜索开关，转换参数后调用与 Pi/dsh 共用的消息归档命令，进度写入 stderr。[消息归档与搜索设计](messages.md) |
-| `search` | 在根目录检查启用状态和搜索开关，调用统一搜索服务检索工作区文档与消息归档，通过 `search setup` 预览或显式试连后保存配置，通过 `search index` 维护仓外语义向量索引。[消息归档与搜索设计](messages.md) |
+| `search` | 在根目录检查启用状态和搜索开关，与 MCP 共用工作区文档和消息归档的分组结果，`--full` 附完整定位字段，`--json` 控制单行输出，通过 `search setup` 预览或显式试连后保存配置，通过 `search index` 维护仓外语义向量索引。[消息归档与搜索设计](messages.md) |
 | `mcp` | 无子命令时启动打包的 stdio 服务。`--standalone` 启用显式跨工作区访问。`list/add/remove` 管理工作区共享 MCP 清单，`--` 后的参数原样传给登记的下游命令。[MCP 设计](mcp.md) |
 | `plugin <宿主> hook/init/status` | 按注册表取适配器，从宿主事件或适配器的目录绑定运行 hook 或工作区命令。[宿主设计](extensibility.md) |
 | `install`、`upgrade`（别名 `update`）、`doctor` | 调用宿主安装器、升级器或只读诊断，汇总工作区与各宿主的结果 |

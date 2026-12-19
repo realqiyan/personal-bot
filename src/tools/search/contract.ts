@@ -71,6 +71,28 @@ const conversationHitSchema = Type.Object({
   timelines: Type.Array(timelineSchema),
 });
 
+const conversationPreviewSchema = Type.Object({
+  host: identifier,
+  date: Type.Optional(Type.String()),
+  title: Type.Optional(Type.String()),
+  branches: Type.Optional(Type.Integer()),
+  matchedTurns: Type.Optional(Type.Integer()),
+  omittedMatches: Type.Optional(Type.Integer()),
+  timelines: Type.Array(Type.Object({
+    branch: Type.Integer(),
+    branchTurns: Type.Integer(),
+    turns: Type.Array(Type.Object({
+      turn: Type.Integer(),
+      time: Type.Optional(Type.String()),
+      completed: Type.Optional(Type.Literal(false)),
+      match: Type.Optional(speakerSchema),
+      snippet: Type.String(),
+    }, { additionalProperties: false })),
+    gaps: Type.Optional(Type.Array(Type.String())),
+    read: readSchema,
+  })),
+}, { additionalProperties: false });
+
 export const searchResultSchema = Type.Object({
   summary: Type.Object({
     query: Type.String(),
@@ -99,7 +121,7 @@ export const searchResultSchema = Type.Object({
       earliest: Type.String(),
       latest: Type.String(),
     })),
-    items: Type.Array(conversationHitSchema),
+    items: Type.Union([Type.Array(conversationHitSchema), Type.Array(conversationPreviewSchema)]),
   }),
 });
 
@@ -113,6 +135,7 @@ export const searchParameters = Type.Object({
   pathPrefix: nullable(Type.String({ description: searchFields.pathPrefix })),
   host: nullable(Type.String({ pattern: messageIdentifierPattern.source, description: searchFields.host })),
   exact: nullable(Type.Boolean({ description: searchFields.exact })),
+  full: nullable(Type.Boolean({ description: searchFields.full })),
   sessionOffset: nullable(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: searchFields.sessionOffset })),
   limit: nullable(Type.Integer({
     minimum: 1,
@@ -123,12 +146,14 @@ export const searchParameters = Type.Object({
 
 const validSearch = schema(searchParameters);
 
-export function searchInput(value: unknown): WorkspaceSearchQuery {
+export type SearchInput = WorkspaceSearchQuery & { full?: boolean };
+
+export function searchInput(value: unknown): SearchInput {
   const args = inputObject(value, validSearch, "搜索参数格式无效");
   if (args.limit !== undefined) {
     requireThat((args.limit as number) <= searchGroupLimits.max, `limit 最多 ${searchGroupLimits.max}。`);
   }
-  return pick(args, ["query", "scope", "from", "to", "pathPrefix", "host", "exact", "sessionOffset", "limit"]) as WorkspaceSearchQuery;
+  return pick(args, ["query", "scope", "from", "to", "pathPrefix", "host", "exact", "sessionOffset", "limit", "full"]) as SearchInput;
 }
 
 const branchSummarySchema = Type.Object({

@@ -318,6 +318,7 @@ export function buildSearchMcpTools(workspaceBound = false) {
           pattern: messageIdentifierPattern.source,
           description: searchFields.host,
         },
+        full: { type: "boolean", description: searchFields.full },
         exact: {
           type: "boolean",
           description: searchFields.exact,

@@ -18,6 +18,7 @@ export const searchFields = {
   ...timeFields,
   pathPrefix: "文档相对路径前缀，如 projects/。",
   host: "对话来源宿主，如 codex、pi；省略查全部。",
+  full: "true 附完整定位信息、时间和评分。",
   exact: "true 仅本地字面子串匹配（忽略大小写）；默认按相关性搜索，启用语义检索时会发送查询。",
   sessionOffset: "对话翻页偏移，填上次的 nextSessionOffset 并保留原条件。",
   limit: `每组上限，默认 ${searchGroupLimits.docsDefault} 篇文档、${searchGroupLimits.conversationsDefault} 场会话。`,
