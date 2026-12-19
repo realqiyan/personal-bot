@@ -112,10 +112,10 @@ test("cross-host superseding, follow-up question without override, historical cu
   t.after(() => rm(root, { recursive: true, force: true }));
 
   await mkdir(join(root, ".pbot"), { recursive: true });
-  await mkdir(join(root, "providers"), { recursive: true });
+  await mkdir(join(root, "tools"), { recursive: true });
   await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
   await writeFile(
-    join(root, "providers/2026-01-01-manual-guide.md"),
+    join(root, "tools/2026-01-01-manual-guide.md"),
     "# 独立手册规范\n\n两个工具的手册分别独立维护，不合并。\n",
   );
 
@@ -188,7 +188,7 @@ test("cross-host superseding, follow-up question without override, historical cu
   const all = await searchWorkspace(root, { query: "工具 手册 合并" });
   // Docs group carries filesystem updatedAt (never parsed from filename "2026-01-01").
   assert.equal(all.docs.total, 1);
-  assert.equal(all.docs.items[0].path, "providers/2026-01-01-manual-guide.md");
+  assert.equal(all.docs.items[0].path, "tools/2026-01-01-manual-guide.md");
   assert.notEqual(all.docs.items[0].updatedAt.slice(0, 10), "2026-01-01");
   if (all.docs.items[0].createdAt) {
     assert.notEqual(all.docs.items[0].createdAt.slice(0, 10), "2026-01-01");

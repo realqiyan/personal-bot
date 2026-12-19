@@ -1,6 +1,6 @@
 # Personal Bot
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 | [更新日志与工作区迁移提示词](CHANGELOG.md)
 
 Personal Bot 让 Pi、dsh、Claude Code、Antigravity、Codex 和 Qoder CLI 共用一个工作区。你可以在一个宿主里继续另一个宿主的项目、检索以前的对话，或把有明确交付物的任务交给指定助手。
 

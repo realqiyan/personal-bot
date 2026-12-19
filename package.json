@@ -75,6 +75,7 @@
     "README.zh-CN.md",
     "AGENTS.md",
     "CONTEXT.md",
+    "CHANGELOG.md",
     "docs"
   ],
   "engines": {

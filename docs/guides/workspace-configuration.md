@@ -13,7 +13,7 @@ Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 和独立 MCP 服务读
 | dsh | `/pbot init` 或 Web 工作区页按钮 | `/pbot status` 或 Web 工作区页 |
 | Claude Code / Antigravity / Codex / Qoder | `pbot init` | `pbot status` |
 
-`init` 补建资料目录（`areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/`、`agents/`）。工作区根目录缺少 `AGENTS.md` 时，用导航模板创建。已有的 `AGENTS.md`、`CLAUDE.md` 和工作区资料原样保留。
+`init` 补建资料目录（`areas/`、`projects/`、`knowledge/`、`tools/`、`scratch/`、`agents/`）。工作区根目录缺少 `AGENTS.md` 时，用导航模板创建。已有的 `AGENTS.md`、`CLAUDE.md` 和工作区资料原样保留。
 
 初始化在 `.pbot/config.json` 中将 `enabled` 设为 `true`，补齐 `features`（`prompts`、`skills`、`mcp`、`messages` 默认 `true`；`workers` 与 `search` 省略时同样默认为 `true`）。已有设置和其他配置字段原样保留。配置文件损坏时，初始化会报错。
 

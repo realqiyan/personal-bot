@@ -1,11 +1,11 @@
 ---
-name: provider-connections
+name: tool-connections
 description: 接入或排查 CLI 和 MCP，选择工作区或宿主配置，并更新工具手册。
 ---
 
 # CLI 与 MCP 接入
 
-沿用工作区现有的工具索引和手册，默认位置为 `providers/AGENTS.md` 和 `providers/<id>/GUIDE.md`。CLI 沿用现有登录和 profile，按已安装版本的子命令 `--help` 核对参数。
+沿用工作区现有的工具索引和手册，默认位置为 `tools/AGENTS.md` 和 `tools/<id>/GUIDE.md`。CLI 沿用现有登录和 profile，按已安装版本的子命令 `--help` 核对参数。
 
 ## 确定 MCP 放在哪里
 

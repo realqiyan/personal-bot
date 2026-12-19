@@ -58,7 +58,7 @@ test("init preserves user configuration and materials without interfering with n
   });
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "User workspace guidance\n");
   assert.equal(await readFile(join(workspace, "CLAUDE.md"), "utf8"), "Native user instructions\n");
-  for (const directory of ["areas", "projects", "knowledge", "providers", "scratch", "agents"]) await access(join(workspace, directory));
+  for (const directory of ["areas", "projects", "knowledge", "tools", "scratch", "agents"]) await access(join(workspace, directory));
   const context = (await hook("SessionStart", { source: "startup" })).hookSpecificOutput;
   assert.equal(context.hookEventName, "SessionStart");
   assert.ok(context.additionalContext.includes("project-maintenance"));

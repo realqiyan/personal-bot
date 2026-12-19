@@ -33,12 +33,12 @@ try {
   const { mcpServers } = JSON.parse(await readFile(join(gitPlugin, ".mcp.json"), "utf8"));
   assert.equal(plugin.version, manifest.version);
   await stat(join(gitPlugin, "bin/pbot.sh"));
-  for (const name of ["project-maintenance", "provider-connections", "workspace-maintenance"]) {
+  for (const name of ["project-maintenance", "tool-connections", "workspace-maintenance"]) {
     await stat(join(gitPlugin, "skills", name, "SKILL.md"));
   }
   assert.equal(plugin.types, undefined);
   assert.equal(hooks.modules, undefined);
-  for (const path of ["lib/claude.js", "lib/extension/mcp.js", "lib/extension/acp-worker.js", "resources/skills/provider-connections/SKILL.md"]) {
+  for (const path of ["lib/claude.js", "lib/extension/mcp.js", "lib/extension/acp-worker.js", "resources/skills/tool-connections/SKILL.md"]) {
     await stat(resolve(packed, path));
   }
   const validation = JSON.parse(execFileSync(process.env.PBOT_CLAUDE_COMMAND ?? "claude",

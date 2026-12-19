@@ -59,7 +59,7 @@ pbot status
 
 两个宿主共用一份 `.pbot/config.json`，同一目录初始化一次即可。Codex hook 使用事件的 `cwd`，插件 MCP 使用 Codex 会话的工作目录。Qoder 的 hook 与管理命令共用 `QODER_PROJECT_DIR`，缺失时依次使用 `PBOT_WORKSPACE_ROOT` 与工作目录；Qoder CLI（`QODER_CLI=1`）的插件 MCP 在 `QODER_PROJECT_DIR` 和 `PBOT_WORKSPACE_ROOT` 缺失时绑定会话工作目录，Qoder 桌面应用与 IDE 则依赖 MCP `roots/list`（不回退工作目录）。
 
-主会话在 `SessionStart`（包括新建、恢复与压缩）按配置加载协调者上下文，以及 `.pbot/skills/` 和内置专业技能的索引。Codex 的技能选择器和 Qoder 的 `qodercli skills list` 均列出 `personal-bot:project-maintenance`、`personal-bot:provider-connections` 和 `personal-bot:workspace-maintenance`。入口从当前会话的索引读取同名方法。在已有会话中执行 `init`、升级插件或修改角色文件后，新开或恢复会话即可加载。
+主会话在 `SessionStart`（包括新建、恢复与压缩）按配置加载协调者上下文，以及 `.pbot/skills/` 和内置专业技能的索引。Codex 的技能选择器和 Qoder 的 `qodercli skills list` 均列出 `personal-bot:project-maintenance`、`personal-bot:tool-connections` 和 `personal-bot:workspace-maintenance`。入口从当前会话的索引读取同名方法。在已有会话中执行 `init`、升级插件或修改角色文件后，新开或恢复会话即可加载。
 
 启用消息归档后，启动时会提示尚未迁移的旧版 `.pbot/history/raw/` 归档。可在工作区执行 `pbot message migrate --dry-run` 预览迁移，并用 `pbot message migrate` 执行。`UserPromptSubmit` 和 `Stop` 记录主会话问答到 `.pbot/messages/<yyyy>/<mm>/<宿主>-<dd>-<sessionId>.yaml`（YAML 格式）。Codex 按会话和回合 ID 关联追加输入及回复。消息记录的来源分别为 `codex` 和 `qoder`。通过 MCP 工具 `workspace_search` 统一分组检索工作区文档与消息归档，并可用 `workspace_thread` 按真实分支回读历史对话。
 

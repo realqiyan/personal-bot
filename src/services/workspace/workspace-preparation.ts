@@ -11,7 +11,7 @@ export async function initializeWorkspace(root: string): Promise<void> {
   await initializeWorkspaceConfig(root);
 }
 
-export const directories = ["areas", "projects", "knowledge", "providers", "scratch", "agents"];
+export const directories = ["areas", "projects", "knowledge", "tools", "scratch", "agents"];
 export async function prepareWorkspace(root: string) {
   for (const part of [...directories, ".pbot"]) {
     const path = join(root, part);

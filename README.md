@@ -1,6 +1,6 @@
 # Personal Bot
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md) | [Changelog and workspace migration prompt](CHANGELOG.md)
 
 Personal Bot lets Pi, dsh, Claude Code, Antigravity, Codex, and Qoder CLI share a workspace. You can pick up a project in another host, find a decision from a previous conversation, or delegate a task to a named assistant.
 

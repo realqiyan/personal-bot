@@ -16,7 +16,7 @@
 
 **工作区搜索（`workspace_search`）**：统一检索工作区文档（本地词法与可选内置语义向量 RRF 融合）和跨宿主对话消息归档，按 `docs` 与 `conversations` 分组返回结果，对话按分支展示命中、前后文和省略区间。模型可读取文档原文或通过 `workspace_thread` 在同一时间窗内按分支回读。
 
-**能力提供方（provider）**：通过宿主原生 CLI 或 MCP 提供查询、计算或业务操作的外部系统；代码中的 `src/services/` 则是插件自身的业务服务。
+**工具手册（`tools/`）**：工作区根目录下的工具导航和使用说明。`tools/AGENTS.md` 记录各工具的用途和选用约定，`tools/<id>/GUIDE.md` 记录对应 CLI、MCP 服务或其他工具的用法与数据口径。
 
 **Personal Bot 启用**：用户通过 `.pbot/config.json` 为当前工作区显式开启 Personal Bot 业务能力。
 

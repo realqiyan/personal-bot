@@ -1,5 +1,7 @@
 # 文档索引
 
+升级已有工作区时，先看[更新日志与工作区迁移提示词](../CHANGELOG.md)。
+
 Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-CN.md](../README.zh-CN.md) / [README.md](../README.md) 提供项目概览与快速安装，[CONTEXT.md](../CONTEXT.md) 定义领域术语。
 
 ## 宿主使用指南（`docs/hosts/`）

@@ -11,7 +11,7 @@
 | 归属 | 内容与写入时机 |
 | --- | --- |
 | 安装包 | `resources/prompts/workspace.md` 给出资料使用约定，`resources/agents/` 提供基础角色，`resources/skills/` 保存内置技能正文 |
-| 工作区 | 显式 `init` 创建缺失的 `areas/`、`projects/`、`knowledge/`、`providers/`、`scratch/` 和 `agents/`。根目录缺少 `AGENTS.md` 时从模板创建，工作区维护者在其中维护项目导航和工作约定 |
+| 工作区 | 显式 `init` 创建缺失的 `areas/`、`projects/`、`knowledge/`、`tools/`、`scratch/` 和 `agents/`。根目录缺少 `AGENTS.md` 时从模板创建，工作区维护者在其中维护项目导航和工作约定 |
 | 宿主与用户 | 用户和宿主维护各自的专用指令文件和原生技能 |
 
 配置读取和上下文加载均只读。初始化先检查现有配置，再准备资料，最后写入启用状态并保留已有设置。已有导航和资料按原样保留。[初始化实现](../../src/services/workspace/workspace-preparation.ts)

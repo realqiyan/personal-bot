@@ -9,10 +9,10 @@ import { resourceRoot } from "../../dist/common/paths.js";
 
 for (const [filter, expected] of [
   [{ skills: [] }, []],
-  [{ skills: ["!resources/skills/provider-connections"] }, ["project-maintenance", "workspace-maintenance"]],
-  [{ skills: ["plugin/skills/shared/provider-connections"] }, ["provider-connections"]],
-  [{ skills: ["!**", "+plugin/skills/shared/provider-connections"] }, ["provider-connections"]],
-  [{ autoload: false, extensions: ["+src/pbot.ts"], skills: ["+plugin/skills/shared/provider-connections"] }, ["provider-connections"]],
+  [{ skills: ["!resources/skills/tool-connections"] }, ["project-maintenance", "workspace-maintenance"]],
+  [{ skills: ["plugin/skills/shared/tool-connections"] }, ["tool-connections"]],
+  [{ skills: ["!**", "+plugin/skills/shared/tool-connections"] }, ["tool-connections"]],
+  [{ autoload: false, extensions: ["+src/pbot.ts"], skills: ["+plugin/skills/shared/tool-connections"] }, ["tool-connections"]],
 ]) {
   test("Pi applies package filters to workspace-owned skill discovery: " + JSON.stringify(filter), async t => {
     const { loader, session } = await host(t, { packageEntry: { source: resolve("."), ...filter } });
@@ -32,7 +32,7 @@ test("Pi prepares managed and bundled skill paths in the model context only when
     await writeFile(join(root, managed, "SKILL.md"), `---\nname: local-check\ndescription: Local fixture\n---\n${method}\n`);
   } });
   const { root, loader, session } = pi;
-  const paths = [join(root, managed, "SKILL.md"), ...["project-maintenance", "provider-connections", "workspace-maintenance"]
+  const paths = [join(root, managed, "SKILL.md"), ...["project-maintenance", "tool-connections", "workspace-maintenance"]
     .map(name => join(resourceRoot, "skills", name, "SKILL.md"))];
   for (const enabled of [true, false]) {
     if (!enabled) {

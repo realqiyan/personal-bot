@@ -15,6 +15,8 @@
 
 在 Linux 或 macOS 上使用最新版 Node.js、npm 和宿主 CLI。用 `node bump-version.mjs patch|minor|major|<version>` 一次更新所有发布物。`package.json` 的 `version` 决定 npm 包、锁文件、各宿主插件和市场插件的最低 CLI 版本。
 
+发布前核对根目录的 [CHANGELOG.md](../../CHANGELOG.md)，写清用户可见的变化、破坏性变更和已有工作区需要执行的操作。
+
 在仓库根运行以下命令。按实际发布类型选择一次版本变更，用 `--check` 核对生成结果。
 
 ```bash

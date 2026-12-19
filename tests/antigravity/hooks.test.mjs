@@ -105,7 +105,7 @@ test("installed Antigravity bundle loads its Pi and dsh members through each nat
   assert.equal(records.find(record => record.id === "state")?.data?.sessionName, id.slice(0, 8), stderr);
   const commands = records.find(record => record.id === "commands").data.commands.map(command => command.name);
   assert.ok(commands.includes("skill:local-check"), stderr);
-  assert.equal(commands.includes("skill:provider-connections"), false);
+  assert.equal(commands.includes("skill:tool-connections"), false);
 
   const dsh = await dshAcpHarness.prepareLaunch({ ...context, reference: { command: resolve("node_modules/.bin/dsh"), args: ["--profile", "acp"] } });
   let schemaStdout;
@@ -127,7 +127,7 @@ test("Antigravity native skill entries resolve through the enabled workspace ind
   const { pluginDir, workspace, run, hook } = await fixture(t);
   await run(["init"]);
   const names = (await readdir(join(pluginDir, "skills"))).sort();
-  assert.deepEqual(names, ["project-maintenance", "provider-connections", "workspace-maintenance"]);
+  assert.deepEqual(names, ["project-maintenance", "tool-connections", "workspace-maintenance"]);
   const context = async () => (await hook("SessionStart")).injectSteps?.[0].systemMessage.systemMessage ?? "";
   const enabled = await context();
   for (const name of names) {
@@ -189,7 +189,7 @@ test("enabled Antigravity workspace injects SessionStart context and never inter
     features: { prompts: true, skills: true, mcp: true, messages: true },
   });
   assert.equal(await readFile(join(workspace, "AGENTS.md"), "utf8"), "UNIQUE_NATIVE_AGENTS_MARKER\n");
-  for (const directory of ["areas", "projects", "knowledge", "providers", "scratch", "agents"]) {
+  for (const directory of ["areas", "projects", "knowledge", "tools", "scratch", "agents"]) {
     await access(join(workspace, directory));
   }
   await assert.rejects(access(join(pluginDir, "agents")), { code: "ENOENT" });

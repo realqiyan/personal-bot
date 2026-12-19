@@ -18,12 +18,17 @@ test("optional preparation creates documents without state and preserves existin
   assert.deepEqual(await readdir(join(root, ".pbot")), []);
   const navigation = await readFile(join(root, "AGENTS.md"), "utf8");
   const targets = new Set(Array.from(navigation.matchAll(/\]\(([^)]+)\)/g), ([, path]) => resolve(root, path)));
-  for (const directory of directories) assert.ok(targets.has(join(root, directory)), directory);
+  // Navigation covers the material directories. Local role overrides live separately in agents/.
+  const materials = ["areas", "projects", "knowledge", "tools", "scratch"];
+  assert.deepEqual(targets, new Set(materials.map(name => join(root, name))));
+  assert.deepEqual(await readdir(join(root, "agents")), []);
   await writeFile(join(root, "AGENTS.md"), "User instructions");
   await writeFile(join(root, "projects/research.txt"), "Evidence");
+  await writeFile(join(root, "tools/AGENTS.md"), "User tool index");
   await prepareWorkspace(root);
   assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "User instructions");
   assert.equal(await readFile(join(root, "projects/research.txt"), "utf8"), "Evidence");
+  assert.equal(await readFile(join(root, "tools/AGENTS.md"), "utf8"), "User tool index");
 });
 
 test("preparation ignores and preserves legacy state and history", async t => {

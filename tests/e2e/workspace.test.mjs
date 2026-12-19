@@ -27,7 +27,7 @@ test("E2E: an unconfigured workspace stays inactive until native init starts it"
   assert.equal(status().enabled, true);
   const after = await pi.inspect();
   assert.ok(after.tools.includes("mcp__pbot__workspace_search"));
-  assert.ok(after.skills.includes("provider-connections"));
+  assert.ok(after.skills.includes("tool-connections"));
   assert.deepEqual(await readJson(join(workspace.root, ".pbot/config.json")), {
     enabled: true,
     features: { prompts: true, skills: true, mcp: true, messages: true },

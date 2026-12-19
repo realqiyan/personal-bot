@@ -7,12 +7,12 @@ import { join, resolve } from "node:path";
 import { initializeWorkspaceConfig } from "../../dist/services/workspace/workspace-config.js";
 
 for (const { name, noSkills = false, globalSkills, projectPackages, expected } of [
-  { name: "enabled", expected: ["skill:project-maintenance", "skill:provider-connections", "skill:workspace-maintenance"] },
+  { name: "enabled", expected: ["skill:project-maintenance", "skill:tool-connections", "skill:workspace-maintenance"] },
   { name: "--no-skills", noSkills: true, expected: [] },
   { name: "global filter with project packages", globalSkills: [], projectPackages: [], expected: [] },
   { name: "project delta over a global filter", globalSkills: [],
-    projectPackages: [{ source: resolve("."), autoload: false, skills: ["+plugin/skills/shared/provider-connections"] }],
-    expected: ["skill:provider-connections"] },
+    projectPackages: [{ source: resolve("."), autoload: false, skills: ["+plugin/skills/shared/tool-connections"] }],
+    expected: ["skill:tool-connections"] },
 ]) test("real Pi CLI applies native skill settings: " + name, { timeout: 30000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "pbot-cli-skills-"));
   t.after(() => rm(root, { recursive: true, force: true }));

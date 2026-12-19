@@ -11,7 +11,7 @@ import { checkMessageMigrationNotice } from "../../dist/services/messages/messag
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const bundle = "plugin";
-const bundledSkills = ["project-maintenance", "provider-connections", "workspace-maintenance"];
+const bundledSkills = ["project-maintenance", "tool-connections", "workspace-maintenance"];
 const hookEvents = ["SessionStart", "Stop", "UserPromptSubmit"];
 for (const host of ["codex", "qoder"]) {
   test(host + " installed hooks honor root opt-in, feature flags and main-session history", async t => {
