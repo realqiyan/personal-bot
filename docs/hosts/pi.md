@@ -31,7 +31,7 @@ pi
 
 ### 查看 MCP 工具
 
-- 在 `/mcp` 中打开 `pbot` 查看工具。启用搜索时可以使用 `mcp__pbot__workspace_search`。同时启用消息归档时还有 `mcp__pbot__workspace_thread`。查看 `/pbot status` 可了解当前检索模式，在聊天中用 `/pbot search setup` 预览配置。[配置语义检索](../guides/messages.md#可选语义检索)
+- 在 `/mcp` 中打开 `pbot` 查看工具。启用搜索时可以使用 `mcp__pbot__workspace_search` 和 `mcp__pbot__workspace_thread`。查看 `/pbot status` 可了解当前检索模式，在聊天中用 `/pbot search setup` 预览配置。[配置语义检索](../guides/messages.md#可选语义检索)
 - 开启委派后，同一个服务还提供 `mcp__pbot__worker_*`。关闭委派仍可使用搜索。[跨 Harness 专家调度](../guides/cross-harness-workers.md)
 
 未启用或配置损坏时，Personal Bot 保持完全静默，不弹出启动通知、不注入提示词、不注册技能与工具，也不挂载 MCP 服务；需要核对状态时手动执行 `/pbot status` 或 `pbot status`。

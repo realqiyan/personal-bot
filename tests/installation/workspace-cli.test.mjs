@@ -59,8 +59,8 @@ test("inactive workspaces and local version probes leave npm untouched", async t
     assert.equal((await jsonStdin(run, ["mcp"], init, { env: hostEnv })).result.serverInfo.version, manifest.version);
     assert.deepEqual(await jsonStdin(run, ["plugin", "codex", "hook"], hook, { env: hostEnv }), {});
   }
-  await writeFile(config, '{"enabled":true,"features":{"messages":false}}');
-  await assert.rejects(run(["message", "status", "--workspace", workspace]), error => error.stderr.includes("features.messages"));
+  await writeFile(config, '{"enabled":true,"features":{"search":false}}');
+  await assert.rejects(run(["message", "search", "--workspace", workspace]), error => error.stderr.includes("features.search"));
   for (const flag of ["-v", "--version"]) {
     assert.equal((await run([flag], { cwd: workspace, env: hostEnv })).stdout.trim(), manifest.version);
   }
@@ -120,11 +120,15 @@ test("workspace CLI binds roots, searches docs and raw archives, and migrates on
   assert.equal((await call("message", "migrate")).moved.length, 0);
   assert.equal((await call("message", "search", query)).conversations.totalSessions, 1);
   await writeFile(config, JSON.stringify({ enabled: true, features: { messages: false } }));
-  for (const subcommand of ["status", "migrate", "search", "thread"]) {
-    await assert.rejects(call("message", subcommand, ...(subcommand === "thread" ? [search.conversations.items[0].id] : [])), { code: 1 });
-  }
+  assert.equal((await call("message", "status")).count, 2);
+  assert.equal((await call("message", "migrate", "--dry-run")).moved.length, 0);
+  assert.equal((await call("message", "search", query)).conversations.totalSessions, 1);
+  const id = search.conversations.items[0].id;
+  assert.equal((await call("message", "thread", id)).id, id);
   await writeFile(config, JSON.stringify({ enabled: true, features: { search: false } }));
   await assert.rejects(call("search", query), { code: 1 });
+  await assert.rejects(call("message", "search", query), { code: 1 });
+  await assert.rejects(call("message", "thread", id), { code: 1 });
   await writeFile(config, "damaged");
   await assert.rejects(call("init"), { code: 1 });
   assert.equal(await readFile(config, "utf8"), "damaged");

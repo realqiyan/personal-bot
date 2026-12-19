@@ -1,10 +1,7 @@
 import { searchGroupLimits, threadLimits } from "../../model/search.js";
 
 /** Shared by command validation and the stdio bridge. */
-export function searchDescription(includeMessages: boolean): string {
-  if (!includeMessages) return "当前只查工作区文档。省略关键词可浏览近期文档，按路径查看原文。";
-  return "有关键词时默认查文档和历史对话，无关键词时默认浏览最近会话。文档按路径查看，对话命中附同分支上下文。时间筛选只影响对话。";
-}
+export const searchDescription = "有关键词时默认查文档和历史对话，无关键词时默认浏览最近会话。文档按路径查看，对话命中附同分支上下文。时间筛选只影响对话。";
 
 export const threadDescription =
   "回读一条对话分支。将 workspace_search 中该分支的 read 对象直接作为参数，续读用上页的 next。";
@@ -32,6 +29,7 @@ export const threadFields = {
   branch: "分支号从 1 起。默认选包含指定轮次的最近活跃分支。",
   before: `向前读几轮，默认 ${threadLimits.defaultBefore}。`,
   after: `向后读几轮，默认 ${threadLimits.defaultAfter}。`,
+  expectedTurnId: "使用 read 或 next 时原样传入，手动跳页时省略。",
   fromTurn: "分页起始轮次，在所选时间范围内从 1 起算。补读 gaps 时填省略段的起始轮次。",
   limit: `每页轮数上限，turns 默认 ${threadLimits.defaultTurns}，user_only 默认 ${threadLimits.defaultUserOnlyTurns}。`,
 };

@@ -36,7 +36,7 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
   const limit = query.limit ?? (view === "user_only" ? threadLimits.defaultUserOnlyTurns : threadLimits.defaultTurns);
   requireThat(Number.isInteger(before) && before >= 0 && before <= threadLimits.maxBefore, "before 超出范围。");
   requireThat(Number.isInteger(after) && after >= 0 && after <= threadLimits.maxAfter, "after 超出范围。");
-  requireThat(Number.isInteger(fromTurn) && fromTurn >= 1, "fromTurn 必须是正整数。");
+  requireThat(Number.isSafeInteger(fromTurn) && fromTurn >= 1, "fromTurn 必须是正整数。");
   requireThat(Number.isInteger(limit) && limit >= 1 && limit <= threadLimits.maxTurns, "limit 超出范围。");
 
   const bounds = timeBounds(query);
@@ -58,6 +58,10 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
   const branchTurns = selected.ids.length;
   const position = anchor ? selected.ids.indexOf(anchor) : -1;
   const start = anchored ? Math.max(0, position - before) : Math.min(branchTurns, fromTurn - 1);
+  if (query.expectedTurnId !== undefined) {
+    requireThat(query.fromTurn !== undefined && selected.ids[start] === query.expectedTurnId,
+      "续读位置已变化，请重新搜索。手动跳页时请省略 expectedTurnId。");
+  }
   let end = Math.min(branchTurns, anchored ? position + after + 1 : start + limit);
   if (!anchored) {
     // Page only at turn boundaries. Even an unusually long first input must be readable.

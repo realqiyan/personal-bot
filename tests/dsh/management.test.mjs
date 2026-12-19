@@ -54,8 +54,10 @@ test("dsh management exposes snapshot, history, and /pbot worker while rejecting
     await writeFile(join(noMessages, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { messages: false, workers: false } }));
     const disabled = await host.ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: noMessages } });
     const disabledRequest = { parentSessionId: disabled.agent.id };
-    assert.equal((await management.snapshot(disabledRequest, signal)).messages, null);
-    await assert.rejects(management.messages({ ...disabledRequest, input: { action: "search" } }, signal), /features\.messages/);
+    const snapshot = await management.snapshot(disabledRequest, signal);
+    assert.equal(snapshot.recording, false);
+    assert.equal(snapshot.messages.count, 0);
+    assert.equal((await management.messages({ ...disabledRequest, input: { action: "search" } }, signal)).total, 0);
     await disabled.dispose();
 
     // Child Agents never own coordinator management.

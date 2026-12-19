@@ -24,7 +24,7 @@ export function branchPage(
     ...(branch.number ? { branch: branch.number } : {}),
     ...(from !== undefined ? { from } : {}),
     ...(to !== undefined ? { to } : {}),
-    fromTurn, view,
+    fromTurn, view, expectedTurnId: branch.ids[fromTurn - 1]!,
   };
 }
 

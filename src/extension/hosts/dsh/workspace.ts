@@ -48,8 +48,8 @@ export class DshWorkspace {
           await dshResources(ctx, this.agent, this.root, "coordinator", this.check, null, this.features.workers ? readWorkerTemplates : undefined);
         }
         registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
-        if (this.features.messages) {
-          registerDshMessageEvents(ctx, this.agent, this.root);
+        if (this.features.messages) registerDshMessageEvents(ctx, this.agent, this.root);
+        if (this.features.search) {
           for (const notice of messageStartupNotices(this.root)) this.ctx.logger.info(notice);
         }
         const server = (this.features.workers || this.features.search) && nativePbotServer(this.root, "dsh", this.agent.id, this.features.search);

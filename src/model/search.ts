@@ -132,6 +132,7 @@ export interface WorkspaceThreadQuery {
   before?: number;
   after?: number;
   fromTurn?: number;
+  expectedTurnId?: string;
   limit?: number;
 }
 
@@ -210,7 +211,6 @@ export interface SearchSourceContext {
   host?: MessageHost;
   from?: string;
   to?: string;
-  includeMessages: boolean;
   semantic?: SemanticQueryCandidates;
   signal?: AbortSignal;
 }

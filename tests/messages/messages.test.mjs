@@ -101,7 +101,10 @@ test("migrate converts legacy .pbot/history/raw JSON into .pbot/messages/<yyyy>/
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-messages-migrate-")));
   t.after(() => rm(root, { recursive: true, force: true }));
 
-  assert.deepEqual(workspaceSearchConfig(undefined), { engine: "auto", refreshOnStart: false });
+  const defaults = workspaceSearchConfig(undefined);
+  assert.equal(defaults.engine, "auto");
+  assert.equal(defaults.refreshOnStart, false);
+  assert.ok(defaults.extensions.includes("md"));
 
   await mkdir(join(root, ".pbot/history/raw/2026/10"), { recursive: true });
   await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "invalid" } }));
@@ -281,8 +284,7 @@ test("workspace_search returns grouped docs and conversations, respects scope/ex
   const exactMiss = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN 补充多行说明", scope: "messages", exact: true });
   assert.equal(exactMiss.conversations.totalSessions, 0);
 
-  // includeMessages: false disables messages while keeping docs searchable.
-  const docsOnly = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN" }, { includeMessages: false });
+  const docsOnly = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN", scope: "docs" });
   assert.equal(docsOnly.docs.total, 1);
   assert.equal(docsOnly.conversations.totalSessions, 0);
 

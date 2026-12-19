@@ -21,7 +21,7 @@ test("workspace_search keeps a minimal flat parameter schema and validates scope
 });
 
 test("workspace_thread validates id, view, branch, and window bounds", () => {
-  assert.deepEqual(Object.keys(threadParameters.properties), ["id", "from", "to", "view", "branch", "before", "after", "fromTurn", "limit"]);
+  assert.deepEqual(Object.keys(threadParameters.properties), ["id", "from", "to", "view", "branch", "before", "after", "expectedTurnId", "fromTurn", "limit"]);
   assert.equal(schema(threadParameters)(record(threadParameters, { id: "pi-01-s1", view: "user_only", before: 1, after: 6 })), true);
   const parsed = threadInput(record(threadParameters, { id: "pi-01-s1:0:e1", view: "turns", after: 10 }));
   assert.deepEqual(parsed, { id: "pi-01-s1:0:e1", view: "turns", after: 10 });

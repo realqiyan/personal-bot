@@ -20,13 +20,12 @@ const workerCapabilityInstruction =
 
 const workspaceMcpCapabilityInstruction = "使用工作区共享的 MCP 工具。";
 
-const searchDocsOnlyCapabilityInstruction = "可查阅工作区文档。";
 const searchCapabilityInstruction = "查证以往的工作时，可查阅工作区文档和跨宿主对话。";
 
-export function buildMcpInstructions(options: { workers?: boolean; workspaceMcp: boolean; search: boolean; messages?: boolean }): string {
+export function buildMcpInstructions(options: { workers?: boolean; workspaceMcp: boolean; search: boolean }): string {
   const parts = options.workers === false ? [] : [workerCapabilityInstruction];
   if (options.workspaceMcp) parts.push(workspaceMcpCapabilityInstruction);
-  if (options.search) parts.push(options.messages === false ? searchDocsOnlyCapabilityInstruction : searchCapabilityInstruction);
+  if (options.search) parts.push(searchCapabilityInstruction);
   return parts.join("\n");
 }
 
@@ -114,7 +113,6 @@ export class McpWorkerRuntime {
       workers: features.workers,
       workspaceMcp: features.mcp && !this.#nativeWorkspaceMcp,
       search: features.search,
-      messages: features.messages,
     };
   }
 
@@ -123,11 +121,11 @@ export class McpWorkerRuntime {
   }
 
   async toolDefinitions(defaultWorkspace?: string) {
-    const { commands, workers, workspaceMcp, search, messages, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
+    const { commands, workers, workspaceMcp, search, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
     return [
       ...this.#workers.toolDefinitions(commands, workspaceBound, workers, defaultWorkspace ?? this.#workspaceRoot ?? undefined),
       ...(workspaceMcp ? buildWorkspaceMcpTools(workspaceBound) : []),
-      ...(search ? buildSearchMcpTools(workspaceBound, messages) : []),
+      ...(search ? buildSearchMcpTools(workspaceBound) : []),
     ];
   }
 
@@ -162,13 +160,11 @@ export class McpWorkerRuntime {
       root = await this.resolveWorkspace(bound);
       configuration = await readWorkspaceConfig(root);
     }
-    let includeMessages = workspaceFeatures(configuration).messages;
     if (bound && bound !== root) {
       const coordinator = await this.resolveWorkspace(bound);
       if (coordinator !== root) {
         const coordinatorConfig = await readWorkspaceConfig(coordinator);
         this.requireToolAccess(feature, coordinatorConfig, coordinator);
-        includeMessages &&= workspaceFeatures(coordinatorConfig).messages;
       }
     }
     signal?.throwIfAborted();
@@ -192,11 +188,11 @@ export class McpWorkerRuntime {
       }
       case "workspace_search": {
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
-        return callWorkspaceSearchTool(root, rawArgs, includeMessages, searchSignal);
+        return callWorkspaceSearchTool(root, rawArgs, searchSignal);
       }
       case "workspace_thread": {
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
-        return callWorkspaceThreadTool(root, rawArgs, includeMessages, searchSignal);
+        return callWorkspaceThreadTool(root, rawArgs, searchSignal);
       }
     }
 

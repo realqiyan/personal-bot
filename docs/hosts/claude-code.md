@@ -31,7 +31,7 @@ pbot status
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主任务与团队协作直接使用 Claude 原生 `Agent` 及原生团队（用户自行管理 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`）；
   - 跨 Harness 调度通过 `pbot` stdio MCP 的 `worker_*` 工具调用 `antigravity`、`codex`、`pi`、`dsh` 或自定义 ACP 目标。[跨 Harness 专家调度](../guides/cross-harness-workers.md)
-- **消息归档与工作区搜索**使用 `UserPromptSubmit` 与 `Stop` hook 将主会话问答以 YAML 写入 `.pbot/messages/<yyyy>/<mm>/<宿主>-<dd>-<sessionId>.yaml`，跳过带 `agent_id` 的原生子代理。通过 MCP 工具 `workspace_search` 统一分组检索工作区文档与各宿主消息归档，并可用 `workspace_thread` 沿真实分支回读历史对话。`features.messages: false` 关闭消息采集、消息归档检索与 `workspace_thread`，`features.search: false` 关闭搜索与回读工具。详见[搜索与消息归档指南](../guides/messages.md)。
+- **消息归档与工作区搜索**使用 `UserPromptSubmit` 与 `Stop` hook 将主会话问答以 YAML 写入 `.pbot/messages/<yyyy>/<mm>/<宿主>-<dd>-<sessionId>.yaml`，跳过带 `agent_id` 的原生子代理。通过 MCP 工具 `workspace_search` 统一分组检索工作区文档与各宿主消息归档，并可用 `workspace_thread` 沿真实分支回读历史对话。`features.messages: false` 只停止记录新消息，`features.search: false` 关闭搜索与回读工具。详见[搜索与消息归档指南](../guides/messages.md)。
 
 ## 本地开发与校验
 

@@ -17,6 +17,8 @@ export interface MessageSession {
   sessionId: string;
   name: string;
   branches: MessageExchange[][];
+  /** A partial observation follows this native entry, when it was archived. */
+  parentEntryId?: string;
   /** Earlier partial observations replaced along the same native branch or turn; never persisted. */
   supersededEntryIds?: string[];
   /** Ordered native inputs for reconciling provisional last-input observations; never persisted. */

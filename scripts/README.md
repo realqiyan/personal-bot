@@ -43,5 +43,7 @@
 
 ## 本地测试与真实模型验收
 
+在本机 Ollama 启动且已安装 `qwen3-embedding:4b` 时，运行 `npm run test:e2e:search`。独立验收只把临时工作区中的自编样本发给 `127.0.0.1:11434`，使用隔离缓存。测试覆盖文档和对话的共同召回、增量同步、类型切换、时间窗、失效向量与降级，并报告近义词首条命中、无答案查询的返回数和文本量。日常 `npm test` 不依赖嵌入模型。
+
 - `npm test` 运行全量本地测试，覆盖 `PluginHostRegistry` 与 `AcpHarnessRegistry` 动态扩展、隔离无 `node_modules` 的 Claude/Antigravity hooks 与 MCP `worker_*` → ACP v1（含权限与 `elicitation` 交互）真实进程互调，以及 Pi/dsh 原生 MCP 挂载、历史与 E2E 测试。
 - 真实模型环境下各宿主的首次上下文、技能选择与跨宿主实测调用（含 `npm run test:e2e:acp`）在明确批准且不含个人凭据的专用环境单独验收。

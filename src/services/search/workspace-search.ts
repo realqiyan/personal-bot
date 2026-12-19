@@ -18,15 +18,12 @@ import { prepareWorkspaceVectorQuery } from "./semantic-index.js";
 
 function normalizePrefix(prefix?: string): string | undefined {
   if (!prefix) return undefined;
-  const cleaned = prefix.trim().replaceAll("\\", "/").replace(/^\.\//, "").replace(/^\/+/, "");
-  if (!cleaned) return undefined;
-  requireThat(!cleaned.split("/").includes(".."), "pathPrefix 不能包含 ..。");
-  return cleaned;
+  const parts = prefix.trim().replaceAll("\\", "/").split("/").filter(part => part && part !== ".");
+  requireThat(!parts.includes(".."), "pathPrefix 不能包含 ..。");
+  return parts.join("/") || undefined;
 }
 
 export interface SearchWorkspaceOptions {
-  /** Whether `.pbot/messages/` is enabled for this workspace (matches `features.messages`). */
-  includeMessages?: boolean;
   /** Optional cancellation signal forwarded to external search subprocesses and embedding requests. */
   signal?: AbortSignal;
 }
@@ -64,7 +61,6 @@ export function createWorkspaceSearch(
     const { signal } = options;
     signal?.throwIfAborted();
 
-    const includeMessages = options.includeMessages !== false;
     const exact = query.exact === true;
 
     if (query.limit !== undefined) {
@@ -74,11 +70,13 @@ export function createWorkspaceSearch(
       );
     }
 
+    const trimmedQuery = (query.query ?? "").trim();
+    const hasDocFilter = Boolean(query.pathPrefix?.trim());
     const prefix = normalizePrefix(query.pathPrefix);
     const hasMessageFilter = Boolean(query.host || query.from || query.to || query.sessionOffset !== undefined);
-    const scope: WorkspaceSearchScope = query.scope ?? (
-      prefix && !hasMessageFilter ? "docs" : hasMessageFilter && !prefix ? "messages" : "all"
-    );
+    const defaultScope = hasDocFilter ? (hasMessageFilter ? "all" : "docs")
+      : hasMessageFilter || !trimmedQuery ? "messages" : "all";
+    const scope: WorkspaceSearchScope = query.scope ?? defaultScope;
     requireThat((searchScopes as readonly string[]).includes(scope), `无效的搜索范围：${scope}`);
 
     const bounds = timeBounds(query);
@@ -88,20 +86,15 @@ export function createWorkspaceSearch(
     }
 
     const realRoot = realpathSync(root);
-    const trimmedQuery = (query.query ?? "").trim();
     const warnings: string[] = [];
     const engines: WorkspaceSearchResult["summary"]["engines"] = {};
 
-    const wantDocs = scope === "docs" || (scope === "all" && (Boolean(trimmedQuery) || Boolean(prefix) || !includeMessages));
-    const wantMessages = (scope === "messages" || scope === "all") && includeMessages;
+    const wantDocs = scope === "docs" || scope === "all";
+    const wantMessages = scope === "messages" || scope === "all";
 
     if (wantDocs && query.to !== undefined) {
       warnings.push("文档只提供当前内容。还原历史状态时请使用时间窗内的对话或有版本依据的资料。");
     }
-    if (scope === "messages" && !includeMessages) {
-      warnings.push("当前工作区已停用消息归档功能（features.messages: false）。");
-    }
-
     const semantic = trimmedQuery && !exact
       ? await prepareWorkspaceVectorQuery(realRoot, trimmedQuery, {
         wantDocs,
@@ -124,7 +117,6 @@ export function createWorkspaceSearch(
       ...(query.host ? { host: query.host } : {}),
       ...(query.from ? { from: query.from } : {}),
       ...(query.to ? { to: query.to } : {}),
-      includeMessages,
       ...(query.sessionOffset !== undefined ? { sessionOffset: query.sessionOffset } : {}),
       ...(semantic ? { semantic } : {}),
       ...(signal ? { signal } : {}),

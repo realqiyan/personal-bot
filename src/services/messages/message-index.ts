@@ -60,6 +60,11 @@ export function indexMessages(session: MessageSession, previous?: MessageArchive
     }
     return key;
   }));
+  const parentId = session.parentEntryId;
+  if (parentId) {
+    const parent = previous?.exchanges.find(item => item.entryIds.includes(parentId));
+    if (parent) for (const branch of branches) branch.unshift(parent.id);
+  }
   const removed = new Set<string>();
   for (const end of session.supersededEntryIds ?? []) {
     const key = byEnd.get(end), item = key === undefined ? undefined : exchanges.get(key);

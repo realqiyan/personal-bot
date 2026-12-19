@@ -32,8 +32,6 @@ export interface LexicalQuery {
   terms: LexicalTerm[];
   /** Terms used for fast OR candidate pre-filtering via ripgrep. */
   prefilterTerms: string[];
-  /** Minimum weighted score ratio required for a lexical match in non-exact mode. */
-  minScore: number;
   /** Total core term weight used to normalize coverage. */
   totalCoreWeight: number;
 }
@@ -56,8 +54,11 @@ function termWeight(text: string): number {
 export function analyzeLexicalQuery(query: string, exact: boolean): LexicalQuery {
   const raw = query.trim();
   const lower = raw.toLowerCase();
+  // A case mapping that expands into combining marks cannot be represented
+  // reliably by a fixed-string rg prefilter. Score the full candidate set.
+  const canPrefilter = lower.length === raw.length && !/\p{M}/u.test(lower);
   if (!lower) {
-    return { raw, lower, exact, terms: [], prefilterTerms: [], minScore: 0, totalCoreWeight: 0 };
+    return { raw, lower, exact, terms: [], prefilterTerms: [], totalCoreWeight: 0 };
   }
   if (exact) {
     const weight = termWeight(lower);
@@ -66,8 +67,7 @@ export function analyzeLexicalQuery(query: string, exact: boolean): LexicalQuery
       lower,
       exact: true,
       terms: [{ text: lower, weight, core: true }],
-      prefilterTerms: [lower],
-      minScore: weight,
+      prefilterTerms: canPrefilter ? [lower] : [],
       totalCoreWeight: weight,
     };
   }
@@ -99,9 +99,8 @@ export function analyzeLexicalQuery(query: string, exact: boolean): LexicalQuery
   }
 
   // 3. Segment with Intl.Segmenter("zh") and combine adjacent non-stop single CJK chars into bigrams.
-  const segments = [...zhSegmenter.segment(raw)]
-    .filter(item => item.isWordLike)
-    .map(item => item.segment.toLowerCase());
+  const words = [...zhSegmenter.segment(raw)].filter(item => item.isWordLike);
+  const segments = words.map(item => item.segment.toLowerCase());
 
   for (let i = 0; i < segments.length; i++) {
     const current = segments[i]!;
@@ -109,7 +108,7 @@ export function analyzeLexicalQuery(query: string, exact: boolean): LexicalQuery
 
     if (cjkSinglePattern.test(current)) {
       const next = segments[i + 1];
-      if (next && cjkSinglePattern.test(next) && !stopWords.has(next)) {
+      if (next && words[i + 1]!.index === words[i]!.index + current.length && cjkSinglePattern.test(next) && !stopWords.has(next)) {
         add(current + next, true);
         i++;
         continue;
@@ -146,25 +145,12 @@ export function analyzeLexicalQuery(query: string, exact: boolean): LexicalQuery
   const capped = terms.slice(0, 12);
   const totalCoreWeight = capped.reduce((sum, item) => sum + item.weight, 0);
 
-  // Require full coverage for 1-term queries; for 2+ terms allow partial recall when weighted coverage is meaningful,
-  // while preferring full matches strongly via coverage multiplier in scoreTextMatch.
-  const minScore = capped.length === 1
-    ? capped[0]!.weight
-    : capped.length === 2
-      ? Math.min(capped[0]!.weight, capped[1]!.weight)
-      : Math.max(totalCoreWeight * 0.38, capped[0]!.weight);
-
-  // Pick compact distinct prefilter terms (drop sub-tokens whose parent compound is already less inclusive,
-  // or rather prefer shorter base words? No: for OR prefilter, keeping the core terms up to 10 covers all candidates).
-  const prefilterTerms = capped.map(item => item.text).slice(0, 10);
-
   return {
     raw,
     lower,
     exact: false,
     terms: capped,
-    prefilterTerms,
-    minScore,
+    prefilterTerms: canPrefilter ? capped.map(item => item.text) : [],
     totalCoreWeight,
   };
 }
@@ -207,9 +193,7 @@ export function scoreTextMatch(lowerText: string, query: LexicalQuery): TextMatc
   const coverage = query.totalCoreWeight > 0 ? matchedWeight / query.totalCoreWeight : 0;
 
   // For >= 3 core terms, require at least 2 matched terms unless exact phrase matched.
-  const meetsCount = query.terms.length >= 3
-    ? matchedTokens.length >= 2 || exactPhrase
-    : matchedWeight >= query.minScore || exactPhrase;
+  const meetsCount = query.terms.length < 3 || matchedTokens.length >= 2 || exactPhrase;
 
   // Keep partial terms for attribution and same-branch matches. Reward complete phrases.
   const fullCoverageBonus = matchedTokens.length === query.terms.length ? 1.5 : 1;

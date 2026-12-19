@@ -25,7 +25,7 @@ const messageUsage = `用法
   --branch N                 选择分支，从 1 起。省略时选最近活跃的匹配分支。
   --from <时间> --to <时间>  限定时间范围，轮次在该范围内从 1 起算。
 
-按搜索结果的 read 或上页的 next 续读时，保留分支和时间范围，将 fromTurn 写成 --from-turn。
+按搜索结果的 read 或上页的 next 续读时，保留分支和时间范围，将 fromTurn 写成 --from-turn，expectedTurnId 写成 --expected-turn-id。
 示例（将 ID 换成搜索结果中的值）
   pbot message thread pi-19-example --view user_only --from-turn 4 --limit 5
   pbot message thread pi-19-example:0:e7 --before 2 --after 3
@@ -79,6 +79,7 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
         before: string,
         after: string,
         "from-turn": string,
+        "expected-turn-id": string,
         limit: string,
       },
     });
@@ -87,6 +88,8 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
     for (const [key, value] of Object.entries(values)) {
       if (key === "branch" || key === "before" || key === "after" || key === "limit") {
         input[key] = requireNonNegativeInt(value, "--" + key);
+      } else if (key === "expected-turn-id") {
+        input.expectedTurnId = value;
       } else if (key === "from-turn") {
         input.fromTurn = requireNonNegativeInt(value, "--from-turn");
       } else {
@@ -106,16 +109,18 @@ export const messageCommand: CliCommand = {
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,
   supportsJsonFlag: true,
-  beforeUpdate(_ctx, _root, configuration) {
+  beforeUpdate(ctx, _root, configuration) {
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
-    requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
+    const { kind } = parseMessageAction(ctx.args);
+    if (kind === "search" || kind === "thread") {
+      requireThat(workspaceFeatures(configuration).search, "当前工作区已停用工作区搜索（features.search: false）。");
+    }
   },
   async run(ctx) {
     const root = await resolveCliWorkspace(ctx.workspace, ctx.cwd);
     const configuration = await readWorkspaceConfig(root);
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
     requireThat((await stat(root)).isDirectory(), "工作区必须是目录。");
-    requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
     const command = parseMessageAction(ctx.args);
     const outcome = await withSignals(
       async controller => {

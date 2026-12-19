@@ -7,7 +7,9 @@
 
 **升级注意**
 
+- `features.messages` 只控制新消息记录。启用搜索后已有对话可检索、回读和建库。文档类型由 `search.extensions` 指定，包括匹配类型且被 Git 忽略的文件。
 - 若配置了 `search.qmdIndex`，请删除该项。将 `search.engine` 的旧值 `rg` 改为 `lexical`、`qmd` 改为 `auto`，否则工作区无法启用。
+- 如果用过较早的 0.6.0 开发版，缓存目录中可能仍是单独的 `vectors.bin`。运行 `pbot search index` 可根据当前配置重新生成缓存，原始文档和对话不变。
 - 自定义脚本需按[新版搜索接口](docs/guides/messages.md)更新工具名、参数和分组结果的读取方式。
 
 ### 一次性迁移提示词

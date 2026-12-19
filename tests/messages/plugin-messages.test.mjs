@@ -188,7 +188,7 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
   assert.equal(agyThread.data.id, agyHit.data.conversations.items[0].id);
   assert.ok(agyThread.data.turns.some(turn => turn.isAnchor && turn.assistant?.includes("Antigravity 完整答复 4")));
 
-  // features.messages: false disables recording and message results while docs remain searchable.
+  // features.messages: false stops capture and preserves search and thread access.
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { messages: false } }));
   await claudeHook("UserPromptSubmit", { session_id: "claude-disabled", prompt: "关闭消息后的问题" });
   await claudeHook("Stop", { session_id: "claude-disabled", last_assistant_message: "关闭消息后的答复" });
@@ -197,11 +197,11 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
   const stillDocHit = await mcp.call("workspace_search", { workspace, query: "WORKSPACE_DOC_FACT" });
   assert.equal(stillDocHit.isError, false);
   assert.equal(stillDocHit.data.docs.total, 1);
-  const noMsgHit = await mcp.call("workspace_search", { workspace, query: "Antigravity 完整答复 4" });
-  assert.equal(noMsgHit.isError, false);
-  assert.equal(noMsgHit.data.conversations.totalSessions, 0);
-  const deniedThread = await mcp.call("workspace_thread", { workspace, id: agyHit.data.conversations.items[0].id });
-  assert.equal(deniedThread.isError, true);
+  const historical = await mcp.call("workspace_search", { workspace, query: "Antigravity 完整答复 4", exact: true });
+  assert.equal(historical.isError, false);
+  assert.equal(historical.data.conversations.totalSessions, 1);
+  const historicalThread = await mcp.call("workspace_thread", { workspace, id: agyHit.data.conversations.items[0].id });
+  assert.equal(historicalThread.isError, false);
 
   // features.search: false denies workspace_search and workspace_thread via MCP.
   await writeFile(join(workspace, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { search: false } }));

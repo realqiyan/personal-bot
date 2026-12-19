@@ -177,7 +177,6 @@ export const searchCommand: CliCommand = {
       }
       const outcome = await withSignals(
         async controller => syncWorkspaceSearchIndex(root, {
-          includeMessages: features.messages,
           rebuild: command.rebuild,
           signal: controller.signal,
         }),
@@ -190,7 +189,7 @@ export const searchCommand: CliCommand = {
 
     const parsed = searchInput(command.input);
     const outcome = await withSignals(
-      async controller => executeSearch(root, parsed, { includeMessages: features.messages }, controller.signal),
+      async controller => executeSearch(root, parsed, controller.signal),
       () => console.error("搜索已取消。"),
     );
     if (!outcome.ok) return outcome.exitCode;

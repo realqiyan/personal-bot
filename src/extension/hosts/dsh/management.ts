@@ -67,7 +67,8 @@ export function dshStatus(workspace: DshWorkspace): Json {
     sessionId: workspace.agent.id,
     model: workspace.agent.model.current() ?? null,
     search: workspace.features.search ? searchStatus(workspace.root) : null,
-    messages: workspace.features.messages ? inspectWorkspaceMessages(workspace.root) : null,
+    recording: workspace.features.messages,
+    messages: inspectWorkspaceMessages(workspace.root),
   });
 }
 
@@ -120,7 +121,7 @@ export class PbotManagement extends TypertRemoteService {
   @Remote
   async messages(request: Json, signal: AbortSignal): Promise<Json> {
     const current = await this.workspace(request, signal), { workspace, input } = current;
-    requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
+    requireThat(workspace.features.search, "当前工作区已停用工作区搜索（features.search: false）。");
     const result = executeDshMessages(workspace.root, input, current.signal);
     workspace.check(); current.signal.throwIfAborted(); return json(result);
   }

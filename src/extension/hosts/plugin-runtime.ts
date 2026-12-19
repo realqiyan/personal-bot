@@ -89,7 +89,7 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
       if (!existing.has(skill.name)) workspaceSkills.push(skill);
     }
   }
-  const notices = event.isSessionStart && features.messages ? [...messageStartupNotices(root)] : [];
+  const notices = event.isSessionStart && features.search ? [...messageStartupNotices(root)] : [];
   if (!includePrompts && !workspaceSkills.length && !notices.length) return adapter.formatPass(payload);
   const context = await loadWorkspaceContext({
     host: adapter.host,

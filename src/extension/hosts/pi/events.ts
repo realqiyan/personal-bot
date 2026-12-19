@@ -27,7 +27,7 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
         return;
       }
       ctx.ui.setStatus("pbot", "PBot 已启动");
-      if (lifecycle.active.features.messages && ctx.hasUI) {
+      if (lifecycle.active.features.search && ctx.hasUI) {
         for (const notice of messageStartupNotices(lifecycle.active.root)) ctx.ui.notify(notice, "info");
       }
     } catch (error) {
@@ -70,7 +70,7 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle, confirmat
       }
     }
     if (instance.features.messages && event.messageType === "user") {
-      await capturePiUserInput(instance, ctx.sessionManager.getSessionId(), event.prompt, event.images);
+      await capturePiUserInput(instance, ctx.sessionManager, event.prompt, event.images);
     }
   });
   pi.on("input", () => { lifecycle.active?.cancelWork(); });

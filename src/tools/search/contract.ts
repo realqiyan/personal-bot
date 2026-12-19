@@ -35,6 +35,7 @@ const readSchema = Type.Object({
   from: Type.Optional(Type.String()),
   to: Type.Optional(Type.String()),
   fromTurn: Type.Optional(Type.Integer()),
+  expectedTurnId: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Integer()),
 });
 
@@ -112,7 +113,7 @@ export const searchParameters = Type.Object({
   pathPrefix: nullable(Type.String({ description: searchFields.pathPrefix })),
   host: nullable(Type.String({ pattern: messageIdentifierPattern.source, description: searchFields.host })),
   exact: nullable(Type.Boolean({ description: searchFields.exact })),
-  sessionOffset: nullable(Type.Integer({ minimum: 0, description: searchFields.sessionOffset })),
+  sessionOffset: nullable(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: searchFields.sessionOffset })),
   limit: nullable(Type.Integer({
     minimum: 1,
     maximum: searchGroupLimits.max,
@@ -181,7 +182,7 @@ export const threadParameters = Type.Object({
   view: nullable(Type.Union(threadViews.map(v => Type.Literal(v)), {
     description: threadFields.view,
   })),
-  branch: nullable(Type.Integer({ minimum: 1, description: threadFields.branch })),
+  branch: nullable(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: threadFields.branch })),
   before: nullable(Type.Integer({
     minimum: 0,
     maximum: threadLimits.maxBefore,
@@ -192,7 +193,8 @@ export const threadParameters = Type.Object({
     maximum: threadLimits.maxAfter,
     description: threadFields.after,
   })),
-  fromTurn: nullable(Type.Integer({ minimum: 1, description: threadFields.fromTurn })),
+  expectedTurnId: nullable(Type.String({ minLength: 1, description: threadFields.expectedTurnId })),
+  fromTurn: nullable(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: threadFields.fromTurn })),
   limit: nullable(Type.Integer({
     minimum: 1,
     maximum: threadLimits.maxTurns,
@@ -205,5 +207,5 @@ const validThread = schema(threadParameters);
 export function threadInput(value: unknown): WorkspaceThreadQuery {
   const args = inputObject(value, validThread, "对话回读参数格式无效");
   need<string>("workspace_thread", args, "id");
-  return pick(args, ["id", "from", "to", "view", "branch", "before", "after", "fromTurn", "limit"]) as unknown as WorkspaceThreadQuery;
+  return pick(args, ["id", "from", "to", "view", "branch", "before", "after", "expectedTurnId", "fromTurn", "limit"]) as unknown as WorkspaceThreadQuery;
 }

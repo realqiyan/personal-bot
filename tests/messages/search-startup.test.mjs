@@ -83,7 +83,7 @@ test("a resumed session skips its own messages, idle refresh leaves the index un
   assert.equal(cli("search", "CURRENT_ONLY").conversations.totalSessions, 1);
 });
 
-test("startup honors explicit opt-in, lexical mode, activation, and disabled message capture", async t => {
+test("startup indexes existing history independently of capture and honors search opt-in", async t => {
   const { root, path, worker, status } = await fixture(t);
   const search = { embedding: offline, refreshOnStart: true };
   for (const config of [
@@ -100,7 +100,30 @@ test("startup honors explicit opt-in, lexical mode, activation, and disabled mes
   await writeFile(path, JSON.stringify({ enabled: true, search, features: { messages: false } }));
   assert.equal(status().exists, false);
   await recordMessageCapture(root, "pi", { kind: "input", sessionId: "private", text: "not indexed" });
-  worker("x");
+  assert.throws(() => worker("x"));
+  assert.ok(status().lastStartupFailure);
+  worker("private", "pi");
   assert.equal(status().indexed, true);
   assert.equal(status().messageFiles, 0);
+});
+
+test("credentials in invalid URLs and malformed bearer values stay out of diagnostics", async t => {
+  const { path, root } = await fixture(t);
+  const { embedTexts } = await import("../../dist/services/search/semantic-index.js");
+  const secret = "sensitive-test-token";
+  for (const url of ["https://" + secret + "@example.invalid", "https://example.invalid/v1?key=" + secret,
+    "https://example.invalid/v1#" + secret]) {
+    await writeFile(path, JSON.stringify({ enabled: true, search: { embedding: { url, model: "local" } } }));
+    const config = await readWorkspaceConfig(root);
+    assert.equal(config.enabled, false);
+    assert.ok(!JSON.stringify(config).includes(secret));
+  }
+  await writeFile(path, '{"enabled":true,"search":{"embedding":{"apiKey":' + secret + '}}}');
+  const invalid = await readWorkspaceConfig(root);
+  assert.equal(invalid.enabled, false);
+  assert.ok(!JSON.stringify(invalid).includes(secret));
+  for (const apiKey of [secret + "\ninvalid", "非ASCII" + secret]) {
+    await assert.rejects(embedTexts({ ...offline, apiKey }, ["input"], { timeoutMs: 1000 }),
+      error => !String(error).includes(secret) && !error.cause);
+  }
 });

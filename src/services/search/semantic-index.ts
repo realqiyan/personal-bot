@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
@@ -17,6 +17,7 @@ import {
   recordIndexFailure,
   searchVectorRows,
   vectorIndexPaths,
+  verifiedVectorMeta,
   withVectorIndexLock,
   writeVectorIndexAtomic,
   type LoadedVectorIndex,
@@ -29,7 +30,8 @@ import { orderedMessageExchanges } from "../messages/message-index.js";
 import { workspaceMessageFiles } from "../messages/workspace-messages.js";
 import { readWorkspaceSearchConfigSync } from "../workspace/workspace-config.js";
 import { withinWindow, type Bounds } from "./conversation-timeline.js";
-import { extractDocTitle, listWorkspaceDocRelPaths, readBoundedDocFile } from "./docs-search.js";
+import { extractDocTitle } from "./docs-search.js";
+import { documentScope, listWorkspaceDocRelPaths, readBoundedDocFile } from "./document-files.js";
 
 const embedBatchSize = 16;
 const queryEmbedTimeoutMs = 15_000;
@@ -43,13 +45,10 @@ const maxMessageChunksPerExchange = 6;
 const minVectorCosineScore = 0.25;
 const maxDocVectorCandidates = 30;
 const maxMessageVectorCandidates = 60;
-const yearPattern = /^\d{4}$/;
-const monthPattern = /^(?:0[1-9]|1[0-2])$/;
-
 export interface WorkspaceSearchIndexStatus extends VectorIndexStatus {
   configured: boolean;
   refreshOnStart: boolean;
-  mode: "lexical" | "hybrid";
+  mode: "disabled" | "lexical" | "hybrid";
   nextStep?: string;
   configEmbedUrl?: string;
   configEmbedModel?: string;
@@ -99,6 +98,7 @@ function resolveApiKey(rawKey?: string): string | undefined {
     requireThat(typeof val === "string" && val.length > 0, `环境变量 ${name} 未设置（来自 search.embedding.apiKey）。`);
     return val;
   }).trim();
+  requireThat(/^[\x21-\x7e]*$/.test(expanded), "嵌入服务密钥格式无效。");
   return expanded || undefined;
 }
 
@@ -144,25 +144,27 @@ export async function embedTexts(
   for (let offset = 0; offset < texts.length; offset += embedBatchSize) {
     options.signal?.throwIfAborted();
     const batch = texts.slice(offset, offset + embedBatchSize);
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ model: config.model, input: batch }),
-      signal: combinedSignal(options.timeoutMs, options.signal),
-    });
-
-    if (!response.ok) {
-      let detail = `HTTP ${response.status}`;
-      try {
-        const errText = (await response.text()).trim();
-        if (errText) detail += ` ${errText.slice(0, 200)}`;
-      } catch { /* Ignore unreadable error body. */ }
-      throw new Error(`Embedding 接口返回错误（${detail}）。`);
+    const signal = combinedSignal(options.timeoutMs, options.signal);
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST", headers, signal,
+        body: JSON.stringify({ model: config.model, input: batch }),
+      });
+    } catch {
+      signal.throwIfAborted();
+      throw new Error("无法连接嵌入服务。");
     }
-
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error(`嵌入服务请求失败（HTTP ${response.status}）。`);
+    }
     let payload: unknown;
     try { payload = await response.json(); }
-    catch { throw new Error("Embedding 接口返回了无法解析的 JSON。"); }
+    catch {
+      signal.throwIfAborted();
+      throw new Error("嵌入服务返回了无法解析的 JSON。");
+    }
 
     if (!object(payload) || !Array.isArray(payload.data)) {
       throw new Error("Embedding 接口响应缺少 data 数组。");
@@ -383,58 +385,16 @@ export function chunkMessageArchive(
   return chunks;
 }
 
-function listMessageYamlStats(messageDir: string): Map<string, { mtimeMs: number; size: number }> {
-  const results = new Map<string, { mtimeMs: number; size: number }>();
-  const rootStat = lstatSync(messageDir, { throwIfNoEntry: false });
-  if (!rootStat || !rootStat.isDirectory() || rootStat.isSymbolicLink()) return results;
-
-  const scanBucket = (bucketRel: string) => {
-    const dir = join(messageDir, bucketRel);
-    let entries;
-    try { entries = readdirSync(dir, { withFileTypes: true }); }
-    catch { return; }
-    for (const entry of entries) {
-      if (!entry.isFile() || entry.isSymbolicLink() || !entry.name.endsWith(".yaml")) continue;
-      const rel = `${bucketRel}/${entry.name}`;
-      const st = lstatSync(join(dir, entry.name), { throwIfNoEntry: false });
-      if (!st || !st.isFile() || st.isSymbolicLink()) continue;
-      results.set(rel, { mtimeMs: st.mtimeMs, size: st.size });
-    }
-  };
-
-  let topEntries;
-  try { topEntries = readdirSync(messageDir, { withFileTypes: true }); }
-  catch { return results; }
-
-  for (const entry of topEntries) {
-    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-    if (entry.name === "unknown") {
-      scanBucket("unknown");
-      continue;
-    }
-    if (!yearPattern.test(entry.name)) continue;
-    let months;
-    try { months = readdirSync(join(messageDir, entry.name), { withFileTypes: true }); }
-    catch { continue; }
-    for (const month of months) {
-      if (!month.isDirectory() || month.isSymbolicLink() || !monthPattern.test(month.name)) continue;
-      scanBucket(`${entry.name}/${month.name}`);
-    }
-  }
-  return results;
-}
-
 function sliceVector(index: LoadedVectorIndex, chunkIndex: number): Float32Array {
   const dim = index.meta.dimensions;
   const start = chunkIndex * dim;
-  return index.vectors.slice(start, start + dim);
+  return index.vectors.subarray(start, start + dim);
 }
 
 /** Build or incrementally refresh the unified out-of-repo vector index for workspace docs and messages. */
 export async function syncWorkspaceSearchIndex(
   root: string,
   options: {
-    includeMessages?: boolean;
     rebuild?: boolean;
     startup?: boolean;
     skipSession?: { host: string; sessionId: string };
@@ -444,13 +404,13 @@ export async function syncWorkspaceSearchIndex(
   const startedAt = Date.now();
   const realRoot = realpathSync(root);
   const searchConfig = readWorkspaceSearchConfigSync(realRoot);
+  requireThat(searchConfig.enabled, "工作区搜索未启用。");
   requireThat(
     Boolean(searchConfig.embedding),
     "尚未配置语义检索。运行 pbot search setup 查看配置方案。",
   );
   const embedding = searchConfig.embedding!;
   const paths = vectorIndexPaths(realRoot);
-  const includeMessages = options.includeMessages !== false;
 
   return withVectorIndexLock(paths, async () => {
     try {
@@ -467,24 +427,14 @@ export async function syncWorkspaceSearchIndex(
     options.signal?.throwIfAborted();
     const warnings: string[] = [];
 
-    const existing = options.rebuild ? undefined : readVectorIndex(paths, realRoot);
+    const existing = options.rebuild ? undefined : verifiedVectorMeta(paths, realRoot);
     const configChanged = Boolean(
       existing
-      && (existing.meta.embedUrl !== embedding.url || existing.meta.embedModel !== embedding.model),
+      && (existing.embedUrl !== embedding.url || existing.embedModel !== embedding.model),
     );
     const prev = configChanged ? undefined : existing;
     if (configChanged) {
       warnings.push("检测到 embedding 配置变更，已自动全量重建向量索引。");
-    }
-
-    const hashToVector = new Map<string, Float32Array>();
-    if (prev) {
-      for (let i = 0; i < prev.meta.chunks.length; i++) {
-        const chunk = prev.meta.chunks[i]!;
-        if (!hashToVector.has(chunk.contentHash)) {
-          hashToVector.set(chunk.contentHash, sliceVector(prev, i));
-        }
-      }
     }
 
     const pending: PendingChunk[] = [];
@@ -497,8 +447,8 @@ export async function syncWorkspaceSearchIndex(
     function reuseFile(key: string, entry: VectorFileEntry) {
       if (!prev) return;
       const chunkIndices = entry.chunkIndices.map(index => {
-        const meta = prev.meta.chunks[index]!;
-        pending.push({ meta, vector: sliceVector(prev, index) });
+        const meta = prev.chunks[index]!;
+        pending.push({ meta });
         return pending.length - 1;
       });
       nextFiles[key] = { ...entry, chunkIndices };
@@ -509,7 +459,7 @@ export async function syncWorkspaceSearchIndex(
     let changed = !prev;
 
     // 1. Workspace documents
-    const { paths: docRelPaths } = await listWorkspaceDocRelPaths(realRoot, undefined, options.signal);
+    const { paths: docRelPaths } = await listWorkspaceDocRelPaths(realRoot, undefined, options.signal, { indexing: true });
     for (const relPath of docRelPaths) {
       options.signal?.throwIfAborted();
       const absPath = join(realRoot, relPath);
@@ -517,13 +467,13 @@ export async function syncWorkspaceSearchIndex(
       if (!stat || !stat.isFile() || stat.isSymbolicLink()) continue;
 
       const fileKey = `doc:${relPath}`;
-      const prevFile = prev?.meta.files[fileKey];
+      const prevFile = prev?.files[fileKey];
       if (prevFile?.kind === "doc" && prevFile.mtimeMs === stat.mtimeMs && prevFile.size === stat.size) {
         reuseFile(fileKey, prevFile);
         continue;
       }
 
-      const content = readBoundedDocFile(absPath);
+      const content = readBoundedDocFile(absPath, { indexing: true });
       if (content === undefined) continue;
       changed = true;
       const docChunks = chunkDocument(relPath, content);
@@ -537,86 +487,97 @@ export async function syncWorkspaceSearchIndex(
           title: piece.title,
           contentHash: piece.contentHash,
         };
-        const reused = hashToVector.get(piece.contentHash);
         chunkIndices.push(pending.length);
-        pending.push(reused ? { meta, vector: reused } : { meta, text: piece.text });
+        pending.push({ meta, text: piece.text });
       }
       nextFiles[fileKey] = { kind: "doc", mtimeMs: stat.mtimeMs, size: stat.size, chunkIndices };
       docsFiles++;
     }
 
     // 2. Workspace `.pbot/messages/` YAML archives
-    if (includeMessages) {
-      const files = workspaceMessageFiles(realRoot);
-      const yamlStats = listMessageYamlStats(files.directory);
-      const changedYamlRels: string[] = [];
+    const files = workspaceMessageFiles(realRoot);
+    const yamlStats = files.listYamlStats();
+    const changedYamlRels: string[] = [];
 
-      for (const [relPath, stat] of yamlStats) {
+    for (const [relPath, stat] of yamlStats) {
+      options.signal?.throwIfAborted();
+      const fileKey = `msg:${relPath}`;
+      const prevFile = prev?.files[fileKey];
+      if (prevFile?.kind === "message" && prevFile.mtimeMs === stat.mtimeMs && prevFile.size === stat.size) {
+        reuseFile(fileKey, prevFile);
+        continue;
+      }
+      changedYamlRels.push(relPath);
+    }
+
+    if (changedYamlRels.length > 0) {
+      const loaded = files.listWithPaths(undefined, changedYamlRels);
+      warnings.push(...files.warnings);
+      for (const { archive, relPath } of loaded) {
         options.signal?.throwIfAborted();
+        const stat = yamlStats.get(relPath);
+        if (!stat) continue;
         const fileKey = `msg:${relPath}`;
-        const prevFile = prev?.meta.files[fileKey];
-        if (prevFile?.kind === "message" && prevFile.mtimeMs === stat.mtimeMs && prevFile.size === stat.size) {
-          reuseFile(fileKey, prevFile);
+        const skip = options.skipSession;
+        if (skip && archive.host === skip.host && archive.sessionId === skip.sessionId) {
+          const old = prev?.files[fileKey];
+          if (old) reuseFile(fileKey, old);
           continue;
         }
-        changedYamlRels.push(relPath);
-      }
-
-      if (changedYamlRels.length > 0) {
-        const loaded = files.listWithPaths(undefined, changedYamlRels);
-        warnings.push(...files.warnings);
-        for (const { archive, relPath } of loaded) {
-          options.signal?.throwIfAborted();
-          const stat = yamlStats.get(relPath);
-          if (!stat) continue;
-          const fileKey = `msg:${relPath}`;
-          const skip = options.skipSession;
-          if (skip && archive.host === skip.host && archive.sessionId === skip.sessionId) {
-            const old = prev?.meta.files[fileKey];
-            if (old) reuseFile(fileKey, old);
-            continue;
-          }
-          changed = true;
-          const msgChunks = chunkMessageArchive(archive);
-          const byId = new Map(archive.exchanges.map(item => [item.id, item]));
-          const chunkIndices: number[] = [];
-          for (const piece of msgChunks) {
-            const meta: VectorChunkMeta = {
-              kind: "message",
-              key: fileKey,
-              relPath,
-              archiveId: piece.archiveId,
-              exchangeId: piece.exchangeId,
-              host: archive.host,
-              from: byId.get(piece.exchangeId)!.from,
-              to: byId.get(piece.exchangeId)!.to,
-              chunk: piece.chunk,
-              contentHash: piece.contentHash,
-            };
-            const reused = hashToVector.get(piece.contentHash);
-            chunkIndices.push(pending.length);
-            pending.push(reused ? { meta, vector: reused } : { meta, text: piece.text });
-          }
-          nextFiles[fileKey] = {
+        changed = true;
+        const msgChunks = chunkMessageArchive(archive);
+        const byId = new Map(archive.exchanges.map(item => [item.id, item]));
+        const chunkIndices: number[] = [];
+        for (const piece of msgChunks) {
+          const meta: VectorChunkMeta = {
             kind: "message",
-            mtimeMs: stat.mtimeMs,
-            size: stat.size,
-            archiveId: archive.id,
-            chunkIndices,
+            key: fileKey,
+            relPath,
+            archiveId: piece.archiveId,
+            exchangeId: piece.exchangeId,
+            host: archive.host,
+            from: byId.get(piece.exchangeId)!.from,
+            to: byId.get(piece.exchangeId)!.to,
+            chunk: piece.chunk,
+            contentHash: piece.contentHash,
           };
-          messageFiles++;
+          chunkIndices.push(pending.length);
+          pending.push({ meta, text: piece.text });
         }
+        nextFiles[fileKey] = {
+          kind: "message",
+          mtimeMs: stat.mtimeMs,
+          size: stat.size,
+          archiveId: archive.id,
+          chunkIndices,
+        };
+        messageFiles++;
       }
     }
 
-    const removedFiles = Object.keys(prev?.meta.files ?? {}).filter(key => !Object.hasOwn(nextFiles, key)).length;
+    const removedFiles = Object.keys(prev?.files ?? {}).filter(key => !Object.hasOwn(nextFiles, key)).length;
     const report = (indexedAt: string, dimensions: number, embeddedChunks: number): WorkspaceSearchIndexReport => ({
       cacheDir: paths.cacheDir, indexedAt, embedUrl: embedding.url, embedModel: embedding.model, dimensions,
       docsFiles, messageFiles, totalChunks: pending.length, reusedChunks: pending.length - embeddedChunks,
       embeddedChunks, removedFiles, bytes: inspectVectorIndex(realRoot).bytes,
       durationMs: Date.now() - startedAt, warnings: [...new Set(warnings)],
     });
-    if (prev && !changed && !removedFiles) return report(prev.meta.indexedAt, prev.meta.dimensions, 0);
+    if (prev && !changed && !removedFiles) return report(prev.indexedAt, prev.dimensions, 0);
+
+    // Delay reading the matrix and building the hash map until we know a
+    // new snapshot is needed. All reused rows are views into the same buffer.
+    if (prev && pending.length) {
+      const rows = new Map<string, number>();
+      prev.chunks.forEach((chunk, i) => rows.set(chunk.contentHash, i));
+      let loaded: LoadedVectorIndex | undefined;
+      for (const item of pending) {
+        const row = rows.get(item.meta.contentHash);
+        if (row === undefined) continue;
+        loaded ??= readVectorIndex(paths, realRoot);
+        requireThat(loaded && loaded.meta.vectorsSha256 === prev.vectorsSha256, "索引无法读取，请用 --rebuild 重建。");
+        item.vector = sliceVector(loaded, row);
+      }
+    }
 
     // 3. Embed only chunks that do not have a reusable vector
     const toEmbedIndices: number[] = [];
@@ -674,14 +635,14 @@ export function inspectWorkspaceSearchIndex(root: string): WorkspaceSearchIndexS
   const realRoot = realpathSync(root);
   const searchConfig = readWorkspaceSearchConfigSync(realRoot);
   const status = inspectVectorIndex(realRoot);
-  const active = searchConfig.engine === "auto" && !!searchConfig.embedding;
+  const active = searchConfig.enabled && searchConfig.engine === "auto" && !!searchConfig.embedding;
   const ready = active && status.indexed && status.totalChunks > 0 &&
     status.embedUrl === searchConfig.embedding?.url && status.embedModel === searchConfig.embedding?.model;
   return {
     ...status,
-    mode: ready ? "hybrid" : "lexical",
+    mode: !searchConfig.enabled ? "disabled" : ready ? "hybrid" : "lexical",
     refreshOnStart: active && searchConfig.refreshOnStart,
-    ...(!active ? { nextStep: "pbot search setup" } : !ready || status.lastStartupFailure ? { nextStep: "pbot search index" } : {}),
+    ...(!searchConfig.enabled ? {} : !active ? { nextStep: "pbot search setup" } : !ready || status.lastStartupFailure ? { nextStep: "pbot search index" } : {}),
     configured: Boolean(searchConfig.embedding),
     ...(searchConfig.embedding ? { configEmbedUrl: searchConfig.embedding.url, configEmbedModel: searchConfig.embedding.model } : {}),
   };
@@ -696,16 +657,10 @@ function isSafeRelativePath(relPath: string): boolean {
   return !relPath.split("/").some(seg => seg === "" || seg === "." || seg === "..");
 }
 
-function matchesDocPrefix(relPath: string, prefix?: string): boolean {
-  if (!prefix) return true;
-  if (prefix.endsWith("/")) return relPath.startsWith(prefix);
-  return relPath === prefix || relPath.startsWith(prefix + "/");
-}
-
 function collectStaleFileKeys(
   realRoot: string,
   meta: VectorIndexMeta,
-  wantDocs: boolean,
+  docs: ReturnType<typeof documentScope> | undefined,
   wantMessages: boolean,
 ): { excludeDocs: Set<string>; excludeMessages: Set<string> } {
   const excludeDocs = new Set<string>();
@@ -714,9 +669,9 @@ function collectStaleFileKeys(
 
   for (const [key, entry] of Object.entries(meta.files)) {
     if (entry.kind === "doc") {
-      if (!wantDocs) continue;
+      if (!docs) continue;
       const relPath = key.startsWith("doc:") ? key.slice(4) : key;
-      if (!isSafeRelativePath(relPath)) {
+      if (!docs.accepts(relPath)) {
         excludeDocs.add(key);
         continue;
       }
@@ -755,10 +710,18 @@ export async function prepareWorkspaceVectorQuery(
   if (!trimmed) return undefined;
 
   const searchConfig = readWorkspaceSearchConfigSync(realRoot);
-  if (searchConfig.engine === "lexical" || !searchConfig.embedding) return undefined;
+  if (!searchConfig.enabled || searchConfig.engine === "lexical" || !searchConfig.embedding) return undefined;
+  if (!options.wantMessages && !searchConfig.extensions.length) return undefined;
 
-  const index = readVectorIndex(vectorIndexPaths(realRoot), realRoot);
-  if (!index || index.meta.chunks.length === 0 || index.meta.dimensions === 0) return undefined;
+  const paths = vectorIndexPaths(realRoot);
+  const index = readVectorIndex(paths, realRoot);
+  if (!index) {
+    const status = inspectVectorIndex(realRoot);
+    if (status.unavailable) return { docs: [], messages: [], warnings: ["索引缓存目录不可用，已使用词法搜索。"] };
+    if (!status.exists) return undefined;
+    return { docs: [], messages: [], warnings: ["语义索引无法读取，已使用词法搜索。请运行 pbot search index --rebuild。"] };
+  }
+  if (!index.meta.chunks.length) return undefined;
 
   const embedding = searchConfig.embedding;
   if (index.meta.embedUrl !== embedding.url || index.meta.embedModel !== embedding.model) {
@@ -797,17 +760,15 @@ export async function prepareWorkspaceVectorQuery(
   const { excludeDocs, excludeMessages } = collectStaleFileKeys(
     realRoot,
     index.meta,
-    options.wantDocs,
+    options.wantDocs ? documentScope(realRoot, options.pathPrefix, searchConfig.extensions) : undefined,
     options.wantMessages,
   );
 
   const docs: VectorDocCandidate[] = [];
   if (options.wantDocs) {
-    const docPrefix = options.pathPrefix;
     const rows = searchVectorRows(index, queryVector, {
       kind: "doc",
       excludeKeys: excludeDocs,
-      ...(docPrefix ? { filter: chunk => chunk.kind === "doc" && matchesDocPrefix(chunk.path, docPrefix) } : {}),
       minScore: minVectorCosineScore,
       limit: maxDocVectorCandidates * 3,
     });

@@ -158,8 +158,9 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
     if (!snapshot) return;
     location.textContent = text(snapshot.workspaceRoot).split(/[\\/]/).filter(Boolean).at(-1) ?? ""; location.title = text(snapshot.workspaceRoot);
     const messagesState = snapshot.enabled && object(snapshot.messages) ? snapshot.messages : null;
-    enabled(messagesTab, Boolean(messagesState));
-    if (!messagesState && tab === "messages") activate("status");
+    const canBrowse = Boolean(messagesState && object(snapshot.search));
+    enabled(messagesTab, canBrowse);
+    if (!canBrowse && tab === "messages") activate("status");
     if (snapshot.enabled === false) {
       const configuration = record(snapshot.configuration);
       counts.textContent = configuration.error ? "Personal Bot 配置错误" : "Personal Bot 未启用";
@@ -189,6 +190,7 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
         ["模型", model.model || "尚未选择"],
         ["Provider", model.provider || "—"],
         ["消息", messageStatusText],
+        ["自动记录", snapshot.recording ? "已启用" : "已停用"],
       ]),
     );
     statusBody.textContent = JSON.stringify(snapshot, null, 2);

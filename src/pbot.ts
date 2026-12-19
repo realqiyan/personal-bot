@@ -24,7 +24,7 @@ export default function pbot(pi: ExtensionAPI) {
       return new WorkspaceInstance(root, sessionId, workers, features);
     },
     async instance => {
-      const { workers, search, messages } = instance.features;
+      const { workers, search } = instance.features;
       const server = (workers || search) && nativePbotServer(instance.root, "pi", instance.sessionId, search);
       if (server) {
         pi.registerMcpServer(mcpServerName, {
@@ -32,7 +32,7 @@ export default function pbot(pi: ExtensionAPI) {
           ...server,
           exposure: "direct",
           timeout: workerToolTimeoutSeconds,
-          description: buildMcpInstructions({ workers, search, messages, workspaceMcp: false }),
+          description: buildMcpInstructions({ workers, search, workspaceMcp: false }),
         });
         registeredMcpServers.push(mcpServerName);
       }

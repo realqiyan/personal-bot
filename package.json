@@ -104,6 +104,7 @@
     "test": "npm run build && node --test --test-concurrency=1 tests/*/*.test.mjs",
     "test:smoke": "npm run build && node --test --test-concurrency=1 tests/smoke/*.test.mjs",
     "test:e2e": "npm run build && node --test --test-concurrency=1 tests/e2e/*.test.mjs",
+    "test:e2e:search": "npm run build && node --test --test-concurrency=1 tests/e2e/search-embedding.e2e.mjs",
     "test:e2e:acp": "npm run build && node --test --test-concurrency=1 tests/e2e/acp-defaults.e2e.mjs",
     "prepack": "npm run check && npm run build:lib"
   },

@@ -86,8 +86,9 @@ test("long timelines reserve the latest user hit and cover every skipped turn th
     const page = readWorkspaceThread(root, { ...timeline.read, view: "user_only" });
     assert.ok(validThread(page));
     assert.equal(page.turns.length, 50);
-    assert.deepEqual(page.next, { ...timeline.read, view: "user_only", fromTurn: 51, limit: 50 });
+    assert.deepEqual(page.next, { ...timeline.read, view: "user_only", fromTurn: 51, expectedTurnId: page.next.expectedTurnId, limit: 50 });
     const last = readWorkspaceThread(root, page.next);
+    assert.equal(page.next.expectedTurnId, last.turns[0].id);
     assert.equal(last.turns[1].inputs[0], "Orion 撤销");
     assert.equal(last.turns.at(-1).turn, 63);
     assert.equal(last.next, undefined);
@@ -358,6 +359,32 @@ test("default read includes assistant evidence even when the preview skips it", 
   const timeline = (await search(root, "Orion", { exact: true })).items[0].timelines[0];
   const gap = timeline.gaps.find(range => range.fromTurn <= 8 && range.toTurn >= 8);
   assert.ok(gap);
-  const result = readWorkspaceThread(root, { ...timeline.read, fromTurn: gap.fromTurn });
+  const result = readWorkspaceThread(root, { ...timeline.read, expectedTurnId: undefined, fromTurn: gap.fromTurn });
   assert.equal(result.turns.find(item => item.turn === 8).assistant, "Orion failed");
+});
+
+test("thread continuation rejects a shifted position when a transcript fills an earlier gap", async t => {
+  const root = await workspace(t);
+  async function importTurns(numbers) {
+    const rows = numbers.flatMap(i => [
+      { type: "USER_INPUT", step_index: i * 2, created_at: at("10:0" + i), content: "Step " + i },
+      { type: "PLANNER_RESPONSE", step_index: i * 2 + 1, created_at: at("10:0" + i), content: "Done" },
+    ]);
+    const session = projectAntigravityTranscript("partial", rows.map(row => JSON.stringify(row)).join("\n"));
+    await recordMessageCapture(root, "antigravity", { kind: "session", session });
+  }
+  await importTurns([2, 3]);
+  const hit = (await search(root, "Step")).items[0];
+  const first = readWorkspaceThread(root, { id: hit.id, limit: 1 });
+  assert.deepEqual(first.turns[0].inputs, ["Step 2"]);
+  const next = first.next;
+  const cli = () => JSON.parse(execFileSync(process.execPath, [resolve("bin/pbot.mjs"), "message", "thread", next.id,
+    "--from-turn", String(next.fromTurn), "--expected-turn-id", next.expectedTurnId, "--json"],
+    { cwd: root, stdio: "pipe" }));
+  assert.equal(cli().turns[0].id, next.expectedTurnId);
+  await importTurns([1, 2, 3]);
+  assert.throws(() => readWorkspaceThread(root, next));
+  assert.throws(() => readWorkspaceThread(root, hit.timelines[0].read));
+  assert.throws(cli);
+  assert.deepEqual(readWorkspaceThread(root, { id: hit.id, fromTurn: 2 }).turns[0].inputs, ["Step 2"]);
 });

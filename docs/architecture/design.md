@@ -10,7 +10,7 @@ Personal Bot 把可跨宿主使用的资料、工具配置和消息归档放在�
 | [宿主接入](extensibility.md) | 将 Pi、dsh 的生命周期及四种插件宿主的 hooks 接到工作区服务 | 宿主持有会话与 UI。适配器传入根目录及会话标识，挂载 MCP 和搜索/消息入口，将事件交给消息服务 |
 | [MCP 服务与工具桥接](mcp.md) | 提供 stdio 发现与调用、工作区共享 MCP 连接和结果转发 | 服务按工作区开关分派到 worker、搜索或下游 MCP。进程管理下游连接及进行中的调用 |
 | [ACP worker](acp.md) | 发现模板和后端，启动或恢复会话，转发任务、交互和输出 | 使用工作区设置和目标 harness。会话所有者管理实例，控制目录记录请求与执行状态 |
-| [消息归档与搜索](messages.md) | 采集主会话 YAML 消息归档，提供统一 `workspace_search` 分组检索、`workspace_thread` 分支回读及旧归档迁移 | 工作区拥有消息归档与锁。宿主、CLI、MCP 共用 `workspace_search` 与 `workspace_thread` 契约 |
+| [消息归档与搜索](messages.md) | 采集主会话 YAML 消息归档，提供统一 `workspace_search` 分组检索、`workspace_thread` 分支回读及旧归档迁移 | 工作区拥有消息归档与锁。命令和 MCP 各自适配输入，共用检索和回读的业务语义 |
 | [CLI 与安装管理](cli.md) | 路由终端命令，管理工作区，安装、诊断和更新宿主接入 | 委托工作区、消息、搜索、MCP 服务与宿主安装适配器。安装记录和启用作用域由各宿主管理 |
 | [构建与分发](distribution.md) | 从同一 checkout 生成 npm 包、独立运行时与市场插件 | 构建脚本读取源码、资源及版本清单。宿主或启动器按所安装的产物加载对应入口 |
 

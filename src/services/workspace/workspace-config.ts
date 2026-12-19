@@ -1,3 +1,4 @@
+import { validEmbeddingUrl } from "../../common/validation.js";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -23,20 +24,8 @@ import type {
 
 const featureKeys = Object.keys(workspaceFeatureDefaults) as WorkspaceFeature[];
 const legacyFeatureKeys = new Set(["history"]);
-const searchKeys = ["engine", "embedding", "refreshOnStart"] as const;
+const searchKeys = ["engine", "embedding", "refreshOnStart", "extensions"] as const;
 const embeddingKeys = ["url", "model", "apiKey"] as const;
-
-function validEmbeddingUrl(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.includes("\0")) return false;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 function normalizeFeatures(raw: Record<string, unknown>): WorkspaceFeatures {
   const normalized: WorkspaceFeatures = {};
@@ -48,6 +37,13 @@ function normalizeFeatures(raw: Record<string, unknown>): WorkspaceFeatures {
     normalized.messages = false;
   }
   return normalized;
+}
+
+function parseConfig(content: string) {
+  let value: unknown;
+  try { value = JSON.parse(content); }
+  catch { throw new Error("配置文件不是有效的 JSON。"); }
+  return config(value);
 }
 
 function config(value: unknown): Record<string, unknown> {
@@ -81,11 +77,19 @@ function config(value: unknown): Record<string, unknown> {
     }
   }
   if (value.search !== undefined) {
+    if (object(value.search) && ("qmdIndex" in value.search || value.search.engine === "rg" || value.search.engine === "qmd")) {
+      throw new Error("请删除 search.qmdIndex，将 search.engine 的 rg 改为 lexical、qmd 改为 auto。语义检索需另配 search.embedding。");
+    }
     if (!object(value.search) || Object.keys(value.search).some(key => !(searchKeys as readonly string[]).includes(key))) {
-      throw new Error("search 必须是 JSON 对象，仅支持 engine、embedding、refreshOnStart。");
+      throw new Error("search 必须是 JSON 对象，仅支持 engine、embedding、refreshOnStart、extensions。");
     }
     if (value.search.engine !== undefined && !isOneOf(value.search.engine, searchEngines)) {
       throw new Error('search.engine 必须是 "auto" 或 "lexical"。');
+    }
+    const extensions = value.search.extensions;
+    if (extensions !== undefined && (!Array.isArray(extensions) ||
+      !extensions.every(ext => typeof ext === "string" && /^\.?[a-z0-9][a-z0-9_+-]*$/i.test(ext)))) {
+      throw new Error("search.extensions 必须是文件扩展名数组，例如 [\"md\", \"txt\", \"js\"]。");
     }
     if (value.search.refreshOnStart !== undefined && typeof value.search.refreshOnStart !== "boolean") {
       throw new Error("search.refreshOnStart 必须是布尔值。");
@@ -96,7 +100,7 @@ function config(value: unknown): Record<string, unknown> {
         throw new Error("search.embedding 必须是 JSON 对象，仅支持 url、model、apiKey。");
       }
       if (!validEmbeddingUrl(emb.url)) {
-        throw new Error("search.embedding.url 必须是有效的 http:// 或 https:// 地址。");
+        throw new Error("search.embedding.url 需要不含凭据、查询参数和片段的 HTTP 或 HTTPS 地址。");
       }
       if (typeof emb.model !== "string" || !emb.model.trim() || emb.model.includes("\0")) {
         throw new Error("search.embedding.model 必须是非空字符串。");
@@ -141,6 +145,9 @@ export function workspaceSearchConfig(
   const emb = raw?.embedding;
   return {
     engine: raw?.engine ?? searchDefaults.engine,
+    extensions: raw?.extensions
+      ? [...new Set(raw.extensions.map(ext => ext.replace(/^\./, "").toLowerCase()))]
+      : searchDefaults.extensions,
     refreshOnStart: raw?.refreshOnStart ?? searchDefaults.refreshOnStart,
     ...(emb
       ? {
@@ -165,7 +172,7 @@ export function workspaceConfigPath(root: string): string {
 }
 
 /** Synchronous read of search settings; defaults to auto engine with no remote embedding configured. */
-export function readWorkspaceSearchConfigSync(root: string): ResolvedWorkspaceSearchConfig {
+export function readWorkspaceSearchConfigSync(root: string): ResolvedWorkspaceSearchConfig & { enabled: boolean } {
   const path = workspaceConfigPath(root);
   let content: string;
   try { content = readFileSync(path, "utf8"); }
@@ -173,14 +180,14 @@ export function readWorkspaceSearchConfigSync(root: string): ResolvedWorkspaceSe
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       console.warn(`[personal-bot] 无法读取工作区搜索配置 ${path}: ${String(error)}`);
     }
-    return workspaceSearchConfig();
+    return { ...workspaceSearchConfig(), enabled: false };
   }
   try {
-    const parsed = config(JSON.parse(content)) as WorkspaceConfig;
-    return workspaceSearchConfig(parsed.search);
+    const parsed = parseConfig(content) as WorkspaceConfig;
+    return { ...workspaceSearchConfig(parsed.search), enabled: parsed.enabled === true && workspaceFeatures(parsed).search };
   } catch (error) {
     console.warn(`[personal-bot] 工作区搜索配置无效 ${path}: ${String(error)}`);
-    return workspaceSearchConfig();
+    return { ...workspaceSearchConfig(), enabled: false };
   }
 }
 
@@ -194,7 +201,7 @@ export async function readWorkspaceConfig(root: string): Promise<WorkspaceConfig
     return { path, present: true, enabled: false, error: `无法读取工作区配置 ${path}: ${String(error)}` };
   }
   try {
-    const value = config(JSON.parse(content));
+    const value = parseConfig(content);
     const settings = value as WorkspaceConfig;
     const features = object(value.features) ? normalizeFeatures(value.features) : undefined;
     return {

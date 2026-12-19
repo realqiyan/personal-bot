@@ -90,7 +90,7 @@ export function parseMessageCommand(input: string | readonly string[]): ParsedMe
 
 interface CommandContext {
   root: string;
-  features: { messages: boolean; search?: boolean };
+  features: { search?: boolean };
 }
 
 export async function runMessageCommand(
@@ -100,7 +100,6 @@ export async function runMessageCommand(
 ) {
   const { root } = workspace;
   signal.throwIfAborted();
-  requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
   const command = typeof argument === "string" ? parseMessageCommand(argument) : argument;
   if (command.kind === "search" || command.kind === "thread") {
     requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
@@ -111,7 +110,7 @@ export async function runMessageCommand(
     case "migrate":
       return migrateWorkspaceMessages(root, { dryRun: command.dryRun });
     case "search":
-      return executeSearch(root, { ...searchInput(command.input), scope: "messages" }, { includeMessages: true }, signal);
+      return executeSearch(root, { ...searchInput(command.input), scope: "messages" }, signal);
     case "thread":
       return executeThread(root, threadInput(command.input), signal);
   }
@@ -134,10 +133,10 @@ export async function runSearchCommand(
     if (status) return inspectWorkspaceSearchIndex(root);
     if (clear) return clearWorkspaceSearchIndex(root);
     requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
-    return syncWorkspaceSearchIndex(root, { includeMessages: workspace.features.messages, rebuild, signal });
+    return syncWorkspaceSearchIndex(root, { rebuild, signal });
   }
   requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
   if (trimmed === "setup") return setupSearch(root, await readWorkspaceConfig(root));
   const rawInput = parseJsonObjectOrQuery(argument);
-  return executeSearch(root, searchInput(rawInput), { includeMessages: workspace.features.messages }, signal);
+  return executeSearch(root, searchInput(rawInput), signal);
 }

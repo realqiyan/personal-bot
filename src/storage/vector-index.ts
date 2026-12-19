@@ -7,8 +7,11 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
+  readSync,
   renameSync,
+  rmdirSync,
   rmSync,
   unlinkSync,
   writeFileSync,
@@ -16,7 +19,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { object } from "../common/json.js";
-import { requireThat } from "../common/validation.js";
+import { requireThat, validEmbeddingUrl } from "../common/validation.js";
 import { syncDirectory, writeJsonFile } from "./atomic-json.js";
 
 const indexVersion = 1;
@@ -59,6 +62,7 @@ export interface VectorIndexMeta {
   embedModel: string;
   dimensions: number;
   vectorsSha256: string;
+  vectorsCtimeNs?: string;
   indexedAt: string;
   files: Record<string, VectorFileEntry>;
   chunks: VectorChunkMeta[];
@@ -72,11 +76,11 @@ export interface LoadedVectorIndex {
 export interface VectorIndexPaths {
   cacheDir: string;
   metaFile: string;
-  vectorsFile: string;
   lockDir: string;
 }
 
 export interface VectorIndexStatus {
+  unavailable?: boolean;
   refreshing: boolean;
   lastStartupFailure?: string;
   cacheDir: string;
@@ -113,7 +117,6 @@ export function vectorIndexPaths(realRoot: string): VectorIndexPaths {
   return {
     cacheDir,
     metaFile: join(cacheDir, "meta.json"),
-    vectorsFile: join(cacheDir, "vectors.bin"),
     lockDir: join(base, `.lock-${hash}`),
   };
 }
@@ -132,79 +135,68 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-function readLockOwner(lockDir: string): { pid?: unknown; startedAt?: unknown; token?: unknown } | undefined {
+function readLockOwner(lockDir: string): { marker: string; pid?: number } | undefined {
   try {
-    const parsed = JSON.parse(readFileSync(join(lockDir, "owner.json"), "utf8")) as unknown;
-    return object(parsed) ? parsed : undefined;
+    const stat = lstatSync(lockDir);
+    if (!stat.isDirectory()) return undefined;
+    const [marker] = readdirSync(lockDir);
+    if (!marker || !/^owner(?:-[a-f0-9-]+)?\.json$/.test(marker)) return undefined;
+    const data = readRegularFileNoFollow(join(lockDir, marker));
+    if (data) {
+      try {
+        const owner: unknown = JSON.parse(data.toString("utf8"));
+        if (object(owner) && typeof owner.pid === "number") return { marker, pid: owner.pid };
+      } catch { /* An interrupted owner record expires with the lock. */ }
+    }
+    return Date.now() - stat.mtimeMs > staleLockMs ? { marker } : undefined;
   } catch {
     return undefined;
   }
 }
 
-function tryReclaimStaleLock(lockDir: string): boolean {
-  const stat = lstatSync(lockDir, { throwIfNoEntry: false });
-  if (!stat) return true;
-  if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
-  const ageMs = Date.now() - stat.mtimeMs;
-  const owner = readLockOwner(lockDir);
-  let stale = false;
-  if (owner) {
-    if (typeof owner.pid === "number") {
-      if (isProcessAlive(owner.pid)) return false;
-      stale = true;
-    } else if (typeof owner.startedAt === "number") {
-      stale = Date.now() - owner.startedAt > staleLockMs;
-    } else {
-      stale = ageMs > staleLockMs;
-    }
-  } else {
-    stale = ageMs > staleLockMs;
-  }
-  if (!stale) return false;
-  const reclaimed = `${lockDir}.stale-${randomUUID().slice(0, 8)}`;
-  try { renameSync(lockDir, reclaimed); }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT"; }
-  try { rmSync(reclaimed, { recursive: true, force: true }); } catch { /* Best-effort cleanup. */ }
-  return true;
-}
-
-/** Exclusive directory lock serializing vector index sync and clear operations per workspace. */
+/** Publish an already populated directory. POSIX rename cannot replace a
+ * non-empty directory. A stale observer may unlink only its exact marker. */
 export async function withVectorIndexLock<T>(
   paths: VectorIndexPaths,
   operation: () => Promise<T> | T,
 ): Promise<T> {
-  ensurePrivateDir(dirname(paths.lockDir));
+  const { lockDir } = paths;
+  ensurePrivateDir(dirname(lockDir));
   const token = randomUUID();
-  const acquire = () => { mkdirSync(paths.lockDir, { mode: 0o700 }); };
-  try {
-    acquire();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    if (!tryReclaimStaleLock(paths.lockDir)) {
-      throw Object.assign(new Error("工作区语义索引正在更新中，请稍后再试。"), { code: "PBOT_SEARCH_INDEX_BUSY" });
-    }
-    try {
-      acquire();
-    } catch (retryError) {
-      if ((retryError as NodeJS.ErrnoException).code === "EEXIST") {
-        throw Object.assign(new Error("工作区语义索引正在更新中，请稍后再试。"), { code: "PBOT_SEARCH_INDEX_BUSY" });
-      }
-      throw retryError;
+  const staging = lockDir + "." + token;
+  const marker = "owner-" + token + ".json";
+  mkdirSync(staging, { mode: 0o700 });
+  function publish() {
+    try { renameSync(staging, lockDir); return true; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOTEMPTY" || code === "EEXIST") return false;
+      throw error;
     }
   }
   try {
-    try {
-      writeFileSync(
-        join(paths.lockDir, "owner.json"),
-        JSON.stringify({ pid: process.pid, startedAt: Date.now(), token }),
-        { mode: 0o600 },
-      );
-    } catch { /* Lock directory already grants mutual exclusion. */ }
+    writeFileSync(join(staging, marker), JSON.stringify({ pid: process.pid }), { mode: 0o600 });
+    if (!publish()) {
+      const owner = readLockOwner(lockDir);
+      if (owner && (!owner.pid || !isProcessAlive(owner.pid))) {
+        rmSync(join(lockDir, owner.marker), { force: true });
+      }
+      if (!publish()) {
+        throw Object.assign(new Error("工作区语义索引正在更新中，请稍后再试。"), { code: "PBOT_SEARCH_INDEX_BUSY" });
+      }
+    }
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true });
+    throw error;
+  }
+  try {
     return await operation();
   } finally {
-    const owner = readLockOwner(paths.lockDir);
-    if (!owner || owner.token === token) {
-      rmSync(paths.lockDir, { recursive: true, force: true });
+    unlinkSync(join(lockDir, marker));
+    // A new publisher can already own the path. Never recursively remove it.
+    try { rmdirSync(lockDir); }
+    catch (error) {
+      if (!["ENOENT", "EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
     }
   }
 }
@@ -244,11 +236,11 @@ function validateVectorIndexMeta(value: unknown): VectorIndexMeta {
     !object(value)
     || value.version !== indexVersion
     || typeof value.workspaceRoot !== "string"
-    || typeof value.embedUrl !== "string"
+    || !validEmbeddingUrl(value.embedUrl)
     || typeof value.embedModel !== "string"
     || typeof value.dimensions !== "number"
     || !Number.isInteger(value.dimensions)
-    || value.dimensions < 0
+    || value.dimensions < 0 || !Number.isSafeInteger(value.dimensions)
     || typeof value.vectorsSha256 !== "string"
     || !/^[0-9a-f]{64}$/.test(value.vectorsSha256)
     || typeof value.indexedAt !== "string"
@@ -312,47 +304,53 @@ function bufferToFloat32Array(buf: Buffer): Float32Array {
   return new Float32Array(copy);
 }
 
-/** Read and integrity-check both `meta.json` and `vectors.bin` for a workspace. */
-export function readVectorIndex(
-  paths: VectorIndexPaths,
-  expectedWorkspaceRoot: string,
-): LoadedVectorIndex | undefined {
+export function vectorDataPath(paths: VectorIndexPaths, meta: VectorIndexMeta): string {
+  return join(paths.cacheDir, "vectors-" + meta.vectorsSha256 + ".bin");
+}
+
+/** Check the existing checksum with bounded memory when an on-disk file
+ * might have been modified since publication. No matrix allocation on idle sync. */
+export function verifiedVectorMeta(paths: VectorIndexPaths, root: string): VectorIndexMeta | undefined {
+  const meta = readVectorIndexMeta(paths, root);
+  if (!meta) return undefined;
+  const file = vectorDataPath(paths, meta);
+  const data = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!data?.isFile() || data.size !== BigInt(meta.chunks.length * meta.dimensions * 4)) return undefined;
+  if (String(data.ctimeNs) === meta.vectorsCtimeNs) return meta;
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) return undefined;
+    const hash = createHash("sha256");
+    const block = Buffer.allocUnsafe(64 * 1024);
+    for (;;) {
+      const length = readSync(fd, block);
+      if (!length) break;
+      hash.update(block.subarray(0, length));
+    }
+    return hash.digest("hex") === meta.vectorsSha256 ? meta : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+export function readVectorIndex(paths: VectorIndexPaths, expectedWorkspaceRoot: string): LoadedVectorIndex | undefined {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const statBefore = lstatSync(paths.metaFile, { throwIfNoEntry: false });
-    if (!statBefore || !statBefore.isFile() || statBefore.isSymbolicLink()) return undefined;
     const meta = readVectorIndexMeta(paths, expectedWorkspaceRoot);
     if (!meta) return undefined;
-
-    const vecBuf = readRegularFileNoFollow(paths.vectorsFile);
-    if (!vecBuf) return undefined;
-
-    const statAfter = lstatSync(paths.metaFile, { throwIfNoEntry: false });
-    if (
-      !statAfter
-      || statAfter.ino !== statBefore.ino
-      || statAfter.mtimeMs !== statBefore.mtimeMs
-      || statAfter.size !== statBefore.size
-    ) {
-      // A concurrent index update replaced meta.json while we were reading vectors.bin; retry once.
-      continue;
-    }
-
-    const expectedBytes = meta.chunks.length * meta.dimensions * 4;
-    if (vecBuf.byteLength !== expectedBytes) continue;
-    const actualSha = createHash("sha256").update(vecBuf).digest("hex");
-    if (actualSha !== meta.vectorsSha256) {
-      // A concurrent sync may have renamed vectors.bin before meta.json; retry once.
-      continue;
-    }
-    return { meta, vectors: bufferToFloat32Array(vecBuf) };
+    const bytes = readRegularFileNoFollow(vectorDataPath(paths, meta));
+    // A newer manifest may have retired the previous data file.
+    if (!bytes) continue;
+    if (bytes.length !== meta.chunks.length * meta.dimensions * 4 ||
+      createHash("sha256").update(bytes).digest("hex") !== meta.vectorsSha256) return undefined;
+    return { meta, vectors: bufferToFloat32Array(bytes) };
   }
   return undefined;
 }
 
-/**
- * Atomically persist `vectors.bin` first and `meta.json` second so an interrupted write never
- * leaves a manifest pointing to missing or truncated binary vectors.
- */
+/** Install the immutable matrix first. Publishing meta.json is the only commit point. */
 export function writeVectorIndexAtomic(
   paths: VectorIndexPaths,
   meta: Omit<VectorIndexMeta, "vectorsSha256"> & { vectorsSha256?: string },
@@ -367,6 +365,7 @@ export function writeVectorIndexAtomic(
   );
   ensurePrivateDir(paths.cacheDir);
 
+  const dataPath = vectorDataPath(paths, validated);
   const tmpVectors = join(paths.cacheDir, `.tmp-vec-${randomUUID()}`);
   const fd = openSync(tmpVectors, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
@@ -376,16 +375,24 @@ export function writeVectorIndexAtomic(
     } finally {
       closeSync(fd);
     }
-    const existing = lstatSync(paths.vectorsFile, { throwIfNoEntry: false });
-    if (existing?.isSymbolicLink()) rmSync(paths.vectorsFile, { force: true });
-    renameSync(tmpVectors, paths.vectorsFile);
+    renameSync(tmpVectors, dataPath);
     syncDirectory(paths.cacheDir);
   } finally {
     try { unlinkSync(tmpVectors); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   }
 
+  validated.vectorsCtimeNs = String(lstatSync(dataPath, { bigint: true }).ctimeNs);
   writeJsonFile(paths.cacheDir, "meta.json", validated, validateVectorIndexMeta);
+  // A failed publication can leave an unreferenced matrix. Retire it only
+  // after the next successful commit, while still holding the writer lock.
+  try {
+    for (const name of readdirSync(paths.cacheDir)) {
+      if (!/^vectors(?:-[0-9a-f]{64})?\.bin$/.test(name)) continue;
+      const file = join(paths.cacheDir, name);
+      if (file !== dataPath) unlinkSync(file);
+    }
+  } catch { /* Cache housekeeping is best effort. */ }
 }
 
 /** Exhaustive dot-product scan over L2-normalized Float32 vectors (~4ms for 1,500 x 2560). */
@@ -443,10 +450,21 @@ export function recordIndexFailure(paths: VectorIndexPaths, failed: boolean): vo
 
 export function inspectVectorIndex(realRoot: string): VectorIndexStatus {
   const paths = vectorIndexPaths(realRoot);
-  const meta = readVectorIndexMeta(paths, realRoot);
+  try { return inspectCache(paths, realRoot); }
+  catch (error) {
+    if (!(error as NodeJS.ErrnoException).code) throw error;
+    return {
+      cacheDir: paths.cacheDir, unavailable: true, refreshing: false, exists: false, indexed: false,
+      dimensions: 0, docsFiles: 0, messageFiles: 0, totalChunks: 0, bytes: 0,
+    };
+  }
+}
+
+function inspectCache(paths: VectorIndexPaths, realRoot: string): VectorIndexStatus {
+  const meta = verifiedVectorMeta(paths, realRoot);
   const owner = readLockOwner(paths.lockDir);
   const failure = lstatSync(join(paths.cacheDir, "startup-failure.json"), { throwIfNoEntry: false });
-  const vecStat = lstatSync(paths.vectorsFile, { throwIfNoEntry: false });
+  const vecStat = meta && lstatSync(vectorDataPath(paths, meta), { throwIfNoEntry: false });
   const metaStat = lstatSync(paths.metaFile, { throwIfNoEntry: false });
   const vecBytes = vecStat?.isFile() && !vecStat.isSymbolicLink() ? vecStat.size : 0;
   const metaBytes = metaStat?.isFile() && !metaStat.isSymbolicLink() ? metaStat.size : 0;

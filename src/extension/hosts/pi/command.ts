@@ -9,11 +9,11 @@ import type { Lifecycle } from "./lifecycle.js";
 import { runMessageCommand, runSearchCommand } from "../../messages/command.js";
 import { runWorkerCommand } from "../../mcp/workers.js";
 
-function formatMessageStatusLine(root: string): string[] {
+function formatMessageStatusLine(root: string, recording: boolean): string[] {
   const status = inspectWorkspaceMessages(root);
   const legacy = status.legacyCount ? `（待迁移 ${status.legacyCount}）` : "";
   return [
-    `消息    对话归档 ${status.count}${legacy}`,
+    `消息    ${recording ? "记录中" : "记录已关闭"} · 对话归档 ${status.count}${legacy}`,
     ...status.warnings,
   ];
 }
@@ -63,14 +63,14 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
             state: "running",
             configuration: lifecycle.configuration && publicWorkspaceConfig(lifecycle.configuration),
             search,
-            ...(instance.features.messages ? { messages: inspectWorkspaceMessages(instance.root) } : {}),
+            messages: inspectWorkspaceMessages(instance.root),
           }, null, 2), "info");
           return;
         }
         ctx.ui.notify([
           `工作区  ${instance.root}`,
           `状态    已启动 · 版本 ${packageVersion}`,
-          ...(instance.features.messages ? formatMessageStatusLine(instance.root) : ["消息    已停用"]),
+          ...formatMessageStatusLine(instance.root, instance.features.messages),
           "搜索    " + (search?.summary ?? "已停用"),
         ].join("\n"), "info");
         return;

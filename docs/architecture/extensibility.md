@@ -9,7 +9,7 @@
 | 入口与绑定 | `src/pbot.ts` 注册事件和 `/pbot`。每次 `session_start` 以 `ctx.cwd` 和原生 session ID 打开实例 | `src/dsh.ts` 装配已存在和新建的根 Agent。`DshWorkspaces` 按 Agent 保存实例，以会话头中的初始 cwd 确定根目录 |
 | 配置与资料 | 打开时读取配置，`before_agent_start` 刷新角色与资料，`resources_discover` 返回技能路径 | 每个 Agent 有独立的 Cordis 作用域。角色由 `system-prompt/assemble` 刷新，技能 provider 等待原生技能服务 |
 | 交互 | `/pbot init\|status\|search\|message\|worker` 通过当前实例执行，原生 `write`、`edit` 的工作区外修改经确认队列批准 | 服务端聊天命令使用同一组操作。Web 客户端按父会话 ID 经 Typert Remote 调用 `snapshot`、`messages`，初始化按钮执行 `/pbot init`。原生文件工具的工作区外修改经过 dsh 单次批准 |
-| 消息事件 | `before_agent_start` 记录用户输入（图片以占位符表示），`agent_end` 记录最后的助手文本和完成状态 | `session/event` 从根会话接收用户消息、助手消息和回合结果。原生 `session/flush` 及实例卸载等待已提交的归档写入结束 |
+| 消息事件 | `before_agent_start` 记录用户输入（图片以占位符表示），通过原生条目和父路径关联切树后的前驱，`agent_settled` 从当前路径补录排队输入、最后的助手文本和完成状态 | `session/event` 从根会话接收用户消息、助手消息和回合结果。原生 `session/flush` 及实例卸载等待已提交的归档写入结束 |
 | 释放 | 切换或结束会话时取消在途操作。关闭实例时撤销工具及 MCP 注册，重载且工作区仍允许委派时保留 worker | 根 Agent 或插件作用域销毁时终止实例、释放挂载和所属 worker。旧实例上的查询被拒绝 |
 
 Pi 与 dsh 在 `features.workers` 或 `features.search` 开启时挂载一个 `pbot` stdio 服务。工具发现和调用由服务按各自开关控制。宿主仅直接挂载 `features.mcp` 启用的其他共享服务。宿主把主工作区、控制目录和会话 ID 传给 `pbot`，因此聊天命令与 MCP 工具管理同一批 worker。由该服务处理的协议和所有权见 [MCP 服务与工具桥接](mcp.md)及 [ACP worker](acp.md)。

@@ -175,7 +175,7 @@ test("workspace shutdown invalidates previously acquired tools and unregisters M
   assert.equal(api.getMcpServers().some(server => server.name === "pbot"), false);
 });
 
-test("Pi mounts one pbot server for search or workers and respects the messages gate", async t => {
+test("Pi mounts one pbot server for search or workers independently of message capture", async t => {
   const pi = await host(t, { workspaceEnabled: false });
   const { root, session } = pi;
   await mkdir(join(root, ".pbot"));
@@ -188,8 +188,91 @@ test("Pi mounts one pbot server for search or workers and respects the messages 
     const names = session.getCallableToolNames();
     assert.equal(pi.api.getMcpServers().filter(server => server.name === "pbot").length, Number(workers || search));
     assert.equal(names.includes("mcp__pbot__workspace_search"), search);
-    assert.equal(names.includes("mcp__pbot__workspace_thread"), messages && search);
+    assert.equal(names.includes("mcp__pbot__workspace_thread"), search);
     assert.equal(names.includes("mcp__pbot__worker_discover"), workers);
     assert.ok(!names.includes("workspace_search") && !names.includes("workspace_thread"));
   }
+});
+
+test("Pi tree navigation preserves native fork paths in MCP search and thread across reload", async t => {
+  const { root, session, errors } = await host(t);
+  const manager = session.sessionManager;
+  async function input(prompt) {
+    await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt }, { cwd: root });
+    return manager.appendMessage({ role: "user", content: prompt, timestamp: Date.now() });
+  }
+  async function call(name, args) {
+    const tool = session.agent.state.tools.find(tool => tool.name === "mcp__pbot__workspace_" + name);
+    const result = await tool.execute(name, args);
+    assert.ok(!result.isError);
+    return JSON.parse(result.content[0].text);
+  }
+  await input("Start");
+  const fork = await input("Redbird");
+  const oldTip = await input("Stop everything");
+  await session.navigateTree(fork);
+  const newTip = await input("Bluebird");
+  const path = tip => manager.getBranch(tip).filter(e => e.type === "message").map(e => e.message.content);
+  assert.deepEqual(path(oldTip), ["Start", "Redbird", "Stop everything"]);
+  assert.deepEqual(path(newTip), ["Start", "Bluebird"]);
+  assert.equal((await call("search", { query: "Bluebird Redbird Saffron", scope: "messages" })).conversations.totalSessions, 0);
+  for (const [query, tip] of [["Bluebird", newTip], ["Redbird", oldTip]]) {
+    const hit = (await call("search", { query, exact: true })).conversations.items[0];
+    const page = await call("thread", hit.timelines[0].read);
+    assert.equal(page.totalBranches, 2);
+    assert.deepEqual(page.turns.flatMap(turn => turn.inputs), path(tip));
+  }
+  manager.appendMessage({ role: "user", content: "Intervention", timestamp: Date.now() });
+  await session.extensionRunner.emit({ type: "agent_settled" });
+  await session.reload();
+  await input("Continue");
+  const hit = (await call("search", { query: "Continue", exact: true })).conversations.items[0];
+  const page = await call("thread", hit.timelines[0].read);
+  assert.deepEqual(page.turns.flatMap(turn => turn.inputs), ["Start", "Bluebird", "Intervention", "Continue"]);
+  assert.deepEqual(errors, []);
+});
+
+test("Pi settling preserves the final reply and tree jumps cannot inherit a discarded answer", async t => {
+  const { session, root } = await host(t);
+  const manager = session.sessionManager;
+  const prompt = async text => {
+    await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: text }, { cwd: root });
+    return manager.appendMessage({ role: "user", content: text, timestamp: Date.now() });
+  };
+  await prompt("Start");
+  const model = session.model;
+  const reply = (text, stopReason) => manager.appendMessage({
+    role: "assistant", api: model.api, provider: model.provider, model: model.id,
+    content: [{ type: "text", text }], stopReason, timestamp: Date.now(),
+  });
+  const partial = reply("Partial", "error");
+  await session.extensionRunner.emit({ type: "agent_end", messages: [] });
+  reply("Completed", "stop");
+  await session.extensionRunner.emit({ type: "agent_settled" });
+  await prompt("Old path");
+  await session.navigateTree(partial);
+  await prompt("New path");
+  const [archive] = new MessageFiles(join(root, ".pbot/messages"), "pi").list();
+  assert.equal(archive.exchanges[0].assistant, "Completed");
+  const paths = archive.branches.map(ids => ids.map(id => archive.exchanges.find(e => e.id === id).inputs[0]));
+  assert.deepEqual(paths, [["Start", "Old path"], ["New path"]]);
+});
+
+test("Pi keeps the native parent across an aborted empty reply", async t => {
+  const { session, root } = await host(t);
+  const manager = session.sessionManager;
+  async function input(prompt) {
+    await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt }, { cwd: root });
+    manager.appendMessage({ role: "user", content: prompt, timestamp: Date.now() });
+  }
+  await input("start");
+  for (const content of [[{ type: "text", text: "temporary" }], []]) {
+    manager.appendMessage({ role: "assistant", content, timestamp: Date.now(), stopReason: "aborted" });
+  }
+  await session.extensionRunner.emit({ type: "agent_settled" });
+  await input("continue");
+  const [archive] = new MessageFiles(join(root, ".pbot/messages"), "pi").list();
+  assert.equal(archive.exchanges[0].assistant, undefined);
+  assert.equal(archive.exchanges[0].completed, false);
+  assert.deepEqual(archive.branches, [archive.exchanges.map(turn => turn.id)]);
 });

@@ -79,8 +79,8 @@ pbot update [--workspace <目录>]
 | `features.skills: false` | 关闭 Personal Bot 的工作区与内置方法索引及 Pi/dsh 技能注册。插件宿主仍可显示原生入口 |
 | `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`shared_tool_*` 桥接与 ACP `mcpServers` 透传 |
 | `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板 |
-| `features.messages: false` | 关闭跨宿主消息归档采集、`workspace_search` 中的对话归档检索以及 `workspace_thread` |
-| `features.search: false` | 关闭搜索、回读和启动刷新，保留消息采集、状态查询、索引清理和迁移 |
+| `features.messages: false` | 停止自动归档新消息。已有对话仍可检索、回读和建库 |
+| `features.search: false` | 关闭搜索、回读、手动建库和启动刷新，保留消息采集、状态查询、索引清理和迁移 |
 | 文件不存在、缺少 `enabled` 或 `enabled: false` | 工作区保持停用。CLI 可查询状态和初始化。已安装的插件可显示技能入口，新会话的 Personal Bot 方法索引为空 |
 | JSON 损坏、字段类型错误或不可读 | 保持未启用并报告具体错误，修复后重新启用 |
 
@@ -160,6 +160,24 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 
 在终端运行 `pbot search setup` 预览设置，或在 Pi、dsh 聊天框输入 `/pbot search setup`。在终端加 `--apply` 后，CLI 试连并仅更新当前工作区的 `search` 字段。省略 `search` 即可使用本地词法检索和分支回读。[启用步骤与索引管理](messages.md#可选语义检索)
 
+### 选择文档类型
+
+`search.extensions` 同时控制文档浏览、关键词搜索和语义索引。默认扩展名为 `md`、`markdown`、`mdx`、`txt`、`rst`、`adoc`、`asciidoc`、`org`。数组完整替换默认列表，忽略大小写，前导点可省略。空数组只保留对话来源。修改后新范围立即用于查询，下次刷新同步索引。`pbot search setup --apply` 保留此项。
+
+例如，只搜索 Markdown、JavaScript 和 JSON 文件时，将下列字段合并到现有配置。
+
+```json
+{
+  "search": {
+    "extensions": ["md", "js", "json"]
+  }
+}
+```
+
+扫描范围是工作区内不超过 1 MiB 的 UTF-8 文本。跳过隐藏文件和目录、符号链接，以及名为 `node_modules`、`venv`、`__pycache__`、`dist`、`build`、`lib`、`coverage` 的目录。两种扫描方式都忽略 `.gitignore` 和 `.rgignore` 规则。启用远程嵌入前，请核对所选类型是否包含私密资料。`.pbot/messages/` 中的归档由对话搜索独立读取。
+
+### 嵌入服务
+
 以下是本机 Ollama 示例。手动编辑时将 `search` 合并到现有 `.pbot/config.json`，保留其他字段。
 
 ```json
@@ -180,7 +198,7 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 - `refreshOnStart` 控制会话启动时的后台刷新。直接编辑配置时省略此项默认关闭。`setup --apply` 默认开启，加 `--manual` 关闭。
 - `embedding` 接受 OpenAI 兼容的嵌入服务。用 `--url` 指定服务地址，`--model` 指定模型。如果需要认证，使用 `--api-key-env EMBEDDING_API_KEY` 保存环境变量引用 `${EMBEDDING_API_KEY}`，并确保终端和宿主可以读取该变量。
 
-切换地址或模型后，下次刷新将全量重建。在配置外部服务前请核对传输范围，索引会发送文档和已启用的对话归档片段，查询会发送搜索文本。
+切换地址或模型后，下次刷新将全量重建。在配置外部服务前请核对传输范围，索引会发送所选文档和已有对话归档片段，查询会发送搜索文本。
 
 ## 手工修改生效方式
 

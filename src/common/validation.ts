@@ -17,3 +17,11 @@ export function isMessageIdentifier(value: unknown): value is string {
 export function isOneOf<T extends string>(value: unknown, choices: readonly T[]): value is T {
   return typeof value === "string" && (choices as readonly string[]).includes(value);
 }
+
+/** Endpoint bases are displayed in setup, status and cache metadata. */
+export function validEmbeddingUrl(value: unknown): value is string {
+  if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim()) ||
+    /[?#\x00-\x1f\x7f]/.test(value) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password;
+}

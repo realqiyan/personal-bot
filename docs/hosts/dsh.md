@@ -62,7 +62,7 @@ dsh plugin --profile pbot add /absolute/path/to/personal-bot-<version>.tgz
 
 已启用主会话中，模型工具包括：
 - **dsh 原生 `subagent` / `subagent_fork`**：同宿主轻量委派，Personal Bot 不拦截也不覆盖。
-- 开启搜索或委派时，dsh 通过 `@deepseek-ai/dsh-mcp-client` 挂载 `pbot`。搜索提供 `mcp__pbot__workspace_search`，同时启用消息归档时提供 `mcp__pbot__workspace_thread`。委派提供 `mcp__pbot__worker_*`。两个功能可独立开关。
+- 开启搜索或委派时，dsh 通过 `@deepseek-ai/dsh-mcp-client` 挂载 `pbot`。搜索提供 `mcp__pbot__workspace_search` 和 `mcp__pbot__workspace_thread`。委派提供 `mcp__pbot__worker_*`。两个功能可独立开关。
 - 工作区页和 `/pbot status` 显示检索模式。聊天中用 `/pbot search setup` 预览语义检索配置。[搜索与消息归档](../guides/messages.md)
 - 启用 `features.mcp` 时，dsh 直接挂载 `.pbot/mcp.json` 中的共享服务。
 

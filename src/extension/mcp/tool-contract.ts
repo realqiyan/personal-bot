@@ -275,17 +275,17 @@ export function buildWorkspaceMcpTools(workspaceBound = false) {
   ];
 }
 
-export function buildSearchMcpTools(workspaceBound = false, includeMessages = true) {
+export function buildSearchMcpTools(workspaceBound = false) {
   const workspace = workspaceProperty(workspaceBound);
   const searchTool = {
     name: "workspace_search" as const,
-    description: searchDescription(includeMessages),
+    description: searchDescription,
     annotations: {
       title: "Search Workspace Docs & Conversations",
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
-      openWorldHint: false,
+      openWorldHint: true,
     },
     inputSchema: {
       type: "object",
@@ -322,7 +322,7 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
           type: "boolean",
           description: searchFields.exact,
         },
-        sessionOffset: { type: "integer", minimum: 0, description: searchFields.sessionOffset },
+        sessionOffset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: searchFields.sessionOffset },
         limit: {
           type: "integer",
           minimum: 1,
@@ -363,6 +363,7 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
         branch: {
           type: "integer",
           minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
           description: threadFields.branch,
         },
         before: {
@@ -377,9 +378,11 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
           maximum: threadLimits.maxAfter,
           description: threadFields.after,
         },
+        expectedTurnId: { type: "string", minLength: 1, description: threadFields.expectedTurnId },
         fromTurn: {
           type: "integer",
           minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
           description: threadFields.fromTurn,
         },
         limit: {
@@ -392,7 +395,7 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
       },
     },
   };
-  return includeMessages ? [searchTool, threadTool] : [searchTool];
+  return [searchTool, threadTool];
 }
 
 export const pbotWorkerTools = buildPbotWorkerTools();

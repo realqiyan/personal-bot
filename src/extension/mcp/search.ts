@@ -15,7 +15,6 @@ function optionalTrimmedString(args: Record<string, unknown>, key: string): stri
 export async function callWorkspaceSearchTool(
   root: string,
   args: Record<string, unknown>,
-  includeMessages: boolean,
   signal?: AbortSignal,
 ) {
   const query = optionalTrimmedString(args, "query");
@@ -23,7 +22,7 @@ export async function callWorkspaceSearchTool(
   if (scope !== undefined) requireThat(isOneOf(scope, searchScopes), `无效的 scope：${scope}（可选：${searchScopes.join("、")}）。`);
   const pathPrefix = optionalTrimmedString(args, "pathPrefix");
   const host = stringArgument(args, "host");
-  if (host !== undefined) requireThat(isMessageIdentifier(host), `无效的 host：${host}（仅允许字母、数字、点、下划线和连字符）。`);
+  if (host !== undefined) requireThat(isMessageIdentifier(host), `无效的 host：${host}（以小写字母或数字开头，仅允许小写字母、数字和连字符，最多 64 字符）。`);
   const from = stringArgument(args, "from");
   const to = stringArgument(args, "to");
   const sessionOffset = integerArgument(args, "sessionOffset", 0, Number.MAX_SAFE_INTEGER);
@@ -43,7 +42,7 @@ export async function callWorkspaceSearchTool(
       ...(exact !== undefined ? { exact } : {}),
       ...(limit !== undefined ? { limit } : {}),
     },
-    { includeMessages, ...(signal ? { signal } : {}) },
+    signal ? { signal } : {},
   );
   if (args.workspace) {
     for (const item of result.conversations.items) {
@@ -56,11 +55,9 @@ export async function callWorkspaceSearchTool(
 export function callWorkspaceThreadTool(
   root: string,
   args: Record<string, unknown>,
-  includeMessages: boolean,
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  requireThat(includeMessages, "当前工作区已停用消息归档功能（features.messages: false）。");
   const id = stringArgument(args, "id", true);
   const from = stringArgument(args, "from");
   const to = stringArgument(args, "to");
@@ -69,6 +66,7 @@ export function callWorkspaceThreadTool(
   const branch = integerArgument(args, "branch", 1, Number.MAX_SAFE_INTEGER);
   const before = integerArgument(args, "before", 0, threadLimits.maxBefore);
   const after = integerArgument(args, "after", 0, threadLimits.maxAfter);
+  const expectedTurnId = stringArgument(args, "expectedTurnId");
   const fromTurn = integerArgument(args, "fromTurn", 1, Number.MAX_SAFE_INTEGER);
   const limit = integerArgument(args, "limit", 1, threadLimits.maxTurns);
 
@@ -80,6 +78,7 @@ export function callWorkspaceThreadTool(
     ...(branch !== undefined ? { branch } : {}),
     ...(before !== undefined ? { before } : {}),
     ...(after !== undefined ? { after } : {}),
+    ...(expectedTurnId ? { expectedTurnId } : {}),
     ...(fromTurn !== undefined ? { fromTurn } : {}),
     ...(limit !== undefined ? { limit } : {}),
   });

@@ -534,6 +534,17 @@ export class MessageFiles {
     return undefined;
   }
 
+  /** A partial inventory must never be mistaken for deletion during refresh. */
+  listYamlStats(): Map<string, { mtimeMs: number; size: number }> {
+    const result = new Map<string, { mtimeMs: number; size: number }>();
+    if (!sharedDirectory(this.directory)) return result;
+    for (const rel of listBucketFiles(this.directory, ".yaml")) {
+      const stat = lstatSync(join(this.directory, rel), { throwIfNoEntry: false });
+      if (stat?.isFile()) result.set(rel, { mtimeMs: stat.mtimeMs, size: stat.size });
+    }
+    return result;
+  }
+
   listWithPaths(filterHost?: MessageHost, onlyFiles?: readonly string[]): LocatedMessageArchive[] {
     this.#warnings = [];
     if (!sharedDirectory(this.directory)) return [];
