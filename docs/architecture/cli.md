@@ -35,7 +35,7 @@
 | Pi | 工作区 `.pi/settings.json` 登记包来源，用户范围使用 Pi agent 目录。诊断查看 npm 安装清单或设置中登记的本地包目录的清单 |
 | dsh | 调用宿主的插件命令，由指定 profile（默认 `pbot`）管理依赖，读取依赖列表或本地包清单核对版本 |
 | Claude Code | 通过宿主市场安装到项目，按插件列表中的 ID、作用域和项目路径选择当前安装 |
-| Antigravity | 项目持有自包含插件目录 `.agents/plugins/personal-bot/`。用户级安装由 agy 管理。版本来自插件清单或宿主列表 |
+| Antigravity | 项目持有自包含插件目录 `.agents/plugins/personal-bot/`。用户级安装由 agy 管理。诊断和升级只根据项目插件清单与 agy 用户插件列表判断安装状态。切换作用域前只校验已有的 `.agents/plugins.json` 格式 |
 | Codex | 宿主管理市场和缓存。项目安装设置用户默认停用、项目启用。安装器按 TOML 键更新对应配置。诊断和升级优先使用项目显式开关，其次使用用户设置，再参考宿主列表 |
 | Qoder CLI | 市场来源和插件按作用域登记。升级按插件 ID 与当前项目选择安装，通过列表回读版本 |
 

@@ -51,7 +51,7 @@ pbot update [--workspace <目录>]
   - **Claude Code**：`.claude/settings.json`（`--scope project`）；
   - **Qoder CLI**：`.qoder/settings.json`（`--scope project`）；
   - **Codex**：在用户配置中关闭默认启用，在项目 `.codex/config.toml` 中启用。若用户级插件已启用而项目显式关闭，普通升级会跳过该项目。要重新启用，可显式指定 `--scope project` 或 `--scope user`。
-  - **Antigravity**：插件安装到项目 `.agents/plugins/personal-bot/`，同时卸载用户级插件并清理旧版 `.agents/plugins.json` 外部引用；
+  - **Antigravity**：插件安装到项目 `.agents/plugins/personal-bot/`，同时卸载用户级插件；
   - **Pi**：项目级安装到 `.pi/settings.json`（`--local`）并移除用户级旧包；
   - **dsh**：按 `--dsh-profile` 安装到指定 profile（默认 `pbot`），运行时按工作区目录动态启停。
 - `pbot update` 仅支持单向升级，默认查询 npm 最新稳定版。例如，发布 `0.4.13` 后，`0.4.13-dev.20261201T083045` 会升级到 `0.4.13`。开发版领先于 npm 稳定版或无法查询 npm 时，使用本机开发包。`--force-plugins` 可刷新已达目标版本的市场插件和本地开发插件。

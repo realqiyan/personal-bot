@@ -3,9 +3,7 @@ import { packageVersion } from "../../common/version.js";
 import type { HostDoctorMode, HostDoctorResult } from "../../model/installation.js";
 import {
   antigravityProjectPluginDir,
-  antigravitySharedPluginDir,
   findUserAntigravityPlugin,
-  hasLegacyProjectAntigravityConfig,
   readAntigravityManifestVersion,
 } from "./antigravity-plugin.js";
 import { parseClaudePluginList, selectClaudePlugin } from "./claude-plugin.js";
@@ -55,17 +53,6 @@ async function inspectAntigravity(context: HostDoctorContext): Promise<HostDocto
   const agy = context.env.PBOT_AGY_COMMAND || await context.findExecutable("agy");
   if (!agy) return { host: "antigravity", mode: "npm", state: "missing-cli", scope: "project", detail: "未找到 agy 命令。" };
   const projectVersion = await readAntigravityManifestVersion(antigravityProjectPluginDir(context.workspace));
-  if (await hasLegacyProjectAntigravityConfig(context.workspace, context.env)) {
-    const version = projectVersion ?? await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env));
-    return {
-      host: "antigravity",
-      mode: "npm",
-      scope: "project",
-      ...(version ? { version } : {}),
-      state: "outdated",
-      detail: "项目 .agents/plugins.json 引用了工作区外路径（Antigravity 会拒绝加载），请运行 pbot upgrade 或 pbot install antigravity 迁移到 .agents/plugins/personal-bot。",
-    };
-  }
   if (projectVersion) {
     return checkVersion("antigravity", "npm", "project", projectVersion);
   }

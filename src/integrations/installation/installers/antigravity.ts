@@ -2,7 +2,6 @@ import { join } from "node:path";
 import type { HostInstallContext, HostInstaller, HostInstallResult } from "../../../model/installation.js";
 import {
   readAntigravityManifestVersion,
-  removeProjectAntigravityConfig,
   removeProjectAntigravityPlugin,
   stageAntigravityProjectBundle,
   uninstallUserAntigravityPlugin,
@@ -35,7 +34,6 @@ export const antigravityInstaller: HostInstaller = {
     // Validate project config before removing any existing installations.
     await validateProjectAntigravityConfig(context.workspace);
     await uninstallUserAntigravityPlugin(context, agy);
-    await removeProjectAntigravityConfig(context.workspace, context.env);
     if (scope === "user") {
       await removeProjectAntigravityPlugin(context.workspace);
       await context.run(agy, ["plugin", "install", pluginDir], context.workspace);

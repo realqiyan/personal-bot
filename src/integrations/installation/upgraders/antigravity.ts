@@ -1,12 +1,9 @@
 import type { HostUpgradeContext, HostUpgradeResult, HostUpgrader } from "../../../model/installation.js";
 import {
   antigravityProjectPluginDir,
-  antigravitySharedPluginDir,
   findUserAntigravityPlugin,
-  hasLegacyProjectAntigravityConfig,
   parseAntigravityPluginList,
   readAntigravityManifestVersion,
-  removeProjectAntigravityConfig,
   removeProjectAntigravityPlugin,
   stageAntigravityProjectBundle,
   uninstallUserAntigravityPlugin,
@@ -40,11 +37,7 @@ export const antigravityUpgrader: HostUpgrader = {
       };
     }
     const projectVersion = await readAntigravityManifestVersion(antigravityProjectPluginDir(context.workspace));
-    const legacyProjectConfig = await hasLegacyProjectAntigravityConfig(context.workspace, context.env);
-    const legacySharedVersion = legacyProjectConfig
-      ? await readAntigravityManifestVersion(antigravitySharedPluginDir(context.env))
-      : undefined;
-    if (!projectVersion && !legacyProjectConfig && !userEntry) {
+    if (!projectVersion && !userEntry) {
       return {
         host: this.host,
         state: "skipped",
@@ -53,11 +46,11 @@ export const antigravityUpgrader: HostUpgrader = {
     }
 
     const installedVersion = scope === "project"
-      ? (projectVersion ?? legacySharedVersion ?? userEntry?.version)
-      : (userEntry?.version ?? projectVersion ?? legacySharedVersion);
+      ? (projectVersion ?? userEntry?.version)
+      : (userEntry?.version ?? projectVersion);
     const scopeAligned = scope === "project"
-      ? (Boolean(projectVersion) && !legacyProjectConfig && !userEntry)
-      : (Boolean(userEntry) && !projectVersion && !legacyProjectConfig);
+      ? (Boolean(projectVersion) && !userEntry)
+      : (Boolean(userEntry) && !projectVersion);
     const current = checkInstalledVersion(this.host, scope, installedVersion, context.targetVersion, Boolean(context.forcePlugins) || !scopeAligned);
     if (current) return current;
 
@@ -66,7 +59,6 @@ export const antigravityUpgrader: HostUpgrader = {
     if (scope === "project") {
       await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json", async dir => {
         if (userEntry) await uninstallUserAntigravityPlugin(context, agy);
-        if (legacyProjectConfig) await removeProjectAntigravityConfig(context.workspace, context.env);
         await stageAntigravityProjectBundle(dir, context.workspace);
         return "";
       });
@@ -86,7 +78,6 @@ export const antigravityUpgrader: HostUpgrader = {
 
     await installNpmPlugin(context, context.targetVersion, "antigravity-plugin", "plugin.json", async dir => {
       if (userEntry) await uninstallUserAntigravityPlugin(context, agy);
-      if (legacyProjectConfig) await removeProjectAntigravityConfig(context.workspace, context.env);
       if (projectVersion) await removeProjectAntigravityPlugin(context.workspace);
       return context.run(agy, ["plugin", "install", dir], context.workspace);
     });
