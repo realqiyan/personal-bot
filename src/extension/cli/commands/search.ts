@@ -45,8 +45,8 @@ const searchUsage = `用法
   --apply                    测试连通后写入 .pbot/config.json。
 
 语义索引管理（pbot search index）
-  无选项时创建或增量更新索引；索引缓存保存在本机缓存目录，不写入工作区。
-  --status                   查看索引状态和当前检索模式。
+  无选项时创建或增量更新索引，自动复用中断前保存的分块。缓存保存在本机工作区外。
+  --status                   查看索引状态、构建进度和当前检索模式。
   --rebuild                  确认后忽略缓存重新构建索引。
   --yes                      确认全量重建，仅与 --rebuild 一起使用。
   --clear                    删除本工作区的索引缓存。
@@ -208,6 +208,14 @@ export const searchCommand: CliCommand = {
           rebuild: command.rebuild,
           ...(confirmedSearch ? { confirmedSearch } : {}),
           signal: controller.signal,
+          onProgress({ completedChunks, totalChunks, resumedChunks, embeddedChunks, elapsedMs, estimatedRemainingMs }) {
+            if (ctx.json) return;
+            const percent = (100 * completedChunks / totalChunks).toFixed(1);
+            const rate = elapsedMs && embeddedChunks ? ` · ${(1000 * embeddedChunks / elapsedMs).toFixed(2)} 块/秒` : "";
+            const eta = estimatedRemainingMs ? ` · 预计剩余 ${Math.ceil(estimatedRemainingMs / 1000)} 秒` : "";
+            const resumed = resumedChunks ? ` · 断点恢复 ${resumedChunks} 块` : "";
+            console.error(`索引进度 ${completedChunks}/${totalChunks} (${percent}%)${resumed}${rate}${eta}`);
+          },
         }),
         () => console.error("索引更新已取消。"),
       );

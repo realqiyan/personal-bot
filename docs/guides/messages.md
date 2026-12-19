@@ -87,11 +87,16 @@ Pi 与 dsh 聊天框可使用 `/pbot search`、`/pbot message search` 和 `/pbot
 | 常见操作 | 终端命令 |
 | --- | --- |
 | 预览轻量模型 | `pbot search setup --model qwen3-embedding:0.6b` |
-| 手动更新 | `pbot search index` |
-| 全量重建 | `pbot search index --rebuild` 提示确认工作区、嵌入服务和模型。输入 `y` 或 `yes` 继续，直接回车取消。非交互脚本须使用 `pbot search index --rebuild --yes` |
-| 清理索引缓存 | `pbot search index --clear`。开启启动刷新时，下次会话会重新建库 |
+| 手动更新或中断后继续 | `pbot search index`。复用已有向量，只计算缺少的分块 |
+| 查看进度 | `pbot search index --status`。可在另一个终端查看后台或手动任务 |
+| 全量重建 | `pbot search index --rebuild` 确认工作区、服务和模型后丢弃检查点，从头计算。输入 `y` 或 `yes` 继续，回车取消。脚本须使用 `--rebuild --yes` |
+| 清理索引缓存 | `pbot search index --clear` 同时清除正式索引和检查点。开启启动刷新时，下次会话会重新建库 |
 
-启动刷新在后台运行。宿主提供会话 ID 时跳过当前对话，等另一场会话启动时再更新它的向量。已修改的文件在刷新前仍可按原文检索。并发启动时已有刷新任务会继续执行。状态中的 `refreshing` 表示正在更新，`lastStartupFailure` 表示最近一次未解决的启动刷新失败。遇到失败可直接运行手动更新命令查看具体原因。单份归档不可读时，搜索会跳过该归档并返回警告。恢复读取权限后运行 `pbot search index` 即可重试。
+手动更新时，终端显示已完成的分块数和总数，首批计算完成后显示速度和预计剩余时间。加 `--json` 时只输出最终结果。状态中的 `refreshing` 表示任务正在运行，`progress.completedChunks` 和 `progress.totalChunks` 表示这次构建的进度。顶层 `totalChunks` 是已生效的分块数，首次建库完成前为零。
+
+每批最多 16 块，计算成功后自动保存。普通更新或全量重建中断后，执行 `pbot search index` 或等下次启动刷新即可继续。再次指定 `--rebuild` 会从头计算。更新报告中的 `reusedChunks` 包含从检查点恢复的 `resumedChunks`，`embeddedChunks` 是本次新计算的数量。完整更新后自动清理检查点。
+
+启动刷新在后台运行。宿主提供会话 ID 时跳过当前对话，等另一场会话启动时再更新它的向量。已修改的文件在刷新前仍可按原文检索。并发启动时已有刷新任务会继续执行。状态中的 `lastStartupFailure` 表示最近一次未解决的启动刷新失败。遇到失败可直接运行手动更新命令查看具体原因。单份归档不可读时，搜索会跳过该归档并返回警告。恢复读取权限后运行 `pbot search index` 即可重试。
 
 [其他服务和手工设置](workspace-configuration.md#工作区搜索配置search)
 

@@ -1,16 +1,105 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
-import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { searchWorkspace } from "../../dist/services/search/workspace-search.js";
-import { embedTexts, syncWorkspaceSearchIndex } from "../../dist/services/search/semantic-index.js";
+import { embedTexts, inspectWorkspaceSearchIndex, syncWorkspaceSearchIndex } from "../../dist/services/search/semantic-index.js";
 
 const url = "http://127.0.0.1:11434/v1";
 const model = "qwen3-embedding:4b";
+
+async function restartFixture(t) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-restart-")));
+  const previous = process.env.PBOT_SEARCH_CACHE_DIR;
+  process.env.PBOT_SEARCH_CACHE_DIR = join(root, ".cache");
+  t.after(async () => {
+    if (previous === undefined) delete process.env.PBOT_SEARCH_CACHE_DIR;
+    else process.env.PBOT_SEARCH_CACHE_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { embedding: { url, model } } }));
+  return root;
+}
+
+async function interruptAfterBatch(root, rebuild = false) {
+  const controller = new AbortController();
+  await assert.rejects(syncWorkspaceSearchIndex(root, {
+    rebuild,
+    signal: controller.signal,
+    onProgress(progress) {
+      const live = inspectWorkspaceSearchIndex(root);
+      assert.equal(live.refreshing, true);
+      assert.deepEqual(live.progress, progress);
+      if (progress.embeddedChunks > 0) controller.abort();
+    },
+  }), { name: "AbortError" });
+}
+
+test("local Ollama: cancelling between batches preserves the snapshot and resumes unchanged chunks", async t => {
+  const root = await restartFixture(t);
+  await writeFile(join(root, "first.md"), "Original");
+  const first = await syncWorkspaceSearchIndex(root);
+  const chapters = Array.from({ length: 19 }, (_, i) => "## Section " + i);
+  const write = () => writeFile(join(root, "second.md"), chapters.join("\n"));
+  await write();
+  await interruptAfterBatch(root);
+  const interrupted = inspectWorkspaceSearchIndex(root);
+  assert.equal(interrupted.indexedAt, first.indexedAt);
+  assert.equal(interrupted.refreshing, false);
+  assert.equal(interrupted.progress.completedChunks, 17);
+  assert.equal(interrupted.progress.totalChunks, 20);
+  chapters[0] += "\nNew information";
+  await write();
+  const resumed = await syncWorkspaceSearchIndex(root, { startup: true });
+  assert.equal(resumed.resumedChunks, 15);
+  assert.equal(resumed.reusedChunks, 16);
+  assert.equal(resumed.embeddedChunks, 4);
+  assert.equal(inspectWorkspaceSearchIndex(root).progress, undefined);
+  assert.equal((await readdir(first.cacheDir)).length, 2);
+});
+
+test("local Ollama: an interrupted rebuild replaces the old snapshot on normal retry", async t => {
+  const root = await restartFixture(t);
+  await writeFile(join(root, "notes.md"), Array.from({ length: 17 }, (_, i) => "## Section " + i).join("\n"));
+  const first = await syncWorkspaceSearchIndex(root);
+  await interruptAfterBatch(root, true);
+  assert.equal(inspectWorkspaceSearchIndex(root).indexedAt, first.indexedAt);
+  const retry = await syncWorkspaceSearchIndex(root);
+  assert.equal(retry.resumedChunks, 16);
+  assert.equal(retry.embeddedChunks, 1);
+  assert.notEqual(retry.indexedAt, first.indexedAt);
+  assert.equal((await syncWorkspaceSearchIndex(root)).indexedAt, retry.indexedAt);
+});
+
+test("local Ollama: skipping the active session retains its rows across idle and changed refreshes", async t => {
+  const root = await restartFixture(t);
+  const first = await syncWorkspaceSearchIndex(root);
+  const sessionId = "active";
+  for (let i = 0; i < 17; i++) {
+    const turn = { sessionId, turnId: "turn-" + i };
+    await recordMessageCapture(root, "pi", { ...turn, kind: "input", text: "Question " + i });
+    await recordMessageCapture(root, "pi", { ...turn, kind: "answer", assistantText: "Answer " + i, completed: true });
+  }
+  await interruptAfterBatch(root);
+  const startup = { startup: true, skipSession: { host: "pi", sessionId } };
+  const idle = await syncWorkspaceSearchIndex(root, startup);
+  assert.equal(idle.indexedAt, first.indexedAt);
+  assert.equal(inspectWorkspaceSearchIndex(root).progress.completedChunks, 16);
+  await writeFile(join(root, "notes.md"), "New document");
+  const partial = await syncWorkspaceSearchIndex(root, startup);
+  assert.equal(partial.messageFiles, 0);
+  assert.equal(partial.embeddedChunks, 1);
+  const retry = await syncWorkspaceSearchIndex(root);
+  assert.equal(retry.resumedChunks, 16);
+  assert.equal(retry.embeddedChunks, 1);
+  assert.equal(retry.totalChunks, 18);
+  assert.equal((await readdir(first.cacheDir)).length, 2);
+});
 
 test("local Ollama: real hybrid retrieval, extension changes, incremental reuse and current source boundaries", async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "pbot-real-search-")));

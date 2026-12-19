@@ -49,6 +49,7 @@ export type VectorChunkMeta =
 
 export interface VectorFileEntry {
   kind: "doc" | "message";
+  fullCoverage?: boolean;
   mtimeMs: number;
   size: number;
   archiveId?: string;
@@ -221,6 +222,7 @@ function isChunkMeta(value: unknown): value is VectorChunkMeta {
 function isFileEntry(value: unknown, chunkCount: number): value is VectorFileEntry {
   if (!object(value)) return false;
   if (value.kind !== "doc" && value.kind !== "message") return false;
+  if (value.fullCoverage !== undefined && typeof value.fullCoverage !== "boolean") return false;
   if (typeof value.mtimeMs !== "number" || !Number.isFinite(value.mtimeMs)) return false;
   if (typeof value.size !== "number" || !Number.isInteger(value.size) || value.size < 0) return false;
   if (value.archiveId !== undefined && typeof value.archiveId !== "string") return false;

@@ -3,7 +3,9 @@ import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { chunkDocument } from "../../dist/services/search/semantic-index.js";
+import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
+import { workspaceMessageFiles } from "../../dist/services/messages/workspace-messages.js";
+import { chunkDocument, chunkMessageArchive } from "../../dist/services/search/semantic-index.js";
 import {
   inspectVectorIndex,
   readVectorIndex,
@@ -105,10 +107,39 @@ test("document budgets include headings, paths and overlap without dropping sour
   const chunks = chunkDocument("directory/".repeat(200) + "export.md", "# " + title + "\nbody");
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every(chunk => chunk.text.length <= 1500 && chunk.title.length <= 160 && chunk.title.endsWith("…")));
+  assert.ok(chunks.every(chunk => chunk.text.startsWith("# " + chunk.title + "\npath: directory/")
+    && chunk.text.includes("/export.md\n\n")));
   assert.equal(chunks.at(-1).startLine, 2);
   assert.ok(chunks.at(-1).text.endsWith("body"));
   const lines = ["# Guide", "a".repeat(1100), "b".repeat(100), "c".repeat(1450), "d".repeat(900)];
   const normal = chunkDocument("guide.md", lines.join("\n"));
   assert.ok(normal.every(chunk => chunk.text.length <= 1500));
   for (const line of lines) assert.ok(normal.some(chunk => chunk.text.includes(line)));
+});
+
+test("later chapters retain the full title preview and relative path", () => {
+  const path = "projects/" + "design/".repeat(15) + "guide.md";
+  const title = "跨平台文档".repeat(26);
+  const chapters = Array.from({ length: 80 }, (_, i) => "## Chapter " + i + "\n内容 " + i);
+  const chunks = chunkDocument(path, ["# " + title, ...chapters].join("\n"));
+  assert.equal(chunks.length, 81);
+  assert.equal(chunks.at(-1).text, "# " + title + "\npath: " + path + "\n\n" + chapters.at(-1));
+  assert.equal(chunks.at(-1).startLine, 160);
+});
+
+test("a captured long question and answer both include their final parts", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-long-exchange-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const turn = { sessionId: "notes", turnId: "one" };
+  const text = "用户输入".repeat(3400) + "问题结尾";
+  const assistantText = "长回答".repeat(8800) + "最终结论";
+  await recordMessageCapture(root, "pi", { ...turn, kind: "input", text });
+  await recordMessageCapture(root, "pi", { ...turn, kind: "answer", assistantText, completed: true });
+  const [{ archive }] = workspaceMessageFiles(root).listWithPaths();
+  const chunks = chunkMessageArchive(archive);
+  assert.ok(chunks.some(chunk => chunk.text.endsWith("问题结尾")));
+  assert.ok(chunks.at(-1).text.endsWith("最终结论"));
+  const extra = length => Math.ceil((length - 1800) / 1650);
+  assert.equal(chunks.length, 1 + extra(text.length) + extra(assistantText.length));
+  assert.ok(chunks.every((item, i) => item.chunk === i && item.exchangeId === chunks[0].exchangeId));
 });

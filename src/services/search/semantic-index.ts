@@ -12,9 +12,13 @@ import type {
 } from "../../model/search.js";
 import type { ResolvedWorkspaceSearchConfig, WorkspaceEmbeddingConfig } from "../../model/workspace-config.js";
 import {
+  clearVectorCheckpoint, openVectorCheckpoint, readVectorProgress, type VectorProgress,
+} from "../../storage/vector-checkpoint.js";
+import {
   clearVectorIndex,
   inspectVectorIndex,
   readVectorIndex,
+  readVectorIndexMeta,
   recordIndexFailure,
   searchVectorRows,
   vectorIndexPaths,
@@ -31,7 +35,7 @@ import { orderedMessageExchanges } from "../messages/message-index.js";
 import { workspaceMessageFiles } from "../messages/workspace-messages.js";
 import { readWorkspaceSearchConfigSync } from "../workspace/workspace-config.js";
 import { withinWindow, type Bounds } from "../messages/message-window.js";
-import { documentTitlePreview, extractDocTitle } from "./docs-search.js";
+import { extractDocTitle } from "./docs-search.js";
 import { documentScope, listWorkspaceDocRelPaths, readBoundedDocFile } from "./document-files.js";
 
 const embedBatchSize = 16;
@@ -39,14 +43,13 @@ const queryEmbedTimeoutMs = 15_000;
 const indexEmbedTimeoutMs = 120_000;
 const docChunkMaxChars = 1_500;
 const docChunkOverlapChars = 150;
-const maxDocChunksPerFile = 64;
 const messageChunkChars = 1_800;
 const messageChunkOverlapChars = 150;
-const maxMessageChunksPerExchange = 6;
 const minVectorCosineScore = 0.25;
 const maxDocVectorCandidates = 30;
 const maxMessageVectorCandidates = 60;
 export interface WorkspaceSearchIndexStatus extends VectorIndexStatus {
+  progress?: VectorProgress;
   configured: boolean;
   refreshOnStart: boolean;
   mode: "disabled" | "lexical" | "hybrid";
@@ -65,6 +68,7 @@ export interface WorkspaceSearchIndexReport {
   messageFiles: number;
   totalChunks: number;
   reusedChunks: number;
+  resumedChunks: number;
   embeddedChunks: number;
   removedFiles: number;
   bytes: number;
@@ -82,9 +86,16 @@ function hashText(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 24);
 }
 
-function compactTitle(text: string): string {
+function messageTitle(text: string): string {
   const cleaned = text.replace(/\s+/g, " ").trim();
   return cleaned.length > 80 ? cleaned.slice(0, 79) + "…" : cleaned;
+}
+
+function documentHeaderPath(path: string): string {
+  const clean = path.replace(/[\r\n]/g, " ");
+  if (clean.length <= 512) return clean;
+  // Leave room for the body while keeping both the workspace directory and filename.
+  return clean.slice(0, 255).replace(/[\uD800-\uDBFF]$/, "") + "…" + clean.slice(-256).replace(/^[\uDC00-\uDFFF]/, "");
 }
 
 function resolveEmbeddingEndpoint(baseUrl: string): string {
@@ -129,7 +140,7 @@ function combinedSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
 export async function embedTexts(
   config: WorkspaceEmbeddingConfig,
   texts: readonly string[],
-  options: { timeoutMs: number; signal?: AbortSignal },
+  options: { timeoutMs: number; signal?: AbortSignal; onBatch?: (offset: number, vectors: Float32Array[]) => void },
 ): Promise<Float32Array[]> {
   if (texts.length === 0) return [];
   const endpoint = resolveEmbeddingEndpoint(config.url);
@@ -198,6 +209,7 @@ export async function embedTexts(
       requireThat(nums.length === expectedDim, `Embedding 向量维度不一致（期望 ${expectedDim}，实际 ${nums.length}）。`);
       results.push(normalizeVector(nums));
     }
+    options.onBatch?.(offset, results.slice(offset));
   }
 
   return results;
@@ -223,7 +235,7 @@ export function chunkDocument(
   if (!trimmed) return [];
 
   const title = extractDocTitle(content, relPath);
-  const header = `# ${compactTitle(title)}\npath: ${compactTitle(relPath)}\n\n`;
+  const header = `# ${title.replace(/\s+/g, " ").trim()}\npath: ${documentHeaderPath(relPath)}\n\n`;
   const bodyBudget = docChunkMaxChars - header.length;
   const lines = content.split(/\r?\n/);
 
@@ -254,13 +266,12 @@ export function chunkDocument(
   const chunks: { startLine: number; title: string; text: string; contentHash: string }[] = [];
   const pushChunk = (startLine: number, body: string) => {
     const cleaned = body.trim();
-    if (!cleaned || chunks.length >= maxDocChunksPerFile) return;
+    if (!cleaned) return;
     const text = header + cleaned;
     chunks.push({ startLine, title, text, contentHash: hashText(text) });
   };
 
   for (const section of sections) {
-    if (chunks.length >= maxDocChunksPerFile) break;
     let buf: string[] = [];
     let bufChars = 0;
     let chunkStartLine = section.startLine;
@@ -277,7 +288,6 @@ export function chunkDocument(
         }
         for (const piece of splitLongText(line, bodyBudget, docChunkOverlapChars)) {
           pushChunk(lineNo, piece);
-          if (chunks.length >= maxDocChunksPerFile) break;
         }
         chunkStartLine = lineNo + 1;
         continue;
@@ -285,7 +295,6 @@ export function chunkDocument(
 
       if (bufChars + line.length + 1 > bodyBudget && buf.length > 0) {
         pushChunk(chunkStartLine, buf.join("\n"));
-        if (chunks.length >= maxDocChunksPerFile) break;
 
         // Keep short tail overlap for continuity across split sections.
         const overlapLines: string[] = [];
@@ -307,7 +316,7 @@ export function chunkDocument(
       }
     }
 
-    if (buf.length > 0 && chunks.length < maxDocChunksPerFile) {
+    if (buf.length > 0) {
       pushChunk(chunkStartLine, buf.join("\n"));
     }
   }
@@ -327,7 +336,7 @@ export function chunkMessageArchive(
     const assistantText = (exchange.assistant ?? "").trim();
     if (!userText && !assistantText) continue;
 
-    const title = compactTitle(userText || archive.id);
+    const title = messageTitle(userText || archive.id);
     const header = `# ${title}\nhost: ${archive.host} | time: ${exchange.from || exchange.to || "unknown"}\n\n`;
 
     const primaryParts = [header];
@@ -349,7 +358,7 @@ export function chunkMessageArchive(
         messageChunkChars,
         messageChunkOverlapChars,
       );
-      for (let i = 0; i < extraUserSlices.length && chunkNo < maxMessageChunksPerExchange; i++) {
+      for (let i = 0; i < extraUserSlices.length; i++) {
         const text = `${header}User (Part ${i + 2}):\n${extraUserSlices[i]!}`.trim();
         chunks.push({
           archiveId: archive.id,
@@ -361,16 +370,16 @@ export function chunkMessageArchive(
       }
     }
 
-    if (assistantText.length > messageChunkChars && chunkNo < maxMessageChunksPerExchange) {
+    if (assistantText.length > messageChunkChars) {
       const restSlices = splitLongText(
         assistantText.slice(Math.max(0, messageChunkChars - messageChunkOverlapChars)),
         messageChunkChars,
         messageChunkOverlapChars,
       );
-      for (let i = 0; i < restSlices.length && chunkNo < maxMessageChunksPerExchange; i++) {
+      for (let i = 0; i < restSlices.length; i++) {
         const parts = [
           header,
-          ...(userText ? [`User: ${compactTitle(userText)}\n`] : []),
+          ...(userText ? [`User: ${title}\n`] : []),
           `Assistant (Part ${i + 2}):\n${restSlices[i]!}`,
         ];
         const text = parts.join("\n").trim();
@@ -394,6 +403,58 @@ function sliceVector(index: LoadedVectorIndex, chunkIndex: number): Float32Array
   return index.vectors.subarray(start, start + dim);
 }
 
+/** Revisit only files that could have hit the old limits, even when their stamps match. */
+function coversSource(index: VectorIndexMeta, file: VectorFileEntry): boolean {
+  if (file.fullCoverage) return true;
+  if (file.kind === "message") {
+    return !file.chunkIndices.some(i => {
+      const chunk = index.chunks[i]!;
+      return chunk.kind === "message" && chunk.chunk === 5;
+    });
+  }
+  if (!file.chunkIndices.length) return true;
+  const first = index.chunks[file.chunkIndices[0]!]!;
+  return file.chunkIndices.length !== 64 && first.kind === "doc" && first.title.length <= 80
+    && first.path.length <= 80 && first.path === first.path.replace(/\s+/g, " ").trim();
+}
+
+async function embedMissing(
+  missing: PendingChunk[], totalChunks: number, embedding: WorkspaceEmbeddingConfig,
+  checkpoint: ReturnType<typeof openVectorCheckpoint>, rebuildFrom: string | undefined,
+  options: { signal?: AbortSignal; onProgress?: (progress: VectorProgress) => void },
+) {
+  for (const item of missing) {
+    const row = checkpoint.rows.get(item.meta.contentHash);
+    if (row) item.vector = row;
+  }
+  const needed = missing.filter(item => !item.vector);
+  const resumedChunks = missing.length - needed.length;
+  const started = Date.now();
+  const update = (embeddedChunks: number) => {
+    const elapsedMs = Date.now() - started;
+    const remaining = needed.length - embeddedChunks;
+    const progress = {
+      ...(rebuildFrom ? { rebuildFrom } : {}),
+      totalChunks, completedChunks: totalChunks - remaining, resumedChunks, embeddedChunks, elapsedMs,
+      ...(embeddedChunks ? { estimatedRemainingMs: Math.round(elapsedMs * remaining / embeddedChunks) } : {}),
+    };
+    checkpoint.progress(progress);
+    options.onProgress?.(progress);
+  };
+  update(0);
+  await embedTexts(embedding, needed.map(item => item.text!), {
+    timeoutMs: indexEmbedTimeoutMs,
+    ...(options.signal ? { signal: options.signal } : {}),
+    onBatch(offset, batch) {
+      const items = needed.slice(offset, offset + batch.length);
+      checkpoint.append(items.map(item => item.meta.contentHash), batch);
+      items.forEach((item, i) => { item.vector = batch[i]!; });
+      update(offset + batch.length);
+    },
+  });
+  return { embeddedChunks: needed.length, resumedChunks };
+}
+
 /** Build or incrementally refresh the unified out-of-repo vector index for workspace docs and messages. */
 export async function syncWorkspaceSearchIndex(
   root: string,
@@ -403,6 +464,7 @@ export async function syncWorkspaceSearchIndex(
     startup?: boolean;
     skipSession?: { host: string; sessionId: string };
     signal?: AbortSignal;
+    onProgress?: (progress: VectorProgress) => void;
   } = {},
 ): Promise<WorkspaceSearchIndexReport> {
   const startedAt = Date.now();
@@ -420,28 +482,43 @@ export async function syncWorkspaceSearchIndex(
   const paths = vectorIndexPaths(realRoot);
 
   let incomplete = false;
+  let deferred = false;
+  let checkpoint: ReturnType<typeof openVectorCheckpoint> | undefined;
   return withVectorIndexLock(paths, async () => {
     try {
+      options.signal?.throwIfAborted();
+      if (options.rebuild) clearVectorCheckpoint(paths.cacheDir);
       const result = await sync();
+      if (!deferred || checkpoint?.rows.size === 0) {
+        clearVectorCheckpoint(paths.cacheDir);
+      } else {
+        // An idle startup may have skipped the only source with unpublished rows.
+        checkpoint?.retainPrevious();
+      }
       if (!incomplete || options.startup) recordIndexFailure(paths, incomplete);
       return result;
     } catch (error) {
       if (options.startup) recordIndexFailure(paths, true);
       throw error;
+    } finally {
+      checkpoint?.close();
     }
   });
 
   async function sync() {
-    options.signal?.throwIfAborted();
     const warnings: string[] = [];
-
-    const existing = options.rebuild ? undefined : verifiedVectorMeta(paths, realRoot);
+    // An interrupted rebuild must not reuse the snapshot it was replacing.
+    // A new publication invalidates the marker even if cleanup was interrupted.
+    const existing = options.rebuild ? readVectorIndexMeta(paths, realRoot) : verifiedVectorMeta(paths, realRoot);
+    const progress = existing && !options.rebuild
+      ? readVectorProgress(paths.cacheDir, realRoot, embedding.url, embedding.model) : undefined;
+    const rebuild = options.rebuild || Boolean(existing && progress?.rebuildFrom === existing.indexedAt);
     const configChanged = Boolean(
       existing
       && (existing.embedUrl !== embedding.url || existing.embedModel !== embedding.model),
     );
-    const prev = configChanged ? undefined : existing;
-    if (configChanged) {
+    const prev = rebuild || configChanged ? undefined : existing;
+    if (configChanged && !rebuild) {
       warnings.push("检测到 embedding 配置变更，已自动全量重建向量索引。");
     }
 
@@ -455,15 +532,7 @@ export async function syncWorkspaceSearchIndex(
     function reuseFile(key: string, entry: VectorFileEntry) {
       if (!prev) return;
       const chunkIndices = entry.chunkIndices.map(index => {
-        const meta = prev.chunks[index]!;
-        if (meta.kind === "doc") {
-          const title = documentTitlePreview(meta.title);
-          if (title !== meta.title) {
-            meta.title = title;
-            changed = true;
-          }
-        }
-        pending.push({ meta });
+        pending.push({ meta: prev.chunks[index]! });
         return pending.length - 1;
       });
       nextFiles[key] = { ...entry, chunkIndices };
@@ -483,7 +552,8 @@ export async function syncWorkspaceSearchIndex(
 
       const fileKey = `doc:${relPath}`;
       const prevFile = prev?.files[fileKey];
-      if (prevFile?.kind === "doc" && prevFile.mtimeMs === stat.mtimeMs && prevFile.size === stat.size) {
+      if (prev && prevFile?.kind === "doc" && prevFile.mtimeMs === stat.mtimeMs
+        && prevFile.size === stat.size && coversSource(prev, prevFile)) {
         reuseFile(fileKey, prevFile);
         continue;
       }
@@ -505,7 +575,7 @@ export async function syncWorkspaceSearchIndex(
         chunkIndices.push(pending.length);
         pending.push({ meta, text: piece.text });
       }
-      nextFiles[fileKey] = { kind: "doc", mtimeMs: stat.mtimeMs, size: stat.size, chunkIndices };
+      nextFiles[fileKey] = { kind: "doc", fullCoverage: true, mtimeMs: stat.mtimeMs, size: stat.size, chunkIndices };
       docsFiles++;
     }
 
@@ -518,7 +588,8 @@ export async function syncWorkspaceSearchIndex(
       options.signal?.throwIfAborted();
       const fileKey = `msg:${relPath}`;
       const prevFile = prev?.files[fileKey];
-      if (prevFile?.kind === "message" && prevFile.mtimeMs === stat.mtimeMs && prevFile.size === stat.size) {
+      if (prev && prevFile?.kind === "message" && prevFile.mtimeMs === stat.mtimeMs
+        && prevFile.size === stat.size && coversSource(prev, prevFile)) {
         reuseFile(fileKey, prevFile);
         continue;
       }
@@ -529,7 +600,7 @@ export async function syncWorkspaceSearchIndex(
       const loaded = new Map(files.listWithPaths(undefined, changedYamlRels).map(item => [item.relPath, item.archive]));
       warnings.push(...files.warnings);
       incomplete = loaded.size !== changedYamlRels.length;
-      if (incomplete && (options.rebuild || configChanged)) {
+      if (incomplete && (rebuild || configChanged)) {
         throw new Error(files.warnings[0] ?? "消息归档读取不完整，请重试。");
       }
       for (const relPath of changedYamlRels) {
@@ -542,6 +613,7 @@ export async function syncWorkspaceSearchIndex(
         // Only absence from the inventory means deletion. Retain the old
         // stamp on read failure so queries skip stale rows and sync retries.
         if (!archive || (skip && archive.host === skip.host && archive.sessionId === skip.sessionId)) {
+          deferred = true;
           const old = prev?.files[fileKey];
           if (old) reuseFile(fileKey, old);
           continue;
@@ -568,6 +640,7 @@ export async function syncWorkspaceSearchIndex(
         }
         nextFiles[fileKey] = {
           kind: "message",
+          fullCoverage: true,
           mtimeMs: stat.mtimeMs,
           size: stat.size,
           archiveId: archive.id,
@@ -578,10 +651,10 @@ export async function syncWorkspaceSearchIndex(
     }
 
     const removedFiles = Object.keys(prev?.files ?? {}).filter(key => !Object.hasOwn(nextFiles, key)).length;
-    const report = (indexedAt: string, dimensions: number, embeddedChunks: number): WorkspaceSearchIndexReport => ({
+    const report = (indexedAt: string, dimensions: number, embeddedChunks: number, resumedChunks = 0): WorkspaceSearchIndexReport => ({
       cacheDir: paths.cacheDir, indexedAt, embedUrl: embedding.url, embedModel: embedding.model, dimensions,
       docsFiles, messageFiles, totalChunks: pending.length, reusedChunks: pending.length - embeddedChunks,
-      embeddedChunks, removedFiles, bytes: inspectVectorIndex(realRoot).bytes,
+      embeddedChunks, resumedChunks, removedFiles, bytes: inspectVectorIndex(realRoot).bytes,
       durationMs: Date.now() - startedAt, warnings: [...new Set(warnings)],
     });
     if (prev && !changed && !removedFiles) return report(prev.indexedAt, prev.dimensions, 0);
@@ -601,23 +674,15 @@ export async function syncWorkspaceSearchIndex(
       }
     }
 
-    // 3. Embed only chunks that do not have a reusable vector
-    const toEmbedIndices: number[] = [];
-    const toEmbedTexts: string[] = [];
-    for (let i = 0; i < pending.length; i++) {
-      if (!pending[i]!.vector && pending[i]!.text !== undefined) {
-        toEmbedIndices.push(i);
-        toEmbedTexts.push(pending[i]!.text!);
-      }
-    }
-
-    if (toEmbedTexts.length > 0) {
-      const vectors = await embedTexts(embedding, toEmbedTexts, {
-        timeoutMs: indexEmbedTimeoutMs,
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
-      for (let k = 0; k < toEmbedIndices.length; k++) {
-        pending[toEmbedIndices[k]!]!.vector = vectors[k]!;
+    // 3. Recover any unpublished rows, then request only the remaining inputs.
+    const missing = pending.filter(item => !item.vector);
+    let embeddedChunks = 0, resumedChunks = 0;
+    if (missing.length) {
+      checkpoint = openVectorCheckpoint(paths.cacheDir, realRoot, embedding.url, embedding.model, prev?.dimensions ?? 0);
+      ({ embeddedChunks, resumedChunks } = await embedMissing(missing, pending.length, embedding,
+        checkpoint, rebuild ? existing?.indexedAt : undefined, options));
+      if (deferred) {
+        for (const item of pending) checkpoint.rows.delete(item.meta.contentHash);
       }
     }
 
@@ -649,7 +714,7 @@ export async function syncWorkspaceSearchIndex(
       version: 1, workspaceRoot: realRoot, embedUrl: embedding.url, embedModel: embedding.model,
       dimensions, indexedAt, files: nextFiles, chunks,
     }, packed);
-    return report(indexedAt, dimensions, toEmbedIndices.length);
+    return report(indexedAt, dimensions, embeddedChunks, resumedChunks);
   }
 }
 
@@ -657,14 +722,19 @@ export function inspectWorkspaceSearchIndex(root: string): WorkspaceSearchIndexS
   const realRoot = realpathSync(root);
   const searchConfig = readWorkspaceSearchConfigSync(realRoot);
   const status = inspectVectorIndex(realRoot);
+  const progress = searchConfig.embedding && readVectorProgress(status.cacheDir, realRoot,
+    searchConfig.embedding.url, searchConfig.embedding.model);
   const active = searchConfig.enabled && searchConfig.engine === "auto" && !!searchConfig.embedding;
   const ready = active && status.indexed && status.totalChunks > 0 &&
     status.embedUrl === searchConfig.embedding?.url && status.embedModel === searchConfig.embedding?.model;
   return {
     ...status,
+    ...(progress ? { progress } : {}),
     mode: !searchConfig.enabled ? "disabled" : ready ? "hybrid" : "lexical",
     refreshOnStart: active && searchConfig.refreshOnStart,
-    ...(!searchConfig.enabled ? {} : !active ? { nextStep: "pbot search setup" } : !ready || status.lastStartupFailure ? { nextStep: "pbot search index" } : {}),
+    ...(!searchConfig.enabled ? {} : !active ? { nextStep: "pbot search setup" }
+      : status.refreshing ? { nextStep: "pbot search index --status" }
+      : !ready || progress || status.lastStartupFailure ? { nextStep: "pbot search index" } : {}),
     configured: Boolean(searchConfig.embedding),
     ...(searchConfig.embedding ? { configEmbedUrl: searchConfig.embedding.url, configEmbedModel: searchConfig.embedding.model } : {}),
   };

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, truncate, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Worker } from "node:worker_threads";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { workspaceMessageFiles } from "../../dist/services/messages/workspace-messages.js";
-import { chunkMessageArchive, inspectWorkspaceSearchIndex, syncWorkspaceSearchIndex } from "../../dist/services/search/semantic-index.js";
+import { chunkDocument, chunkMessageArchive, inspectWorkspaceSearchIndex, syncWorkspaceSearchIndex } from "../../dist/services/search/semantic-index.js";
 import { searchWorkspace } from "../../dist/services/search/workspace-search.js";
+import { openVectorCheckpoint } from "../../dist/storage/vector-checkpoint.js";
 import { clearVectorIndex, readVectorIndex, vectorDataPath, vectorIndexPaths, writeVectorIndexAtomic } from "../../dist/storage/vector-index.js";
 
 async function fixture(t, dimensions = 4, count = 1) {
@@ -102,6 +103,41 @@ test("same-length corruption disables hybrid status and reports lexical fallback
   assert.ok(result.summary.warnings.length);
 });
 
+test("checkpoint recovery accepts only intact batches for the same workspace, provider and dimensions", async t => {
+  const { root, paths, meta, matrix } = await fixture(t);
+  const [one, two] = chunkDocument("guide.md", "# One\n# Two").map(item => item.contentHash);
+  const path = join(paths.cacheDir, "checkpoint.bin");
+  const open = (url = meta.embedUrl, model = meta.embedModel, dim = meta.dimensions, workspace = root) =>
+    openVectorCheckpoint(paths.cacheDir, workspace, url, model, dim);
+  const initial = open();
+  try {
+    initial.append([one], [matrix]);
+    initial.append([two], [matrix.slice().reverse()]);
+  } finally { initial.close(); }
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  const bytes = await readFile(path);
+  await truncate(path, bytes.length - 1);
+  const restored = open();
+  try {
+    assert.deepEqual(restored.rows.get(one), matrix);
+    assert.equal(restored.rows.has(two), false);
+    restored.append([two], [matrix.slice().reverse()]);
+  } finally { restored.close(); }
+  assert.deepEqual(await readFile(path), bytes);
+  for (const args of [["http://localhost:1"], [undefined, "other"], [undefined, undefined, 2],
+    [undefined, undefined, undefined, root + "-other"]]) {
+    await writeFile(path, bytes);
+    const incompatible = open(...args);
+    try { assert.equal(incompatible.rows.size, 0); } finally { incompatible.close(); }
+  }
+  bytes[bytes.length - 1] ^= 1;
+  await writeFile(path, bytes);
+  const damaged = open();
+  try { assert.deepEqual([...damaged.rows.keys()], [one]); } finally { damaged.close(); }
+  await clearVectorIndex(root);
+  await assert.rejects(stat(path), { code: "ENOENT" });
+});
+
 test("idle refresh avoids allocating a full matrix", async t => {
   const { root, matrix, meta } = await fixture(t, 2560, 4096);
   const before = process.memoryUsage().arrayBuffers;
@@ -187,7 +223,7 @@ test("removing document extensions purges old rows without requiring the embeddi
   assert.equal(report.embeddedChunks, 0);
 });
 
-test("oversized cached titles shrink on idle refresh while source files and vectors stay intact", async t => {
+test("an oversized legacy heading stays searchable while new embedding inputs need a refresh", async t => {
   const { root, paths, meta, matrix } = await fixture(t, 4, 3);
   const title = "A".repeat(800_000);
   const doc = join(root, "guide.md");
@@ -202,13 +238,33 @@ test("oversized cached titles shrink on idle refresh while source files and vect
     assert.equal(result.docs.items[0].path, "guide.md");
     assert.ok(JSON.stringify(result).length < 1500);
   }
-  const report = await syncWorkspaceSearchIndex(root);
-  assert.equal(report.embeddedChunks, 0);
+  await assert.rejects(syncWorkspaceSearchIndex(root));
+  const state = inspectWorkspaceSearchIndex(root);
+  assert.ok(state.progress.totalChunks > 64);
+  assert.equal(state.progress.completedChunks, 0);
   const index = readVectorIndex(paths, root);
   assert.deepEqual(index.vectors, matrix);
-  assert.ok(index.meta.chunks.every(chunk => chunk.title.length <= 160));
+  assert.equal(index.meta.indexedAt, meta.indexedAt);
   assert.equal((await stat(doc)).size, size);
-  assert.equal((await syncWorkspaceSearchIndex(root)).indexedAt, report.indexedAt);
+});
+
+test("a complete legacy 64-section document reuses every row and is checked only once", async t => {
+  const { root, paths, meta, matrix } = await fixture(t, 4, 64);
+  const path = "guide.md";
+  const source = Array.from({ length: 64 }, (_, i) => "## Plan " + i).join("\n");
+  await writeFile(join(root, path), source);
+  const { mtimeMs, size } = await stat(join(root, path));
+  Object.assign(meta.files["doc:" + path], { mtimeMs, size });
+  const pieces = chunkDocument(path, source);
+  for (const [i, { startLine, contentHash }] of pieces.entries()) {
+    Object.assign(meta.chunks[i], { startLine, contentHash });
+  }
+  writeVectorIndexAtomic(paths, meta, matrix);
+  const verified = await syncWorkspaceSearchIndex(root);
+  assert.equal(verified.reusedChunks, 64);
+  assert.equal(verified.embeddedChunks, 0);
+  assert.deepEqual(readVectorIndex(paths, root).vectors, matrix);
+  assert.equal((await syncWorkspaceSearchIndex(root)).indexedAt, verified.indexedAt);
 });
 
 test("unreadable message candidates are isolated and retained until a complete refresh or deletion", async t => {
