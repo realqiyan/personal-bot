@@ -8,8 +8,12 @@ import { initializeWorkspace } from "../../../services/workspace/workspace-prepa
 import { printJson, requireNoExtraArgs, resolveCliWorkspace } from "../args.js";
 import type { CliCommand } from "../types.js";
 
-const initUsage = "用法：pbot init [--workspace <目录>] [--json]\n初始化共享工作区资料并启用 Personal Bot。";
-const statusUsage = "用法：pbot status [--workspace <目录>] [--json]\n查看工作区根目录、CLI 版本与配置。";
+const initUsage =
+  "用法：pbot init [--workspace <目录>] [--json]\n" +
+  "初始化共享资料目录并启用工作区（重复运行安全，不覆盖已有资料和配置）。";
+const statusUsage =
+  "用法：pbot status [--workspace <目录>] [--json]\n" +
+  "查看工作区根目录、启用状态、CLI 版本、配置与搜索状态。";
 
 async function reportWorkspaceStatus(root: string, compact: boolean, checkRelease: boolean): Promise<number> {
   const configuration = await readWorkspaceConfig(root);

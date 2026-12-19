@@ -12,14 +12,21 @@ import {
 import { CliError, parseKeyValue, printJson, resolveCliWorkspace } from "../args.js";
 import type { CliCommand } from "../types.js";
 
-const mcpUsage =
-  "用法：\n" +
-  "  pbot mcp [--standalone]\n" +
-  "  pbot mcp list [--workspace <目录>] [--json]\n" +
-  "  pbot mcp add <name> --url <url> [--header K=V]... [--description <说明>] [--timeout <秒>] [--disabled] [--workspace <目录>]\n" +
-  "  pbot mcp add <name> [--env K=V]... [--cwd <目录>] [--description <说明>] [--timeout <秒>] [--disabled] [--workspace <目录>] -- <command> [args...]\n" +
-  "  pbot mcp remove <name> [--workspace <目录>]\n\n" +
-  "不带子命令时启动 stdio MCP 服务（默认仅在绑定已启用工作区后暴露工具；--standalone 启用跨工作区独立模式）。用 list、add、remove 管理工作区的 .pbot/mcp.json。";
+const mcpUsage = `用法
+  pbot mcp [--standalone]
+  pbot mcp list
+  pbot mcp add <name> --url <url> [--header K=V]... [--description <说明>] [--timeout <秒>] [--disabled]
+  pbot mcp add <name> [--env K=V]... [--cwd <目录>] [--description <说明>] [--timeout <秒>] [--disabled] -- <command> [args...]
+  pbot mcp remove <name>
+
+服务启动
+  pbot mcp                   启动 stdio MCP 服务，默认绑定宿主工作区（或 PBOT_WORKSPACE_ROOT）。
+  --standalone               跨工作区独立模式，由工具参数的 workspace 指定工作区。
+
+管理工作区 .pbot/mcp.json（list / add / remove 支持 --workspace <目录> 和 --json）
+  list                       查看当前工作区已配置的共享 MCP 服务。
+  add                        新增或覆盖同名服务（pbot 为保留名；--timeout 默认 60 秒；环境变量引用请加单引号如 '\${TOKEN}'）。
+  remove                     移除指定名称的服务。`;
 
 async function runMcpServer(standalone = false): Promise<number> {
   const entry = join(packageRoot, "lib/extension/mcp.js");
@@ -140,7 +147,7 @@ async function runMcpManage(args: string[], workspace: string | undefined, cwd: 
 
 export const mcpCommand: CliCommand = {
   name: "mcp",
-  summary: "启动统一 stdio MCP 服务或管理工作区 .pbot/mcp.json",
+  summary: "启动 stdio MCP 服务，或管理 .pbot/mcp.json",
   usage: mcpUsage,
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,

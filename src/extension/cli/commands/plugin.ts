@@ -5,12 +5,15 @@ import { resolveCliWorkspace } from "../args.js";
 import type { CliCommand } from "../types.js";
 
 function pluginUsage(): string {
-  return `用法：pbot plugin <${listPluginHosts().join("|")}> hook|init|status\n运行插件宿主命令或无状态 hook。`;
+  return (
+    `用法：pbot plugin <${listPluginHosts().join("|")}> hook|init|status\n` +
+    "宿主插件集成入口（供插件配置调用；日常初始化与状态查询请用 pbot init / pbot status）。"
+  );
 }
 
 export const pluginCommand: CliCommand = {
   name: "plugin",
-  summary: "运行插件宿主命令（hook / init / status）",
+  summary: "宿主插件集成入口（供插件配置调用）",
   get usage() { return pluginUsage(); },
   updatePolicy: ctx => (ctx.args[1] === "hook" ? "hook" : "workspace"),
   allowUninitializedUpdate: ctx => ctx.args[1] === "init" && ctx.args.length === 2,

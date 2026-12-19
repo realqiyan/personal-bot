@@ -16,11 +16,11 @@ import { defaultWorkerDirectory, WorkerSessions } from "./worker-sessions.js";
 export { defaultWorkerDirectory, inputClosed, workerToolTimeoutSeconds } from "./worker-sessions.js";
 
 const workerCapabilityInstruction =
-  "跨宿主任务可交给指定程序。用户或工作区点名成员时，按成员模板委派。常规任务优先自行处理或用宿主原生子代理。";
+  "跨宿主任务或点名工作区成员时委派给助手；常规任务优先自行处理或用原生子代理。";
 
-const workspaceMcpCapabilityInstruction = "使用工作区共享的 MCP 工具。";
+const workspaceMcpCapabilityInstruction = "调用工作区共享 MCP 服务。";
 
-const searchCapabilityInstruction = "查证以往的工作时，可查阅工作区文档和跨宿主对话。";
+const searchCapabilityInstruction = "查证过往工作时检索工作区文档和历史对话。";
 
 export function buildMcpInstructions(options: { workers?: boolean; workspaceMcp: boolean; search: boolean }): string {
   const parts = options.workers === false ? [] : [workerCapabilityInstruction];

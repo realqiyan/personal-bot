@@ -24,7 +24,11 @@ export interface WorkspaceUpgradeTarget {
 
 export const upgradeUsage =
   "用法：pbot upgrade|update [--workspace <目录>] [--hosts <h1,h2>] [--scope <project|local|user>] [--dsh-profile <名称>] [--force-plugins] [--json]\n" +
-  "将全局 CLI 和已安装的宿主插件单向更新至最新稳定版（若本机开发版更新或查询失败，则使用本机开发包）。支持项目作用域的宿主默认对齐到 project 作用域并卸载其他作用域旧安装。--force-plugins 可刷新同版本的市场插件和开发插件。";
+  "将全局 CLI 和已安装的宿主插件升级至最新稳定版（不降级）。\n" +
+  "  --hosts <h1,h2>       仅检查并升级指定宿主（仍会先升级全局 CLI）。\n" +
+  "  --scope <作用域>      目标作用域（project|local|user）；支持项目作用域的宿主默认对齐到 project，并卸载其他作用域的旧安装。\n" +
+  "  --dsh-profile <名称>  指定 dsh profile（默认 pbot）。\n" +
+  "  --force-plugins       版本相同时仍强制重装插件。";
 
 export function parseUpgradeArgs(args: readonly string[]): UpgradeArgs {
   let hosts: string[] | undefined;

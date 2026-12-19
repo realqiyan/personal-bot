@@ -55,12 +55,10 @@ export function formatRootHelp(): string {
     "",
     "通用选项：",
     "  --workspace <目录>     指定工作区根目录（默认当前目录，适用于工作区命令）",
-    "  --json                 输出 JSON（init/status/search/message/mcp 输出单行 JSON）",
-    "  -h, --help             显示帮助（可配合具体命令使用：pbot <命令> --help）",
+    "  --json                 以 JSON 格式输出（适用于查询与管理命令）",
+    "  -h, --help             显示帮助（也可用 pbot <命令> --help）",
     "  -v, --version          显示当前 CLI 版本",
-    "  --at-least <版本>      检查当前 CLI 是否满足最低版本要求",
-    "",
-    "支持 Linux/macOS，请使用最新版 Node.js 和 npm。",
+    "  --at-least <版本>      校验当前 CLI 不低于指定版本（退出码 0/1）",
   ];
   return lines.join("\n");
 }

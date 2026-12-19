@@ -24,7 +24,7 @@ function printHumanSummary(summary: WorkspaceInstallSummary): void {
 
 export const installCommand: CliCommand = {
   name: "install",
-  summary: "为指定宿主或本机全部已安装宿主安装插件（pbot install <host|all>）",
+  summary: "为指定或全部已安装宿主安装插件",
   get usage() {
     return formatInstallUsage(listHostInstallers());
   },

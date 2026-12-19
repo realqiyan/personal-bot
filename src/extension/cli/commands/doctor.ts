@@ -9,7 +9,8 @@ import type { CliCommand } from "../types.js";
 
 const doctorUsage =
   "用法：pbot doctor [--workspace <目录>] [--dsh-profile <名称>] [--json]\n" +
-  "检查当前工作区启用状态、本机 pbot CLI 版本，以及全部宿主插件的安装作用域与版本对齐情况。";
+  "检查工作区启用状态、本机 CLI 版本，以及全部宿主插件的安装作用域与版本对齐情况。\n" +
+  "  --dsh-profile <名称>  指定检查的 dsh profile（默认 pbot）。";
 
 function parseDshProfile(args: readonly string[]): string | undefined {
   const flags = new CliFlags(args);
@@ -33,7 +34,7 @@ function printHumanSummary(summary: WorkspaceDoctorSummary): void {
 
 export const doctorCommand: CliCommand = {
   name: "doctor",
-  summary: "检查当前工作区与本机全部宿主的插件状态与版本对齐",
+  summary: "检查工作区状态与各宿主插件版本对齐",
   usage: doctorUsage,
   updatePolicy: "none",
   supportsWorkspaceFlag: true,

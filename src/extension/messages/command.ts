@@ -11,7 +11,7 @@ import { readWorkspaceConfig } from "../../services/workspace/workspace-config.j
 import { executeSearch, executeThread } from "../../tools/search/actions.js";
 import { searchInput, threadInput } from "../../tools/search/contract.js";
 
-const usage = '用法：/pbot message status | migrate [--dry-run] | search [关键词] | thread <ID> | {"query":…}';
+const usage = "用法：/pbot message status | migrate [--dry-run] | search [关键词|JSON] | thread <ID|JSON>";
 
 export type ParsedMessageCommand =
   | { kind: "status" }

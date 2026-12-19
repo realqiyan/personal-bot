@@ -63,7 +63,7 @@ function printHumanSummary(summary: WorkspaceUpgradeSummary): void {
 export const upgradeCommand: CliCommand = {
   name: "upgrade",
   aliases: ["update"],
-  summary: "统一升级全局 CLI 与本机/当前工作区已安装的各宿主插件",
+  summary: "升级全局 CLI 及已安装的宿主插件",
   usage: upgradeUsage,
   updatePolicy: "none",
   supportsWorkspaceFlag: true,

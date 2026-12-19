@@ -19,7 +19,9 @@ export interface InstallArgs {
 export function formatInstallUsage(hosts: readonly string[]): string {
   return (
     `用法：pbot install <${hosts.join("|")}|all> [--workspace <目录>] [--scope <project|local|user>] [--dsh-profile <名称>] [--json]\n` +
-    "为指定宿主安装 Personal Bot 插件；支持项目作用域的宿主默认使用 project 作用域，并卸载其他作用域的旧安装。"
+    "为指定宿主或本机全部已安装宿主安装插件。\n" +
+    "  --scope <作用域>      安装作用域（project|local|user）；支持项目作用域的宿主默认用 project，并卸载其他作用域的旧安装。\n" +
+    "  --dsh-profile <名称>  指定安装的 dsh profile（默认 pbot）。"
   );
 }
 

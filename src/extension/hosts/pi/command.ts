@@ -102,7 +102,10 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
         }
         return;
       }
-      ctx.ui.notify('/pbot init | status | search [关键词|JSON] | message [status|migrate [--dry-run]|search [关键词]|thread <ID>|JSON] | worker [overview|status|backends|models|create|request|response|output|close] [JSON]', "info");
+      ctx.ui.notify(
+        "用法：/pbot init | status | search [关键词|JSON|setup|index [--status|--rebuild|--clear]] | message [status|migrate [--dry-run]|search [关键词|JSON]|thread <ID|JSON>] | worker [overview|status [ID]|backends|models [backend]|close <ID>|<discover|create|send|reply|result|close> <JSON>]",
+        "info",
+      );
     },
   });
 }

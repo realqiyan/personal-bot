@@ -20,29 +20,37 @@ const searchUsage = `用法
   pbot search index [--status | --rebuild | --clear]
 
 查找文档和历史对话
-  --scope all|docs|messages  查两者、只查文档或只查对话。默认随筛选条件收窄。
-  --path <路径>              限定文档的相对路径，如 projects/。
-  --host <宿主>              限定对话来源，如 codex 或 pi。
-  --from <时间> --to <时间>  对话起止时间，含边界，可单独使用。纯日期按 UTC 零点计。
-  --exact                    在本地按字面子串匹配，忽略大小写。
+  --scope all|docs|messages  查两者、只查文档或只查对话；省略时按筛选条件自动选择。
+  --path <路径>              限定文档相对路径前缀，如 projects/。
+  --host <宿主>              限定对话来源宿主，如 codex、pi。
+  --from <时间> --to <时间>  对话起止时间（含），可单独使用；纯日期仅到 UTC 00:00，含当天请写完整时间。
+  --exact                    仅在本地按字面子串匹配，忽略大小写。
   --limit N                  每组最多 N 条（1–${searchGroupLimits.max}），默认 ${searchGroupLimits.docsDefault} 篇文档、${searchGroupLimits.conversationsDefault} 场会话。
-  --session-offset N         翻到下一批会话，保留查询条件，N 填 nextSessionOffset。
+  --session-offset N         对话翻页偏移，保留原条件并填上次的 nextSessionOffset。
 
-省略关键词时，用 --scope docs 浏览近期文档，--scope messages 浏览最近会话。
-文档按路径查看，对话回读见 pbot help message。
+省略关键词时默认浏览最近会话（加 --scope docs 浏览近期文档）。
+搜索 index、setup 等与子命令同名的词时，把选项写在前面（如 pbot search --exact index）。
+对话回读见 pbot message --help。
   pbot search "invalid_grant" --path projects/ --exact
   pbot search "发布计划" --to 2026-12-19T10:45:00+08:00
   pbot search --exact index
 
-语义索引
-  pbot search setup 预览配置，首次默认使用本机 Ollama。运行 ollama list 查看模型。
-  --apply 用固定文本试连，成功后写入 .pbot/config.json，默认在会话启动时后台刷新。
-  --manual 只手动更新。pbot search index 立即创建或增量更新索引。
-  搜索 setup 这个词可用 pbot search --exact setup。
-  建索引会将文档和对话片段发给配置的服务。启用语义检索后，搜索也会发送查询。
-  --status 查看状态，--rebuild 重新构建，--clear 删除本工作区的索引缓存。
+语义检索配置（pbot search setup）
+  默认预览配置（不修改文件），首次默认使用本机 Ollama（可用 ollama list 查看模型）。
+  --url <地址>               OpenAI 兼容 embeddings 服务地址。
+  --model <名称>             嵌入模型名称。
+  --api-key-env <变量名>     凭据环境变量名（配置只保存变量名，不存明文）。
+  --manual                   仅手动更新索引（默认在会话启动时后台刷新）。
+  --apply                    测试连通后写入 .pbot/config.json。
 
---workspace <目录> 指定工作区（默认当前目录），--json 输出单行 JSON。`;
+语义索引管理（pbot search index）
+  无选项时创建或增量更新索引；索引缓存保存在本机缓存目录，不写入工作区。
+  --status                   查看索引状态和当前检索模式。
+  --rebuild                  忽略缓存重新构建索引。
+  --clear                    删除本工作区的索引缓存。
+  建索引会将文档和对话片段发给配置的嵌入服务；启用语义检索后，非 --exact 搜索也会发送查询。
+
+通用选项：--workspace <目录>（默认当前目录），--json（输出 JSON）。`;
 
 const searchOnlyFlags = new Set(["--scope", "--exact", "--path", "--host", "--from", "--to", "--session-offset", "--limit"]);
 
