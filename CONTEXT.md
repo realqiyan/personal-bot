@@ -14,7 +14,7 @@
 
 **对话消息归档**：宿主保存的主会话问答与已知原生分支顺序（`.pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml`，独立 `inputs` 和 `assistant` 字段），不含工具调用、推理与中间过程。
 
-**工作区搜索（`workspace_search`）**：统一检索工作区文档（自动适配 `qmd query`、`qmd search`、`rg` 与 Node 回退）和跨宿主对话消息归档，返回工作区相对路径、行号与片段，由模型直接读取源文件。
+**工作区搜索（`workspace_search`）**：统一检索工作区文档（本地词法与可选内置语义向量 RRF 融合）和跨宿主对话消息归档，按 `docs` 与 `conversations` 分组返回结果，由模型直接读取源文件或通过 `workspace_thread` 按分支回读。
 
 **能力提供方（provider）**：通过宿主原生 CLI 或 MCP 提供查询、计算或业务操作的外部系统；代码中的 `src/services/` 则是插件自身的业务服务。
 

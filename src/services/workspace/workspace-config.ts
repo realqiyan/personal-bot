@@ -22,11 +22,19 @@ import type {
 
 const featureKeys = Object.keys(workspaceFeatureDefaults) as WorkspaceFeature[];
 const legacyFeatureKeys = new Set(["history"]);
-const searchKeys = ["engine", "qmdIndex"] as const;
-const qmdIndexPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const searchKeys = ["engine", "embedding"] as const;
+const embeddingKeys = ["url", "model", "apiKey"] as const;
 
-function validQmdIndex(value: unknown): value is string {
-  return typeof value === "string" && qmdIndexPattern.test(value.trim());
+function validEmbeddingUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes("\0")) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function normalizeFeatures(raw: Record<string, unknown>): WorkspaceFeatures {
@@ -73,13 +81,25 @@ function config(value: unknown): Record<string, unknown> {
   }
   if (value.search !== undefined) {
     if (!object(value.search) || Object.keys(value.search).some(key => !(searchKeys as readonly string[]).includes(key))) {
-      throw new Error("search 必须是 JSON 对象，仅支持 engine、qmdIndex。");
+      throw new Error("search 必须是 JSON 对象，仅支持 engine、embedding。");
     }
     if (value.search.engine !== undefined && !isOneOf(value.search.engine, searchEngines)) {
-      throw new Error('search.engine 必须是 "auto"、"qmd" 或 "rg"。');
+      throw new Error('search.engine 必须是 "auto" 或 "lexical"。');
     }
-    if (value.search.qmdIndex !== undefined && !validQmdIndex(value.search.qmdIndex)) {
-      throw new Error("search.qmdIndex 必须是 1–64 字符的字母数字名称（可含 - 和 _，不能以 - 或 . 开头）。");
+    if (value.search.embedding !== undefined) {
+      const emb = value.search.embedding;
+      if (!object(emb) || Object.keys(emb).some(key => !(embeddingKeys as readonly string[]).includes(key))) {
+        throw new Error("search.embedding 必须是 JSON 对象，仅支持 url、model、apiKey。");
+      }
+      if (!validEmbeddingUrl(emb.url)) {
+        throw new Error("search.embedding.url 必须是有效的 http:// 或 https:// 地址。");
+      }
+      if (typeof emb.model !== "string" || !emb.model.trim() || emb.model.includes("\0")) {
+        throw new Error("search.embedding.model 必须是非空字符串。");
+      }
+      if (emb.apiKey !== undefined && (typeof emb.apiKey !== "string" || emb.apiKey.includes("\0"))) {
+        throw new Error("search.embedding.apiKey 必须是字符串。");
+      }
     }
   }
   return value;
@@ -114,9 +134,18 @@ export function workspaceSearchConfig(
   const raw: WorkspaceSearchConfig | undefined = configuration && "search" in configuration
     ? configuration.search
     : configuration as WorkspaceSearchConfig | undefined;
+  const emb = raw?.embedding;
   return {
     engine: raw?.engine ?? "auto",
-    ...(raw?.qmdIndex ? { qmdIndex: raw.qmdIndex.trim() } : {}),
+    ...(emb
+      ? {
+        embedding: {
+          url: emb.url.trim(),
+          model: emb.model.trim(),
+          ...(emb.apiKey !== undefined && emb.apiKey.trim() ? { apiKey: emb.apiKey.trim() } : {}),
+        },
+      }
+      : {}),
   };
 }
 
@@ -124,7 +153,7 @@ export function workspaceConfigPath(root: string): string {
   return join(root, ".pbot", "config.json");
 }
 
-/** Synchronous read of search settings; defaults to auto engine and default qmd index. */
+/** Synchronous read of search settings; defaults to auto engine with no remote embedding configured. */
 export function readWorkspaceSearchConfigSync(root: string): ResolvedWorkspaceSearchConfig {
   const path = workspaceConfigPath(root);
   let content: string;

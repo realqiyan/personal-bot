@@ -18,10 +18,10 @@ pbot search "评审决定" --json
 pbot search "Tailscale 出口节点" --scope docs --json
 pbot search "invalid_grant" --scope messages --exact --host dsh --limit 10 --json
 pbot message thread pi-18-01a28a1d --view user_only --json
-pbot message index --json
+pbot search index --json
 ```
 
-如需为历史对话启用语义混合检索（复用本机已配置的 `qmd` 与本地嵌入服务），可执行 `pbot message index` 在仓外受限目录增量构建隔离消息索引（不触碰仓库文件与正式文档 `qmd` 索引）；未构建索引时自动使用词法检索。构建后，新写入尚未同步的对话仍通过热尾实时补扫即时可见。可用 `pbot message index --status` 查看索引状态、`--rebuild` 重建、`--no-embed` 仅建 BM25，或 `--clear` 一键清理仓外缓存。
+如需为工作区文档和历史对话统一启用语义混合检索，在 `.pbot/config.json` 配置 `search.embedding`（支持 Ollama 或任意 OpenAI 兼容 `/v1/embeddings` 接口）后执行 `pbot search index` 在仓外受限目录增量构建向量索引（不触碰仓库文件，未改动分片按内容哈希直接复用向量）。未配置或未建索引时自动使用本地词法检索；构建后新修改或新增的文件与对话通过实时词法补查即时可见，已删除文件不会残留旧命中。可用 `pbot search index --status` 查看状态、`--rebuild` 重建，或 `--clear` 一键清理仓外缓存。
 
 | `workspace_search` 参数 | 说明 |
 | --- | --- |
@@ -30,10 +30,10 @@ pbot message index --json
 | `from`、`to` | 对话发生时间区间（含边界，ISO 日期或时间；纯日期按当天 UTC 零点计）。仅筛选历史对话，不过滤文档 |
 | `pathPrefix` / `--path` | 按工作区相对路径前缀筛选文档，如 `projects/` 或 `knowledge/` |
 | `host` | 按对话来源宿主筛选，如 `pi`、`antigravity`、`dsh`、`claude` |
-| `exact` / `--exact` | 默认 `false`（文档走 `qmd` 混合检索并自动降级，对话走中英文分词与角色加权检索）；`true` 时严格字面子串匹配 |
+| `exact` / `--exact` | 默认 `false`（中英文分词与角色加权词法检索，已建语义索引时自动与向量召回做 RRF 融合）；`true` 时严格字面子串匹配并跳过向量请求 |
 | `limit` | 每组返回上限（默认文档 8 条、对话 6 场，最多 50） |
 
-文档检索自动发现本机 `qmd` 配置中属于当前工作区根目录的集合，默认使用带 `lex:`/`vec:` 前缀与 `--no-rerank` 的 `qmd query`，不触发本地改写模型下载；当集合仅覆盖子目录时，并行对集合外文件（如根目录 `AGENTS.md`）做轻量 `rg` 补查并合并；`qmd` 不可用或未配置集合时自动降级到遵循 `.gitignore`/`.rgignore` 的 `rg` 与 Node 遍历。
+文档检索默认结合遵循 `.gitignore`/`.rgignore` 的 `rg`（缺失时自动降级 Node 遍历）与内置语义向量召回，通过倒数排名融合（RRF）排序；单次查询仅发起一次嵌入请求即可同时覆盖文档与历史对话。
 
 ## 按分支回读历史对话
 

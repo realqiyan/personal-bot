@@ -88,7 +88,10 @@ test("workspace acp configuration supports permission policies and built-in over
   for (const bad of [
     { enabled: true, acp: { codex: { permission: "invalid" } } },
     { enabled: true, acp: { codex: { permission: ["allow"] } } },
-    { enabled: true, search: { engine: ["rg"] } },
+    { enabled: true, search: { engine: ["lexical"] } },
+    { enabled: true, search: { engine: "unknown" } },
+    { enabled: true, search: { embedding: { url: "ftp://example.com", model: "m" } } },
+    { enabled: true, search: { embedding: { url: "http://127.0.0.1:11434/v1", model: "" } } },
     { enabled: true, acp: { codex: { args: ["--flag"] } } },
   ]) {
     await writeFile(path, JSON.stringify(bad));

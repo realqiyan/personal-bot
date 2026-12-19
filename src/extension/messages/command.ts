@@ -2,23 +2,20 @@ import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { inspectWorkspaceMessages, migrateWorkspaceMessages } from "../../services/messages/message-migrate.js";
 import {
-  clearWorkspaceMessageIndex,
-  inspectWorkspaceMessageIndex,
-  syncWorkspaceMessageIndex,
-} from "../../services/search/message-qmd-backend.js";
+  clearWorkspaceSearchIndex,
+  inspectWorkspaceSearchIndex,
+  syncWorkspaceSearchIndex,
+} from "../../services/search/semantic-index.js";
 import { executeSearch, executeThread } from "../../tools/search/actions.js";
 import { searchInput, threadInput } from "../../tools/search/contract.js";
 
-const usage = '用法：/pbot message status | migrate [--dry-run] | search [关键词] | thread <ID> | index [--status|--clear|--rebuild] [--no-embed] | {"query":…}';
+const usage = '用法：/pbot message status | migrate [--dry-run] | search [关键词] | thread <ID> | {"query":…}';
 
 export type ParsedMessageCommand =
   | { kind: "status" }
   | { kind: "migrate"; dryRun: boolean }
   | { kind: "search"; input: unknown }
-  | { kind: "thread"; input: unknown }
-  | { kind: "index"; mode: "status" }
-  | { kind: "index"; mode: "clear" }
-  | { kind: "index"; mode: "sync"; rebuild: boolean; embed: boolean };
+  | { kind: "thread"; input: unknown };
 
 function parseJsonObjectOrQuery(text: string): unknown {
   const trimmed = text.trim();
@@ -86,24 +83,6 @@ export function parseMessageCommand(input: string | readonly string[]): ParsedMe
   if (sub === "thread") {
     return { kind: "thread", input: parseJsonObjectOrThreadId(rest.join(" ")) };
   }
-  if (sub === "index") {
-    let status = false;
-    let clear = false;
-    let rebuild = false;
-    let noEmbed = false;
-    for (const token of rest) {
-      if (token === "--status") status = true;
-      else if (token === "--clear") clear = true;
-      else if (token === "--rebuild") rebuild = true;
-      else if (token === "--no-embed") noEmbed = true;
-      else throw new Error(usage);
-    }
-    requireThat([status, clear, rebuild].filter(Boolean).length <= 1, "index 的 --status、--clear、--rebuild 不能同时使用。");
-    if (status || clear) requireThat(!noEmbed, "index 的 --no-embed 不能与 --status 或 --clear 同时使用。");
-    if (status) return { kind: "index", mode: "status" };
-    if (clear) return { kind: "index", mode: "clear" };
-    return { kind: "index", mode: "sync", rebuild, embed: !noEmbed };
-  }
   throw new Error(usage);
 }
 
@@ -119,11 +98,8 @@ export async function runMessageCommand(
 ) {
   const { root } = workspace;
   signal.throwIfAborted();
+  requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
   const command = typeof argument === "string" ? parseMessageCommand(argument) : argument;
-  const allowWhenMessagesDisabled = command.kind === "index" && (command.mode === "status" || command.mode === "clear");
-  if (!allowWhenMessagesDisabled) {
-    requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
-  }
   switch (command.kind) {
     case "status":
       return inspectWorkspaceMessages(root);
@@ -133,12 +109,6 @@ export async function runMessageCommand(
       return executeSearch(root, { ...searchInput(command.input), scope: "messages" }, { includeMessages: true }, signal);
     case "thread":
       return executeThread(root, threadInput(command.input), signal);
-    case "index": {
-      if (command.mode === "status") return inspectWorkspaceMessageIndex(root);
-      if (command.mode === "clear") return clearWorkspaceMessageIndex(root);
-      requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
-      return syncWorkspaceMessageIndex(root, { rebuild: command.rebuild, embed: command.embed, signal });
-    }
   }
 }
 
@@ -149,6 +119,18 @@ export async function runSearchCommand(
 ) {
   const { root } = workspace;
   signal.throwIfAborted();
+  const trimmed = argument.trim();
+  if (trimmed === "index" || /^index\s+(?:--status|--clear|--rebuild)(?:\s+(?:--status|--clear|--rebuild))*$/u.test(trimmed)) {
+    const flags = trimmed.split(/\s+/).slice(1);
+    const status = flags.includes("--status");
+    const clear = flags.includes("--clear");
+    const rebuild = flags.includes("--rebuild");
+    requireThat([status, clear, rebuild].filter(Boolean).length <= 1, "index 的 --status、--clear、--rebuild 不能同时使用。");
+    if (status) return inspectWorkspaceSearchIndex(root);
+    if (clear) return clearWorkspaceSearchIndex(root);
+    requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
+    return syncWorkspaceSearchIndex(root, { includeMessages: workspace.features.messages, rebuild, signal });
+  }
   requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
   const rawInput = parseJsonObjectOrQuery(argument);
   return executeSearch(root, searchInput(rawInput), { includeMessages: workspace.features.messages }, signal);

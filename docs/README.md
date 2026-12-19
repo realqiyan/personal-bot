@@ -18,7 +18,7 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 | --- | --- |
 | [工作区配置](guides/workspace-configuration.md) | 共用 `.pbot/config.json` 启用规则、自定义 ACP Harness（含可选 `env`）与配置生效方式 |
 | [跨 Harness 专家调度](guides/cross-harness-workers.md) | 统一 MCP `worker_*` 工具集、与宿主原生 subagent 互补边界、ACP 生命周期与交互转发 |
-| [工作区搜索与消息归档](guides/messages.md) | 全宿主统一消息采集（YAML）、`workspace_search`（自动适配 `qmd`/`rg`）与旧归档迁移 |
+| [工作区搜索与消息归档](guides/messages.md) | 全宿主统一消息采集（YAML）、`workspace_search`（词法与可选内置语义混合检索）与旧归档迁移 |
 | [工具与执行能力](guides/capabilities.md) | 原生 CLI/MCP、工作区共享 MCP 与运行环境责任划分 |
 
 ## 架构与扩展设计（`docs/architecture/`）

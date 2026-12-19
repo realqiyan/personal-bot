@@ -11,7 +11,6 @@ const messageUsage = `用法：
   pbot message migrate [--dry-run]
   pbot message search [关键词] [--exact] [--host <来源>] [--from <时间>] [--to <时间>] [--limit N]
   pbot message thread <ID> [--view turns|user_only] [--branch N] [--before N] [--after N] [--from-turn N] [--limit N]
-  pbot message index [--status|--clear|--rebuild] [--no-embed]
 所有消息命令支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
 
 function parseMessageAction(args: string[]): ParsedMessageCommand {
@@ -73,28 +72,6 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
     return { kind: "thread", input };
   }
 
-  if (action === "index") {
-    const { values, positionals } = parseArgs({
-      args: rest,
-      allowPositionals: false,
-      options: {
-        status: boolean,
-        clear: boolean,
-        rebuild: boolean,
-        "no-embed": boolean,
-      },
-    });
-    requireThat(positionals.length === 0, messageUsage);
-    const modeCount = [values.status, values.clear, values.rebuild].filter(Boolean).length;
-    requireThat(modeCount <= 1, "pbot message index 的 --status、--clear、--rebuild 不能同时使用。");
-    if (values.status || values.clear) {
-      requireThat(!values["no-embed"], "pbot message index 的 --no-embed 仅用于同步或重建，不能与 --status 或 --clear 同时使用。");
-    }
-    if (values.status) return { kind: "index", mode: "status" };
-    if (values.clear) return { kind: "index", mode: "clear" };
-    return { kind: "index", mode: "sync", rebuild: values.rebuild === true, embed: values["no-embed"] !== true };
-  }
-
   return parseMessageCommand(args);
 }
 
@@ -105,23 +82,17 @@ export const messageCommand: CliCommand = {
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,
   supportsJsonFlag: true,
-  beforeUpdate(ctx, _root, configuration) {
+  beforeUpdate(_ctx, _root, configuration) {
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
-    const allowWhenMessagesDisabled = ctx.args[0] === "index" && (ctx.args.includes("--status") || ctx.args.includes("--clear"));
-    if (!allowWhenMessagesDisabled) {
-      requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
-    }
+    requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
   },
   async run(ctx) {
     const root = await resolveCliWorkspace(ctx.workspace, ctx.cwd);
     const configuration = await readWorkspaceConfig(root);
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
     requireThat((await stat(root)).isDirectory(), "工作区必须是目录。");
+    requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
     const command = parseMessageAction(ctx.args);
-    const allowWhenMessagesDisabled = command.kind === "index" && (command.mode === "status" || command.mode === "clear");
-    if (!allowWhenMessagesDisabled) {
-      requireThat(workspaceFeatures(configuration).messages, "当前工作区已停用消息归档功能（features.messages: false）。");
-    }
     const outcome = await withSignals(
       async controller => {
         const { runMessageCommand } = await import("../../messages/command.js");

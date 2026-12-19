@@ -22,7 +22,7 @@ export const threadLimits = {
   maxTurns: 100,
 } as const;
 
-export const searchEngineNames = ["qmd-query", "qmd-search", "rg", "lexical", "node"] as const;
+export const searchEngineNames = ["hybrid", "vector", "rg", "lexical", "node"] as const;
 export type SearchEngineName = typeof searchEngineNames[number];
 
 export const conversationHitSpeakers = ["user", "assistant", "both", "title"] as const;
@@ -49,7 +49,6 @@ export interface DocSearchHit {
   /** Filesystem last-modified timestamp (mtime). */
   updatedAt: string;
   score?: number;
-  collection?: string;
 }
 
 export interface ConversationExchangeHit {
@@ -175,6 +174,26 @@ export interface WorkspaceThreadResult {
   warnings: string[];
 }
 
+export interface VectorDocCandidate {
+  path: string;
+  line: number;
+  title: string;
+  score: number;
+}
+
+export interface VectorMessageCandidate {
+  archiveId: string;
+  exchangeId: string;
+  chunk: number;
+  score: number;
+}
+
+export interface SemanticQueryCandidates {
+  docs: VectorDocCandidate[];
+  messages: VectorMessageCandidate[];
+  warnings: string[];
+}
+
 /** Internal extension contracts for horizontally composable sources and vertically pluggable backends. */
 export interface SearchSourceContext {
   realRoot: string;
@@ -186,6 +205,7 @@ export interface SearchSourceContext {
   from?: string;
   to?: string;
   includeMessages: boolean;
+  semantic?: SemanticQueryCandidates;
   signal?: AbortSignal;
 }
 
@@ -215,6 +235,7 @@ export interface MessageSearchBackendRequest {
   host?: MessageHost;
   afterMs: number;
   beforeMs: number;
+  vectorCandidates?: readonly VectorMessageCandidate[];
   signal?: AbortSignal;
 }
 

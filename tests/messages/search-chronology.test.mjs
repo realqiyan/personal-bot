@@ -43,7 +43,7 @@ test("same-session reversal without old keywords surfaces via followUps and work
   t.after(() => rm(root, { recursive: true, force: true }));
 
   await mkdir(join(root, ".pbot"), { recursive: true });
-  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "rg" } }));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
 
   // Turn 1 proposes merging manuals; turns 2-4 pivot and reject without repeating "合并手册".
   const archive = saveSession(root, "pi", {
@@ -94,7 +94,7 @@ test("same-session reversal without old keywords surfaces via followUps and work
   assert.equal(conv.followUps[1].turn, 3);
   assert.ok(conv.followUps[1].preview.includes("分开独立维护"));
 
-  // Natural-language Chinese question also finds the discussion without qmd.
+  // Natural-language Chinese question also finds the discussion in pure lexical mode.
   const nlRes = await searchWorkspace(root, { query: "两个工具的手册应该怎么维护", scope: "messages" });
   assert.equal(nlRes.conversations.totalSessions, 1);
 
@@ -124,7 +124,7 @@ test("cross-host superseding, follow-up question without override, historical cu
 
   await mkdir(join(root, ".pbot"), { recursive: true });
   await mkdir(join(root, "providers"), { recursive: true });
-  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "rg" } }));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
   await writeFile(
     join(root, "providers/2026-01-01-manual-guide.md"),
     "# 独立手册规范\n\n两个工具的手册分别独立维护，不合并。\n",
@@ -264,7 +264,7 @@ test("multi-branch shared prefix never mixes sibling branches and long follow-up
   t.after(() => rm(root, { recursive: true, force: true }));
 
   await mkdir(join(root, ".pbot"), { recursive: true });
-  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "rg" } }));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
 
   const shared1 = {
     entryIds: ["s1"],
@@ -383,7 +383,7 @@ test("queryless docs listing ranks across more than 200 files by mtime rather th
 
   await mkdir(join(root, ".pbot"), { recursive: true });
   await mkdir(join(root, "docs"), { recursive: true });
-  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "rg" } }));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
 
   const { utimes } = await import("node:fs/promises");
   const older = new Date("2026-10-01T00:00:00.000Z");

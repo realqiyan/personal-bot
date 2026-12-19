@@ -11,11 +11,9 @@ import {
   type WorkspaceSearchResult,
   type WorkspaceSearchScope,
 } from "../../model/search.js";
-import { createConversationSearchSource } from "./conversation-search.js";
+import { conversationSearchSource } from "./conversation-search.js";
 import { docsSearchSource } from "./docs-search.js";
-import { qmdMessageBackend } from "./message-qmd-backend.js";
-
-export { discoverWorkspaceQmdCollections, sanitizeQmdLine } from "./docs-search.js";
+import { prepareWorkspaceVectorQuery } from "./semantic-index.js";
 
 function normalizePrefix(prefix?: string): string | undefined {
   if (!prefix) return undefined;
@@ -28,7 +26,7 @@ function normalizePrefix(prefix?: string): string | undefined {
 export interface SearchWorkspaceOptions {
   /** Whether `.pbot/messages/` is enabled for this workspace (matches `features.messages`). */
   includeMessages?: boolean;
-  /** Optional cancellation signal forwarded to external search subprocesses (`qmd`, `rg`). */
+  /** Optional cancellation signal forwarded to external search subprocesses and embedding requests. */
   signal?: AbortSignal;
 }
 
@@ -54,10 +52,8 @@ const emptyConversationsGroup = (): WorkspaceSearchConversationsGroup => ({
  * Create a unified workspace search facade that orchestrates independent source adapters in parallel.
  * New sources or pluggable backends can be composed here without coupling docs and conversation logic.
  */
-const defaultConversationSearchSource = createConversationSearchSource(qmdMessageBackend);
-
 export function createWorkspaceSearch(
-  sources: WorkspaceSearchSources = { docs: docsSearchSource, conversations: defaultConversationSearchSource },
+  sources: WorkspaceSearchSources = { docs: docsSearchSource, conversations: conversationSearchSource },
 ) {
   return async function runWorkspaceSearch(
     root: string,
@@ -102,6 +98,18 @@ export function createWorkspaceSearch(
       warnings.push("当前工作区已停用消息归档功能（features.messages: false）。");
     }
 
+    const semantic = trimmedQuery && !exact
+      ? await prepareWorkspaceVectorQuery(realRoot, trimmedQuery, {
+        wantDocs,
+        wantMessages,
+        ...(prefix ? { pathPrefix: prefix } : {}),
+        ...(signal ? { signal } : {}),
+      })
+      : undefined;
+    if (semantic?.warnings.length) {
+      warnings.push(...semantic.warnings);
+    }
+
     const baseContext: Omit<SearchSourceContext, "limit"> = {
       realRoot,
       query: trimmedQuery,
@@ -111,6 +119,7 @@ export function createWorkspaceSearch(
       ...(query.from ? { from: query.from } : {}),
       ...(query.to ? { to: query.to } : {}),
       includeMessages,
+      ...(semantic ? { semantic } : {}),
       ...(signal ? { signal } : {}),
     };
 

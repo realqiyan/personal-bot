@@ -31,7 +31,7 @@ pi
 
 已启用工作区向模型暴露：
 - **MCP 工具 `worker_*`**（`worker_create` / `worker_close` / `worker_send` / `worker_reply` / `worker_result` / `worker_discover`，在 `features.workers` 开启时通过 `pbot` MCP 服务自动注册，直连共享 `lib/extension/mcp.js`）：用于调度其他 ACP Harness，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
-- **原生工具 `workspace_search` 与 `workspace_thread`**：统一分组检索工作区文档（自动适配 `qmd query` / `qmd search` / `rg`）与跨宿主消息归档 YAML，并按真实分支回读历史对话，详见[搜索与消息归档](../guides/messages.md)。
+- **原生工具 `workspace_search` 与 `workspace_thread`**：统一分组检索工作区文档与跨宿主消息归档 YAML（本地词法检索 + 可选内置语义向量融合），并按真实分支回读历史对话，详见[搜索与消息归档](../guides/messages.md)。
 
 未启用或配置损坏时，Personal Bot 保持完全静默，不弹出启动通知、不注入提示词、不注册技能与工具，也不挂载 MCP 服务；需要核对状态时手动执行 `/pbot status` 或 `pbot status`。
 

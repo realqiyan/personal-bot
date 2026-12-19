@@ -158,19 +158,24 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 
 ## 工作区搜索配置（`search`）
 
-搜索配置决定工作区文档检索的引擎偏好与 `qmd` 索引名，可选且零配置开箱即用。
+搜索配置决定工作区文档与历史对话的检索引擎偏好及可选语义嵌入接口，零配置即可使用本地词法检索（`rg` / Node）。
 
 ```json
 {
   "enabled": true,
   "search": {
     "engine": "auto",
-    "qmdIndex": "index"
+    "embedding": {
+      "url": "http://127.0.0.1:11434/v1",
+      "model": "qwen3-embedding:4b",
+      "apiKey": "${OPENAI_API_KEY}"
+    }
   }
 }
 ```
 
-- `search.engine` 可选 `"auto"`（默认，工作区文档优先 `qmd query` 并自动降级 `qmd search` / `rg` / Node）、`"qmd"` 或 `"rg"`（跳过 `qmd` 直接用 `rg`）。`search.qmdIndex` 用于指定非默认 `qmd` 索引名。
+- `search.engine` 可选 `"auto"`（默认，已构建语义向量索引时自动将词法与向量候选经 RRF 融合，未建索引或服务不可用时透明回退词法检索）或 `"lexical"`（始终仅用本地词法检索，不发起嵌入请求）。
+- `search.embedding` 为可选的 OpenAI 兼容 `/v1/embeddings` 服务配置（`url`、`model` 及可选 `apiKey`，支持 `${ENV_VAR}` 展开）。配置后运行 `pbot search index` 在仓外受限目录构建工作区统一的增量向量索引，同时覆盖文档与 `.pbot/messages/` 对话。
 - 对话消息固定按 UTC 路径存入 `.pbot/messages/<yyyy>/<mm>/<宿主>-<dd>-<sessionId>.yaml`。已有旧版 `.pbot/history/raw/` 归档可手工执行 `pbot message migrate` 迁移，不会自动修改配置文件或静默迁移数据。
 
 ## 手工修改生效方式

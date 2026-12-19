@@ -199,7 +199,7 @@ test("workspace_search returns grouped docs and conversations, respects scope/ex
   await mkdir(join(root, ".pbot"), { recursive: true });
   await mkdir(join(root, "knowledge/options"), { recursive: true });
   await mkdir(join(root, "projects/alpha"), { recursive: true });
-  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "rg" } }));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
   await writeFile(join(root, "knowledge/options/wheel.md"), [
     "# Wheel 策略手册",
     "",

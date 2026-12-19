@@ -25,7 +25,6 @@ const docHitSchema = Type.Object({
   createdAt: Type.Optional(Type.String()),
   updatedAt: Type.String(),
   score: Type.Optional(Type.Number()),
-  collection: Type.Optional(Type.String()),
 });
 
 const exchangeHitSchema = Type.Object({

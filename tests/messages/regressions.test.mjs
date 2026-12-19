@@ -57,15 +57,21 @@ test("legacy 0.4.19 features.history config stays compatible and upgrades cleanl
   assert.equal("history" in saved.features, false);
   assert.equal(saved.features.messages, false);
 
-  // Invalid search.qmdIndex values (CLI flags or path traversal) are rejected.
-  for (const badIndex of ["--flag", "../etc/passwd", "bad/name", "name with space"]) {
+  // Invalid search.embedding configurations (non-HTTP URLs, empty model, bad apiKey) are rejected.
+  for (const badEmbedding of [
+    { url: "file:///etc/passwd", model: "test" },
+    { url: "not-a-url", model: "test" },
+    { url: "http://127.0.0.1:11434/v1", model: "   " },
+    { url: "http://127.0.0.1:11434/v1", model: "test", apiKey: 123 },
+    { url: "http://127.0.0.1:11434/v1", model: "test", extra: true },
+  ]) {
     await writeFile(join(root, ".pbot/config.json"), JSON.stringify({
       enabled: true,
-      search: { qmdIndex: badIndex },
+      search: { embedding: badEmbedding },
     }));
     const bad = await readWorkspaceConfig(root);
     assert.equal(bad.enabled, false);
-    assert.ok(bad.error?.includes("search.qmdIndex"), `expected qmdIndex error for ${badIndex}`);
+    assert.ok(bad.error?.includes("search.embedding"), `expected search.embedding error for ${JSON.stringify(badEmbedding)}`);
   }
 });
 
@@ -180,7 +186,7 @@ test("time range filtering excludes undated records, line lookup ignores message
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-query-edge-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, ".pbot"), { recursive: true });
-  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "rg" } }));
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "lexical" } }));
 
   const files = new MessageFiles(join(root, ".pbot/messages"), "pi");
   files.save(indexMessages({

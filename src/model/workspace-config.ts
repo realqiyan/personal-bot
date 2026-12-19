@@ -6,17 +6,26 @@ export type WorkspaceFeature = keyof typeof workspaceFeatureDefaults;
 export type WorkspaceFeatures = Partial<Record<WorkspaceFeature, boolean>>;
 export type ResolvedWorkspaceFeatures = Readonly<Record<WorkspaceFeature, boolean>>;
 
-export const searchEngines = ["auto", "qmd", "rg"] as const;
+export const searchEngines = ["auto", "lexical"] as const;
 export type SearchEnginePreference = typeof searchEngines[number];
+
+export interface WorkspaceEmbeddingConfig {
+  /** OpenAI-compatible embeddings API base URL (e.g. http://127.0.0.1:11434/v1). */
+  url: string;
+  /** Embedding model identifier (e.g. qwen3-embedding:4b). */
+  model: string;
+  /** Optional Bearer API key or ${ENV_VAR} template. */
+  apiKey?: string;
+}
 
 export interface WorkspaceSearchConfig {
   engine?: SearchEnginePreference;
-  qmdIndex?: string;
+  embedding?: WorkspaceEmbeddingConfig;
 }
 
 export interface ResolvedWorkspaceSearchConfig {
   readonly engine: SearchEnginePreference;
-  readonly qmdIndex?: string;
+  readonly embedding?: Readonly<WorkspaceEmbeddingConfig>;
 }
 
 export interface WorkspaceConfig {

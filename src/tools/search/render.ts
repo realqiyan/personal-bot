@@ -46,7 +46,6 @@ export function renderSearchMarkdown(result: WorkspaceSearchResult): string {
         const times: string[] = [];
         if (doc.createdAt) times.push(`创建 ${shortDate(doc.createdAt)}`);
         times.push(`更新 ${shortDate(doc.updatedAt)}`);
-        if (doc.collection) times.push(`集合 ${doc.collection}`);
         if (doc.score !== undefined) times.push(`相关度 ${doc.score}`);
         lines.push(`${index + 1}. **${doc.title}** — \`${loc}\`（${times.join(" · ")}）`);
         if (doc.snippet.trim()) {

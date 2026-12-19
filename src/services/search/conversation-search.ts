@@ -10,9 +10,11 @@ import type {
   MessageSearchBackend,
   MessageSearchBackendRequest,
   MessageSearchBackendResult,
+  SearchEngineName,
   SearchSourceAdapter,
   SearchSourceContext,
   SearchSourceOutput,
+  VectorMessageCandidate,
   WorkspaceSearchConversationsGroup,
 } from "../../model/search.js";
 import type { LocatedMessageArchive } from "../../storage/message-files.js";
@@ -23,6 +25,7 @@ import { analyzeLexicalQuery, scoreTextMatch, type LexicalQuery } from "./lexica
 
 const maxHitsPerConversation = 3;
 const maxInlineFollowUps = 5;
+const rrfK = 60;
 const workspaceMessagePath = (relPath: string) => `.pbot/messages/${relPath}`;
 
 /** Internal cache attached by search backends to avoid re-reading/re-parsing matched YAML files. */
@@ -327,7 +330,135 @@ export function scoreArchivesLexically(
   return { candidates, locatedByArchiveId };
 }
 
-/** Stage-1 baseline lexical backend: rg OR pre-filter + Intl.Segmenter tokenization + speaker-weighted scoring. */
+function inferVectorExchangeDetails(
+  titleLower: string,
+  exchange: MessageExchange,
+  lexical: LexicalQuery,
+): { speaker: ConversationHitSpeaker; matchedTokens: string[]; completionFactor: number } {
+  const userLower = exchange.inputs.join("\n").toLowerCase();
+  const asstLower = (exchange.assistant ?? "").toLowerCase();
+  const userTokens = lexical.terms.filter(term => userLower.includes(term.text)).map(term => term.text);
+  const asstTokens = lexical.terms.filter(term => asstLower.includes(term.text)).map(term => term.text);
+  const titleTokens = lexical.terms.filter(term => titleLower.includes(term.text)).map(term => term.text);
+  const matchedTokens = [...new Set([...userTokens, ...asstTokens, ...titleTokens])];
+
+  let speaker: ConversationHitSpeaker;
+  if (userTokens.length && asstTokens.length) speaker = "both";
+  else if (userTokens.length) speaker = "user";
+  else if (asstTokens.length) speaker = "assistant";
+  else if (titleTokens.length) speaker = "title";
+  else {
+    const hasUser = exchange.inputs.some(text => text.trim().length > 0);
+    const hasAsst = Boolean(exchange.assistant?.trim());
+    speaker = hasUser && hasAsst ? "both" : hasUser ? "user" : "assistant";
+  }
+
+  return {
+    speaker,
+    matchedTokens,
+    completionFactor: exchange.completed ? 1 : 0.85,
+  };
+}
+
+function fuseLexicalAndVectorMessages(
+  files: ReturnType<typeof workspaceMessageFiles>,
+  lexical: LexicalQuery,
+  lexicalCandidates: readonly MessageBackendCandidate[],
+  vectorCandidates: readonly VectorMessageCandidate[],
+  locatedByArchiveId: Map<string, LocatedMessageArchive>,
+  request: Pick<MessageSearchBackendRequest, "host" | "afterMs" | "beforeMs" | "signal">,
+): { candidates: MessageBackendCandidate[]; usedVector: boolean } {
+  // Validate vector candidates against current YAML archives, host filter, and [afterMs, beforeMs] cutoff.
+  const validVector: {
+    archiveId: string;
+    exchangeId: string;
+    score: number;
+    speaker: ConversationHitSpeaker;
+    matchedTokens: string[];
+    completionFactor: number;
+  }[] = [];
+  const seenVecPairs = new Set<string>();
+  const sortedVec = [...vectorCandidates].sort((a, b) => b.score - a.score || a.exchangeId.localeCompare(b.exchangeId));
+
+  for (const vec of sortedVec) {
+    request.signal?.throwIfAborted();
+    const pairKey = `${vec.archiveId}\0${vec.exchangeId}`;
+    if (seenVecPairs.has(pairKey)) continue;
+    seenVecPairs.add(pairKey);
+
+    let located = locatedByArchiveId.get(vec.archiveId);
+    if (!located) {
+      located = files.readWithPath(vec.archiveId);
+      if (!located) continue;
+      locatedByArchiveId.set(vec.archiveId, located);
+    }
+    const { archive } = located;
+    if (request.host && archive.host !== request.host) continue;
+    const exchange = archive.exchanges.find(item => item.id === vec.exchangeId);
+    if (!exchange || !inTimeRange(exchange.from, exchange.to, request.afterMs, request.beforeMs)) continue;
+
+    const details = inferVectorExchangeDetails(messageSessionTitle(archive).toLowerCase(), exchange, lexical);
+    validVector.push({
+      archiveId: vec.archiveId,
+      exchangeId: vec.exchangeId,
+      score: vec.score,
+      ...details,
+    });
+  }
+
+  if (!validVector.length) {
+    return { candidates: [...lexicalCandidates], usedVector: false };
+  }
+
+  // Deduplicate lexical candidates by (archiveId, exchangeId) before ranking for RRF.
+  const bestLex = new Map<string, MessageBackendCandidate>();
+  for (const item of lexicalCandidates) {
+    const key = `${item.archiveId}\0${item.exchangeId}`;
+    const prev = bestLex.get(key);
+    if (!prev || item.score > prev.score) bestLex.set(key, item);
+  }
+  const rankedLex = [...bestLex.values()].sort((a, b) => b.score - a.score || a.exchangeId.localeCompare(b.exchangeId));
+
+  const fused = new Map<string, { candidate: MessageBackendCandidate; rrf: number }>();
+
+  for (let i = 0; i < rankedLex.length; i++) {
+    const item = rankedLex[i]!;
+    const key = `${item.archiveId}\0${item.exchangeId}`;
+    fused.set(key, { candidate: item, rrf: 1.1 / (rrfK + i + 1) });
+  }
+
+  for (let i = 0; i < validVector.length; i++) {
+    const item = validVector[i]!;
+    const key = `${item.archiveId}\0${item.exchangeId}`;
+    const vecContrib = (1.0 / (rrfK + i + 1)) * item.completionFactor;
+    const existing = fused.get(key);
+    if (existing) {
+      existing.rrf += vecContrib;
+    } else {
+      fused.set(key, {
+        candidate: {
+          archiveId: item.archiveId,
+          exchangeId: item.exchangeId,
+          score: 0,
+          speaker: item.speaker,
+          matchedTokens: item.matchedTokens,
+        },
+        rrf: vecContrib,
+      });
+    }
+  }
+
+  const candidates = [...fused.values()]
+    .map(({ candidate, rrf }) => ({
+      ...candidate,
+      score: Number((rrf * 30).toFixed(4)),
+    }))
+    .sort((a, b) => b.score - a.score || a.exchangeId.localeCompare(b.exchangeId));
+
+  return { candidates, usedVector: true };
+}
+
+/** Unified conversation backend: rg OR pre-filter + speaker-weighted lexical scoring, fused via RRF with vector recall when available. */
 export const lexicalMessageBackend: MessageSearchBackend = {
   name: "lexical",
   async search(request: MessageSearchBackendRequest): Promise<MessageSearchBackendResult> {
@@ -343,10 +474,30 @@ export const lexicalMessageBackend: MessageSearchBackend = {
       : files.searchCandidateAnyWithPaths(lexical.prefilterTerms);
     warnings.push(...files.warnings);
 
-    const { candidates, locatedByArchiveId } = scoreArchivesLexically(prefiltered.items, request);
-    const engine = request.exact ? prefiltered.engine : prefiltered.engine === "rg" ? "lexical" : "node";
+    const { candidates: lexCandidates, locatedByArchiveId } = scoreArchivesLexically(prefiltered.items, request);
+    const lexicalEngine: SearchEngineName = request.exact ? prefiltered.engine : prefiltered.engine === "rg" ? "lexical" : "node";
+
+    let finalCandidates = lexCandidates;
+    let engine: SearchEngineName = lexicalEngine;
+
+    if (!request.exact && request.vectorCandidates && request.vectorCandidates.length > 0) {
+      const fused = fuseLexicalAndVectorMessages(
+        files,
+        lexical,
+        lexCandidates,
+        request.vectorCandidates,
+        locatedByArchiveId,
+        request,
+      );
+      warnings.push(...files.warnings);
+      if (fused.usedVector) {
+        finalCandidates = fused.candidates;
+        engine = lexCandidates.length > 0 ? "hybrid" : "vector";
+      }
+    }
+
     const result: MessageSearchBackendResult = {
-      candidates,
+      candidates: finalCandidates,
       engine,
       warnings: [...new Set(warnings)],
     };
@@ -535,6 +686,7 @@ export function createConversationSearchSource(
         ...(context.host ? { host: context.host } : {}),
         afterMs,
         beforeMs,
+        ...(context.semantic ? { vectorCandidates: context.semantic.messages } : {}),
         ...(context.signal ? { signal: context.signal } : {}),
       });
 
