@@ -153,7 +153,7 @@ export function resolveBranch(view: Timeline, anchor?: string, number?: number):
   if (number !== undefined) {
     const selected = view.branches[number - 1];
     requireThat(Number.isInteger(number) && selected, "没有指定分支，请核对时间范围和分支编号。");
-    requireThat(!anchor || selected.ids.includes(anchor), "指定的轮次不在该分支中。");
+    requireThat(!anchor || selected.ids.includes(anchor), "指定的轮次不在该分支中。请重新搜索并使用对应分支的 read 参数。");
     return selected;
   }
   const candidates = view.branches.filter(branch => !anchor || branch.ids.includes(anchor));

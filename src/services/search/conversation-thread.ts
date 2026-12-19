@@ -44,9 +44,9 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
   const anchor = parsed ? id : undefined;
   const anchored = !!anchor && query.fromTurn === undefined;
   if (anchored) {
-    requireThat(query.limit === undefined, "按轮次展开请用 before/after，分页请传 fromTurn 和 limit。");
+    requireThat(query.limit === undefined, "用轮次 ID 分页时请指定 fromTurn（CLI 用 --from-turn）。看前后文时请去掉 limit。");
   } else {
-    requireThat(query.before === undefined && query.after === undefined, "before/after 仅用于以轮次 ID 为锚点展开。");
+    requireThat(query.before === undefined && query.after === undefined, "看前后文请用轮次 ID 和 before、after。分页时请去掉 before、after。");
   }
 
   const files = workspaceMessageFiles(realpathSync(root));

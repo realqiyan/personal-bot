@@ -1,4 +1,4 @@
-import { fromDescription, fromTurnDescription, searchDescription, sessionOffsetDescription, threadDescription, toDescription } from "./descriptions.js";
+import { searchDescription, searchFields, threadDescription, threadFields } from "./descriptions.js";
 import * as Type from "../typebox.js";
 import { messageIdentifierPattern, requireThat } from "../../common/validation.js";
 import { schema } from "../../common/schema.js";
@@ -105,20 +105,20 @@ export const searchResultSchema = Type.Object({
 export { searchDescription, threadDescription };
 
 export const searchParameters = Type.Object({
-  query: nullable(Type.String({ description: "关键词或自然语言问题。省略时列出近期文档或最近会话概览。" })),
+  query: nullable(Type.String({ description: searchFields.query })),
   scope: nullable(Type.Union(searchScopes.map(v => Type.Literal(v)), {
-    description: "all（文档与对话）、docs（仅文档）、messages（仅对话）。默认 all，传单类筛选条件时自动收窄。",
+    description: searchFields.scope,
   })),
-  from: nullable(Type.String({ description: fromDescription })),
-  to: nullable(Type.String({ description: toDescription })),
-  pathPrefix: nullable(Type.String({ description: "按工作区相对路径前缀筛选文档，如 projects/ 或 areas/。" })),
-  host: nullable(Type.String({ pattern: messageIdentifierPattern.source, description: "按对话来源宿主筛选，如 pi、antigravity、dsh、claude，省略查全部。" })),
-  exact: nullable(Type.Boolean({ description: "默认 false（智能混合与分词检索）；true 时执行严格字面子串匹配（不区分大小写）。" })),
-  sessionOffset: nullable(Type.Integer({ minimum: 0, description: sessionOffsetDescription })),
+  from: nullable(Type.String({ description: searchFields.from })),
+  to: nullable(Type.String({ description: searchFields.to })),
+  pathPrefix: nullable(Type.String({ description: searchFields.pathPrefix })),
+  host: nullable(Type.String({ pattern: messageIdentifierPattern.source, description: searchFields.host })),
+  exact: nullable(Type.Boolean({ description: searchFields.exact })),
+  sessionOffset: nullable(Type.Integer({ minimum: 0, description: searchFields.sessionOffset })),
   limit: nullable(Type.Integer({
     minimum: 1,
     maximum: searchGroupLimits.max,
-    description: `每组最大条数（默认 docs ${searchGroupLimits.docsDefault}、conversations ${searchGroupLimits.conversationsDefault}，上限 ${searchGroupLimits.max}）。`,
+    description: searchFields.limit,
   })),
 }, { additionalProperties: false });
 
@@ -177,28 +177,28 @@ export const threadResultSchema = Type.Object({
 });
 
 export const threadParameters = Type.Object({
-  id: Type.String({ minLength: 1, description: "会话 ID（archiveId）或命中轮次 ID（exchangeId），从 workspace_search 结果获取。" }),
-  from: nullable(Type.String({ description: fromDescription })),
-  to: nullable(Type.String({ description: toDescription })),
+  id: Type.String({ minLength: 1, description: threadFields.id }),
+  from: nullable(Type.String({ description: threadFields.from })),
+  to: nullable(Type.String({ description: threadFields.to })),
   view: nullable(Type.Union(threadViews.map(v => Type.Literal(v)), {
-    description: "turns（默认，返回完整问答）或 user_only（仅返回用户发言轨迹，适合快速扫读长会话反转）。",
+    description: threadFields.view,
   })),
-  branch: nullable(Type.Integer({ minimum: 1, description: "多分支对话的 1-based 分支序号，省略时默认选最新活动分支。" })),
+  branch: nullable(Type.Integer({ minimum: 1, description: threadFields.branch })),
   before: nullable(Type.Integer({
     minimum: 0,
     maximum: threadLimits.maxBefore,
-    description: `以 exchangeId 为锚点时向前包含的轮数，默认 ${threadLimits.defaultBefore}。`,
+    description: threadFields.before,
   })),
   after: nullable(Type.Integer({
     minimum: 0,
     maximum: threadLimits.maxAfter,
-    description: `以 exchangeId 为锚点时向后包含的轮数，默认 ${threadLimits.defaultAfter}。`,
+    description: threadFields.after,
   })),
-  fromTurn: nullable(Type.Integer({ minimum: 1, description: fromTurnDescription })),
+  fromTurn: nullable(Type.Integer({ minimum: 1, description: threadFields.fromTurn })),
   limit: nullable(Type.Integer({
     minimum: 1,
     maximum: threadLimits.maxTurns,
-    description: `分页读取的返回轮数（turns 默认 ${threadLimits.defaultTurns}，user_only 默认 ${threadLimits.defaultUserOnlyTurns}）。`,
+    description: threadFields.limit,
   })),
 }, { additionalProperties: false });
 

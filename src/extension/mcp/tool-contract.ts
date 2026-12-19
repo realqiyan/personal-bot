@@ -1,4 +1,4 @@
-import { fromDescription, fromTurnDescription, searchDescription, sessionOffsetDescription, threadDescription, toDescription } from "../../tools/search/descriptions.js";
+import { searchDescription, searchFields, threadDescription, threadFields } from "../../tools/search/descriptions.js";
 import { object } from "../../common/json.js";
 import { messageIdentifierPattern, requireThat } from "../../common/validation.js";
 import { inspectAcpBackends } from "../../integrations/acp/launch.js";
@@ -294,40 +294,40 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
       properties: {
         query: {
           type: "string",
-          description: "关键词或自然语言问题。省略时列出近期文档或最近会话概览。",
+          description: searchFields.query,
         },
         scope: {
           type: "string",
           enum: [...searchScopes],
-          description: "all（文档与对话）、docs（仅文档）、messages（仅对话）。默认 all，传单类筛选条件时自动收窄。",
+          description: searchFields.scope,
         },
         from: {
           type: "string",
-          description: fromDescription,
+          description: searchFields.from,
         },
         to: {
           type: "string",
-          description: toDescription,
+          description: searchFields.to,
         },
         pathPrefix: {
           type: "string",
-          description: "按工作区相对路径前缀筛选文档，如 projects/ 或 areas/。",
+          description: searchFields.pathPrefix,
         },
         host: {
           type: "string",
           pattern: messageIdentifierPattern.source,
-          description: "按对话来源宿主筛选，如 pi、antigravity、dsh、claude，省略查全部。",
+          description: searchFields.host,
         },
         exact: {
           type: "boolean",
-          description: "默认 false（智能混合与分词检索）；true 时执行严格字面子串匹配（不区分大小写）。",
+          description: searchFields.exact,
         },
-        sessionOffset: { type: "integer", minimum: 0, description: sessionOffsetDescription },
+        sessionOffset: { type: "integer", minimum: 0, description: searchFields.sessionOffset },
         limit: {
           type: "integer",
           minimum: 1,
           maximum: searchGroupLimits.max,
-          description: `每组最大条数（默认 docs ${searchGroupLimits.docsDefault}、conversations ${searchGroupLimits.conversationsDefault}，上限 ${searchGroupLimits.max}）。`,
+          description: searchFields.limit,
         },
         workspace,
       },
@@ -351,42 +351,42 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
         id: {
           type: "string",
           minLength: 1,
-          description: "会话 ID（archiveId）或命中轮次 ID（exchangeId），从 workspace_search 结果获取。",
+          description: threadFields.id,
         },
-        from: { type: "string", description: fromDescription },
-        to: { type: "string", description: toDescription },
+        from: { type: "string", description: threadFields.from },
+        to: { type: "string", description: threadFields.to },
         view: {
           type: "string",
           enum: [...threadViews],
-          description: "turns（默认，返回完整问答）或 user_only（仅返回用户发言轨迹，适合快速扫读长会话反转）。",
+          description: threadFields.view,
         },
         branch: {
           type: "integer",
           minimum: 1,
-          description: "多分支对话的 1-based 分支序号，省略时默认选最新活动分支。",
+          description: threadFields.branch,
         },
         before: {
           type: "integer",
           minimum: 0,
           maximum: threadLimits.maxBefore,
-          description: `以 exchangeId 为锚点时向前包含的轮数，默认 ${threadLimits.defaultBefore}。`,
+          description: threadFields.before,
         },
         after: {
           type: "integer",
           minimum: 0,
           maximum: threadLimits.maxAfter,
-          description: `以 exchangeId 为锚点时向后包含的轮数，默认 ${threadLimits.defaultAfter}。`,
+          description: threadFields.after,
         },
         fromTurn: {
           type: "integer",
           minimum: 1,
-          description: fromTurnDescription,
+          description: threadFields.fromTurn,
         },
         limit: {
           type: "integer",
           minimum: 1,
           maximum: threadLimits.maxTurns,
-          description: `分页读取的返回轮数（turns 默认 ${threadLimits.defaultTurns}，user_only 默认 ${threadLimits.defaultUserOnlyTurns}）。`,
+          description: threadFields.limit,
         },
         workspace,
       },

@@ -18,8 +18,8 @@ const workerCapabilityInstruction =
 
 const workspaceMcpCapabilityInstruction = "使用工作区共享的 MCP 工具。";
 
-const searchDocsOnlyCapabilityInstruction = "查找工作区资料时，使用 workspace_search。";
-const searchCapabilityInstruction = "查找工作区资料或往期跨宿主对话时，使用 workspace_search；需要沿真实分支核验对话后续演进时，使用 workspace_thread。";
+const searchDocsOnlyCapabilityInstruction = "可查阅工作区文档。";
+const searchCapabilityInstruction = "查证以往的工作时，可查阅工作区文档和跨宿主对话。";
 
 export function buildMcpInstructions(options: { workers?: boolean; workspaceMcp: boolean; search: boolean; messages?: boolean }): string {
   const parts = options.workers === false ? [] : [workerCapabilityInstruction];

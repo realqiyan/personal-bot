@@ -1,17 +1,36 @@
 import { stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { threadLimits } from "../../../model/search.js";
 import { requireThat } from "../../../common/validation.js";
 import { parseMessageCommand, type ParsedMessageCommand } from "../../messages/command.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { printJson, requireNonNegativeInt, resolveCliWorkspace, withSignals } from "../args.js";
 import type { CliCommand } from "../types.js";
 
-const messageUsage = `用法：
+const messageUsage = `用法
   pbot message status
   pbot message migrate [--dry-run]
-  pbot message search [关键词] [--exact] [--host <来源>] [--from <时间>] [--to <时间>] [--session-offset N] [--limit N]
-  pbot message thread <ID> [--from <时间>] [--to <时间>] [--view turns|user_only] [--branch N] [--before N] [--after N] [--from-turn N] [--limit N]
-所有消息命令支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
+  pbot message search [关键词或问题] [--exact] [--host <宿主>] [--from <时间>] [--to <时间>]
+                      [--session-offset N] [--limit N]
+  pbot message thread <会话或轮次 ID> [选项]
+
+查找对话
+  pbot message search 只查历史对话。筛选和翻页见 pbot help search。
+
+回读一条分支
+  分页      --from-turn N 指定起始轮次。会话 ID 默认从第 1 轮开始，轮次 ID 分页须传此项。
+            --limit N 每页上限（1–${threadLimits.maxTurns}），默认问答 ${threadLimits.defaultTurns} 轮、仅用户输入 ${threadLimits.defaultUserOnlyTurns} 轮。
+  看前后文  用命中轮次的 ID，配合 --before N 和 --after N，默认读前 ${threadLimits.defaultBefore} 轮、后 ${threadLimits.defaultAfter} 轮。
+  --view turns|user_only     看问答或只看用户输入，默认 turns。
+  --branch N                 选择分支，从 1 起。省略时选最近活跃的匹配分支。
+  --from <时间> --to <时间>  限定时间范围，轮次在该范围内从 1 起算。
+
+按搜索结果的 read 或上页的 next 续读时，保留分支和时间范围，将 fromTurn 写成 --from-turn。
+示例（将 ID 换成搜索结果中的值）
+  pbot message thread pi-19-example --view user_only --from-turn 4 --limit 5
+  pbot message thread pi-19-example:0:e7 --before 2 --after 3
+
+--workspace <目录> 指定工作区（默认当前目录），--json 输出单行 JSON。`;
 
 function parseMessageAction(args: string[]): ParsedMessageCommand {
   const [action, ...rest] = args;
@@ -82,7 +101,7 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
 
 export const messageCommand: CliCommand = {
   name: "message",
-  summary: "管理、检索与按分支回读跨宿主工作区对话消息（.pbot/messages/）",
+  summary: "查找和回读历史对话，管理消息归档",
   usage: messageUsage,
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,

@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { searchGroupLimits } from "../../../model/search.js";
 import { requireThat } from "../../../common/validation.js";
 import {
   clearWorkspaceSearchIndex,
@@ -12,10 +13,32 @@ import { searchInput } from "../../../tools/search/contract.js";
 import { printJson, requireNonNegativeInt, resolveCliWorkspace, withSignals } from "../args.js";
 import type { CliCommand } from "../types.js";
 
-const searchUsage = `用法：
-  pbot search [关键词] [--scope all|docs|messages] [--exact] [--path <前缀>] [--host <来源>] [--from <时间>] [--to <时间>] [--session-offset N] [--limit N]
-  pbot search index [--status|--clear|--rebuild]
-支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
+const searchUsage = `用法
+  pbot search [关键词或问题] [选项]
+  pbot search index [--status | --rebuild | --clear]
+
+查找文档和历史对话
+  --scope all|docs|messages  查两者、只查文档或只查对话。默认随筛选条件收窄。
+  --path <路径>              限定文档的相对路径，如 projects/。
+  --host <宿主>              限定对话来源，如 codex 或 pi。
+  --from <时间> --to <时间>  对话起止时间，含边界，可单独使用。纯日期按 UTC 零点计。
+  --exact                    在本地按字面子串匹配，忽略大小写。
+  --limit N                  每组最多 N 条（1–${searchGroupLimits.max}），默认 ${searchGroupLimits.docsDefault} 篇文档、${searchGroupLimits.conversationsDefault} 场会话。
+  --session-offset N         翻到下一批会话，保留查询条件，N 填 nextSessionOffset。
+
+省略关键词时，用 --scope docs 浏览近期文档，--scope messages 浏览最近会话。
+文档按路径查看，对话回读见 pbot help message。
+  pbot search "invalid_grant" --path projects/ --exact
+  pbot search "发布计划" --to 2026-12-19T10:45:00+08:00
+  pbot search --exact index
+
+语义索引
+  在 .pbot/config.json 的 search.embedding 中设置 url 和 model，按需设置 apiKey。
+  用 pbot search index 创建或更新索引，search.engine 使用默认值 auto。
+  建索引会将文档和对话片段发给配置的服务。启用语义检索后，搜索也会发送查询。
+  --status 查看状态，--rebuild 重新构建，--clear 删除本工作区的索引缓存。
+
+--workspace <目录> 指定工作区（默认当前目录），--json 输出单行 JSON。`;
 
 const searchOnlyFlags = new Set(["--scope", "--exact", "--path", "--host", "--from", "--to", "--session-offset", "--limit"]);
 
@@ -87,7 +110,7 @@ function parseSearchCliArgs(args: string[]): ParsedSearchCli {
 
 export const searchCommand: CliCommand = {
   name: "search",
-  summary: "搜索工作区文档和跨宿主对话消息，或维护语义向量索引",
+  summary: "查找工作区文档和历史对话，管理语义索引",
   usage: searchUsage,
   updatePolicy: "workspace",
   supportsWorkspaceFlag: true,

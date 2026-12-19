@@ -4,13 +4,19 @@
 
 `features.messages: false` 停用消息采集和对话检索，仍可查文档。`features.search: false` 停用搜索和回读，消息采集由 `features.messages` 独立控制。[工作区配置](workspace-configuration.md)
 
-## 从命中查看上下文
+## 从搜索结果查到原话
 
-例如，用户先提出用 Orion 合并两份手册，稍后说“先停一下”，又问起 Orion。搜索 `Orion` 时，命中附近没有重复这个名称的发言也可能出现在摘要中。查看这些发言可以帮助判断暂停的对象和范围。
+`workspace_search` 分组返回文档和历史对话。文档按路径和行号打开原文。对话按会话和分支展示，`speaker` 标记命中字段，没有该标记的轮次是附近的上下文。`completed` 表示这轮问答是否完成。
 
-1. 在 `conversations.items[].timelines` 中按分支顺序读。`speaker` 标记命中字段，没有这个字段的轮次提供上下文。`completed` 表示该轮问答是否完成。
-2. 将 `read` 传给 `workspace_thread` 回读问答。要补看某个 `gaps` 区间，把 `fromTurn` 设为该区间的起始轮次。只需浏览用户发言时，设 `view: "user_only"`。
-3. 如果其他会话改用了不同的称呼，可以从原文选取“手册”等主题词再次搜索，或省略关键词按时间浏览。回顾过去时用 `to` 限定对话。文档展示当前内容，文件修改时间不能说明某项决定何时生效。
+例如，用户提出用 Orion 合并手册，随后说“先停一下”，后来又问起 Orion。搜索 `Orion` 时，结合前后发言核对暂停的对象和范围。要找其他会话里的后续讨论，可以改搜“手册”，或省略关键词按时间浏览。
+
+| 想查看的内容 | MCP 调用方法 |
+| --- | --- |
+| 最近的文档或会话 | 调用 `workspace_search`，只传 `{"scope":"docs"}` 或 `{"scope":"messages"}` |
+| 下一批匹配会话 | 保留原来的搜索参数，把 `nextSessionOffset` 的值填入 `sessionOffset` |
+| 某条分支的问答 | 把该分支的 `read` 对象直接作为 `workspace_thread` 的参数，续读时改用返回的 `next` 对象 |
+| `gaps` 中省略的第 4 至 7 轮 | 在该分支的 `read` 参数中设置 `fromTurn: 4` 和 `limit: 4`。只看用户发言时加 `view: "user_only"` |
+| 某次命中的前后文 | 用那一轮的 `id`，保留原分支和时间范围。用 `before`、`after` 指定前后轮数，省略 `fromTurn` 和 `limit` |
 
 ## 搜索工作区文档与对话
 
@@ -18,34 +24,37 @@
 
 ```sh
 pbot search "Orion" --json
+pbot search --scope docs --json
 pbot search "Orion" --to 2026-12-19T10:45:00+08:00 --json
 pbot search --from 2026-12-19T10:30:00+08:00 --to 2026-12-19T12:00:00+08:00 --json
 pbot search "出口节点" --scope docs --path projects/ --json
 pbot search "invalid_grant" --scope messages --host dsh --exact --json
 ```
 
+搜索字面词 `index` 时用 `pbot search --exact index`。单独执行 `pbot search index` 会创建或更新语义索引。
+
 | `workspace_search` 参数 | 说明 |
 | --- | --- |
-| `query` | 关键词或自然语言问题。省略时浏览最近会话，指定 `scope: "docs"` 可浏览近期文档 |
-| `scope` | `all`、`docs` 或 `messages`。默认 `all`，只传文档或对话筛选条件时自动收窄 |
-| `from`、`to` | 对话事件时间范围，含边界。建议使用带时区的 ISO 时间，纯日期按当天 UTC 零点计 |
+| `query` | 关键词或自然语言问题。省略可浏览近期内容 |
+| `scope` | `docs` 查文档，`messages` 查对话。省略时按筛选条件选择。无筛选时，有关键词默认查两类（`all`），无关键词默认列最近会话 |
+| `from`、`to` | 对话起止时间，含边界。建议用带时区的 ISO 时间，纯日期按当天 UTC 零点计。文档始终显示当前内容 |
 | `pathPrefix` / `--path` | 按工作区相对路径前缀筛选文档 |
 | `host` | 按来源宿主筛选对话，例如 `pi`、`dsh`、`codex` |
 | `exact` / `--exact` | 按字面子串匹配，忽略大小写，跳过向量请求。对话中分别匹配每次输入、回复或标题 |
-| `limit` | 每组最大条数，默认文档 8 条、对话 6 场，最多 50 |
-| `sessionOffset` / `--session-offset` | 仅翻对话页，保留原查询条件并传入 `conversations.nextSessionOffset` |
+| `limit` | 每组最大条数，默认 8 篇文档、6 场会话，最多 50 |
+| `sessionOffset` / `--session-offset` | 会话搜索的起始偏移量，默认 0 |
 
 `summary` 列出查询范围、使用的引擎与诊断。`docs` 提供相对路径、行号、片段和文件系统时间，用宿主的读文件工具查看原文。`conversations` 按会话聚合，每条时间线按分支顺序列出轮次。会话起止时间覆盖当前时间窗内的可见活动。默认检索兼顾相关性和最近的用户命中，页内按命中时间倒序排列。
 
-`conversations.truncated` 表示还有未展示的会话、分支、命中、轮次或被截短的片段。每场会话的 `matchedTurns` 和 `omittedMatches` 分别给出命中轮数和未展示的命中数。即使摘要没有截断，它也只覆盖召回的内容。
+`conversations.truncated` 表示还有未展示的会话、分支、命中、轮次或被截短的片段。每场会话的 `matchedTurns` 和 `omittedMatches` 分别给出命中轮数和未展示的命中数。只有返回 `nextSessionOffset` 时才有下一批会话。
 
 ## 按分支回读
 
-`workspace_thread` 接受搜索结果中的 `read` 或上页的 `next`。两者都保留原时间窗和分支定位信息。若分支变化导致定位失效，请重新搜索。终端使用 `pbot message thread`，将 ID 换成实际返回值。
+在终端使用 `pbot message thread`，把以下示例中的会话 ID 或轮次 ID 换成搜索结果中的值。按 `read` 或 `next` 回读时，`id` 放在命令后，`fromTurn` 对应 `--from-turn`，其他字段使用同名选项。保留原来的分支和时间范围。若分支变化导致定位失效，请重新搜索。
 
 ```sh
-pbot message thread pi-19-example --view user_only --branch 1 --from-turn 1 --json
-pbot message thread pi-19-example --to 2026-12-19T10:45:00+08:00 --json
+pbot message thread pi-19-example --branch 1 --from-turn 4 --limit 4 --view user_only --json
+pbot message thread pi-19-example:0:e7 --before 2 --after 3 --to 2026-12-19T10:45:00+08:00 --json
 ```
 
 | 参数 | 说明 |

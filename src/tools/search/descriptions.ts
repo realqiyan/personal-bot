@@ -1,11 +1,37 @@
+import { searchGroupLimits, threadLimits } from "../../model/search.js";
+
 /** Shared by native tools and the dependency-free stdio bridge. */
 export function searchDescription(includeMessages: boolean): string {
-  if (!includeMessages) return "检索工作区文档，返回路径、行号和匹配片段。";
-  return "检索文档和历史对话。timelines 按分支展示命中和附近上下文，gaps 标出省略轮次。需要原文时将 read 传给 workspace_thread。可更换关键词或按时间浏览其他会话。";
+  if (!includeMessages) return "当前只查工作区文档。省略关键词可浏览近期文档，按路径查看原文。";
+  return "有关键词时默认查文档和历史对话，无关键词时默认浏览最近会话。文档按路径查看，对话命中附同分支上下文。时间筛选只影响对话。";
 }
+
 export const threadDescription =
-  "按真实分支回读历史对话。可直接传搜索结果的 read 或上页的 next，保持时间窗和分支。轮次 ID 默认展开前 1 后 6 轮，fromTurn 改为分页。user_only 仅看用户输入，turns 可核对问答原文。";
-export const fromDescription = "对话事件起点（含），ISO 日期或时间，仅作用于对话。";
-export const toDescription = "对话事件截止点（含），ISO 日期或时间，纯日期按 UTC 零点计。文档为当前版本。";
-export const fromTurnDescription = "时间窗内从 1 开始的分支轮次。传入时按页读取，可用轮次 ID 定位分支。";
-export const sessionOffsetDescription = "对话分页起点，续页传 nextSessionOffset 并保留查询条件。";
+  "回读一条对话分支。将 workspace_search 中该分支的 read 对象直接作为参数，续读用上页的 next。";
+
+const timeFields = {
+  from: "起始时间（含），用 ISO 日期或带时区的时间。",
+  to: "截止时间（含）。纯日期按 UTC 零点计。",
+};
+
+export const searchFields = {
+  query: "关键词或自然语言问题。",
+  scope: "docs 查文档，messages 查对话，all 查两者。只传一类筛选条件时自动选该类。",
+  ...timeFields,
+  pathPrefix: "文档相对工作区的路径，如 projects/。",
+  host: "对话来源，如 codex 或 pi。省略查全部宿主。",
+  exact: "true 仅在本地按字面子串查找，忽略大小写。默认按相关性搜索，启用语义检索时会将查询发给配置的服务。",
+  sessionOffset: "翻到下一批会话时保留查询条件，填上次返回的 nextSessionOffset。",
+  limit: `每组上限，默认 ${searchGroupLimits.docsDefault} 篇文档、${searchGroupLimits.conversationsDefault} 场会话。`,
+};
+
+export const threadFields = {
+  id: "会话 ID 默认分页。轮次 ID 默认看前后文，加 fromTurn 改为分页。",
+  ...timeFields,
+  view: "turns 看问答（默认），user_only 只看用户输入。",
+  branch: "分支号从 1 起。默认选包含指定轮次的最近活跃分支。",
+  before: `向前读几轮，默认 ${threadLimits.defaultBefore}。`,
+  after: `向后读几轮，默认 ${threadLimits.defaultAfter}。`,
+  fromTurn: "分页起始轮次，在所选时间范围内从 1 起算。补读 gaps 时填省略段的起始轮次。",
+  limit: `每页轮数上限，turns 默认 ${threadLimits.defaultTurns}，user_only 默认 ${threadLimits.defaultUserOnlyTurns}。`,
+};
