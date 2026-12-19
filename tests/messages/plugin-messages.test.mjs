@@ -180,7 +180,10 @@ test("Claude and Antigravity hooks record structured YAML messages and MCP works
   const yamlContent = await readFile(join(workspace, agyHit.data.conversations.items[0].path), "utf8");
   assert.ok(yamlContent.includes("Antigravity 完整答复 4"));
 
-  const agyThread = await mcp.call("workspace_thread", { workspace, id: agyHit.data.conversations.items[0].hits[0].id });
+  const timeline = agyHit.data.conversations.items[0].timelines[0];
+  const hit = timeline.turns.find(turn => turn.speaker && turn.snippet.includes("Antigravity 完整答复 4"));
+  assert.ok(hit);
+  const agyThread = await mcp.call("workspace_thread", { workspace, id: hit.id });
   assert.equal(agyThread.isError, false, agyThread.text);
   assert.equal(agyThread.data.id, agyHit.data.conversations.items[0].id);
   assert.ok(agyThread.data.turns.some(turn => turn.isAnchor && turn.assistant?.includes("Antigravity 完整答复 4")));

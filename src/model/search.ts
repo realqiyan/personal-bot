@@ -1,4 +1,4 @@
-import type { MessageHost } from "./message.js";
+import type { MessageArchive, MessageHost } from "./message.js";
 
 export const searchScopes = ["all", "docs", "messages"] as const;
 export type WorkspaceSearchScope = typeof searchScopes[number];
@@ -25,7 +25,7 @@ export const threadLimits = {
 export const searchEngineNames = ["hybrid", "vector", "rg", "lexical", "node"] as const;
 export type SearchEngineName = typeof searchEngineNames[number];
 
-export const conversationHitSpeakers = ["user", "assistant", "both", "title"] as const;
+export const conversationHitSpeakers = ["user", "assistant", "both", "title", "semantic"] as const;
 export type ConversationHitSpeaker = typeof conversationHitSpeakers[number];
 
 export interface WorkspaceSearchQuery {
@@ -37,6 +37,7 @@ export interface WorkspaceSearchQuery {
   host?: MessageHost;
   exact?: boolean;
   limit?: number;
+  sessionOffset?: number;
 }
 
 export interface DocSearchHit {
@@ -51,24 +52,25 @@ export interface DocSearchHit {
   score?: number;
 }
 
-export interface ConversationExchangeHit {
+/** A missing speaker marks surrounding context, not a query match. */
+export interface TimelinePreview {
   id: string;
   turn: number;
-  branchTurns: number;
-  subsequentTurns: number;
-  forkBranches?: number;
-  time: string;
-  speaker: ConversationHitSpeaker;
+  from: string;
+  to: string;
+  speaker?: ConversationHitSpeaker;
   completed: boolean;
   line?: number;
   snippet: string;
+  truncated: boolean;
 }
 
-export interface ConversationFollowUp {
-  id: string;
-  turn: number;
-  time: string;
-  preview: string;
+export interface ConversationTimeline {
+  branch: number;
+  branchTurns: number;
+  turns: TimelinePreview[];
+  gaps: { fromTurn: number; toTurn: number }[];
+  read: WorkspaceThreadQuery;
 }
 
 export interface ConversationSearchHit {
@@ -78,12 +80,11 @@ export interface ConversationSearchHit {
   title: string;
   from: string;
   to: string;
-  turns: number;
   branches: number;
-  completed: boolean;
   score?: number;
-  hits: ConversationExchangeHit[];
-  followUps?: ConversationFollowUp[];
+  matchedTurns: number;
+  omittedMatches: number;
+  timelines: ConversationTimeline[];
 }
 
 export interface WorkspaceSearchDocsGroup {
@@ -94,6 +95,7 @@ export interface WorkspaceSearchDocsGroup {
 
 export interface WorkspaceSearchConversationsGroup {
   totalSessions: number;
+  nextSessionOffset?: number;
   totalExchanges: number;
   truncated: boolean;
   timeSpan?: {
@@ -123,6 +125,8 @@ export interface WorkspaceSearchResult {
 
 export interface WorkspaceThreadQuery {
   id: string;
+  from?: string;
+  to?: string;
   view?: WorkspaceThreadView;
   branch?: number;
   before?: number;
@@ -150,6 +154,7 @@ export interface ThreadTurn {
   line?: number;
   isAnchor?: boolean;
   inputs: string[];
+  inputTimes?: string[];
   assistant?: string;
   assistantTruncated?: boolean;
 }
@@ -168,7 +173,7 @@ export interface WorkspaceThreadResult {
   unbranched?: boolean;
   hasMoreBefore: boolean;
   hasMoreAfter: boolean;
-  nextTurn?: number;
+  next?: WorkspaceThreadQuery;
   turns: ThreadTurn[];
   branchesSummary?: ThreadBranchSummary[];
   warnings: string[];
@@ -200,6 +205,7 @@ export interface SearchSourceContext {
   query: string;
   exact: boolean;
   limit: number;
+  sessionOffset?: number;
   pathPrefix?: string;
   host?: MessageHost;
   from?: string;
@@ -226,15 +232,15 @@ export interface MessageBackendCandidate {
   score: number;
   speaker: ConversationHitSpeaker;
   matchedTokens: string[];
+  /** Time of the latest user input that independently matched this query. */
+  userTime?: string;
 }
 
 export interface MessageSearchBackendRequest {
-  realRoot: string;
+  /** Already restricted to the requested host and event window. */
+  archives: ReadonlyMap<string, MessageArchive>;
   query: string;
   exact: boolean;
-  host?: MessageHost;
-  afterMs: number;
-  beforeMs: number;
   vectorCandidates?: readonly VectorMessageCandidate[];
   signal?: AbortSignal;
 }

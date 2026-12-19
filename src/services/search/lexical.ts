@@ -211,16 +211,12 @@ export function scoreTextMatch(lowerText: string, query: LexicalQuery): TextMatc
     ? matchedTokens.length >= 2 || exactPhrase
     : matchedWeight >= query.minScore || exactPhrase;
 
-  if (!meetsCount) {
-    return { matched: false, score: 0, matchedTokens: [], exactPhrase: false };
-  }
-
-  // Reward full coverage and exact phrase match strongly so multi-word queries rank complete matches first.
+  // Keep partial terms for attribution and same-branch matches. Reward complete phrases.
   const fullCoverageBonus = matchedTokens.length === query.terms.length ? 1.5 : 1;
   const phraseBonus = exactPhrase ? 0.5 : 0;
   const normalized = Number(((coverage * fullCoverageBonus) + phraseBonus).toFixed(4));
   return {
-    matched: true,
+    matched: meetsCount,
     score: normalized,
     matchedTokens,
     exactPhrase,

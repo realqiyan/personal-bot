@@ -4,6 +4,8 @@ export interface MessageExchange {
   entryIds: string[];
   /** Ordered user inputs for this exchange; empty when recording an assistant-only continuation. */
   inputs: string[];
+  /** Event times aligned with inputs when the source provides individual timestamps. */
+  inputTimes?: string[];
   /** Final assistant reply for this exchange; omitted while awaiting a reply. */
   assistant?: string;
   from: string;

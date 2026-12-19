@@ -7,7 +7,7 @@ const strings = (value: unknown): value is string[] => Array.isArray(value) && v
 const fields = (value: object, names: readonly string[]) => Object.keys(value).every(key => names.includes(key));
 
 const archiveFields = ["host", "id", "sessionId", "name", "exchanges", "branches"];
-const exchangeFields = ["id", "entryIds", "inputs", "assistant", "from", "to", "completed"];
+const exchangeFields = ["id", "entryIds", "inputs", "inputTimes", "assistant", "from", "to", "completed"];
 const legacyExchangeFields = ["id", "entryIds", "text", "from", "to", "completed"];
 
 export { isMessageIdentifier as isMessageHost } from "../common/validation.js";
@@ -32,6 +32,7 @@ function exchange(value: unknown): value is MessageExchange & { id: string } {
     typeof value.id === "string" && value.id.length > 0 &&
     strings(value.entryIds) &&
     strings(value.inputs) &&
+    (value.inputTimes === undefined || (strings(value.inputTimes) && value.inputTimes.length === value.inputs.length)) &&
     (value.assistant === undefined || typeof value.assistant === "string") &&
     typeof value.from === "string" &&
     typeof value.to === "string" &&

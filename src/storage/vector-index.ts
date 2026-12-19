@@ -37,6 +37,9 @@ export type VectorChunkMeta =
     relPath: string;
     archiveId: string;
     exchangeId: string;
+    host: string;
+    from: string;
+    to: string;
     chunk: number;
     contentHash: string;
   };
@@ -215,6 +218,7 @@ function isChunkMeta(value: unknown): value is VectorChunkMeta {
     return typeof value.relPath === "string"
       && typeof value.archiveId === "string"
       && typeof value.exchangeId === "string"
+      && typeof value.host === "string" && typeof value.from === "string" && typeof value.to === "string"
       && typeof value.chunk === "number" && Number.isInteger(value.chunk) && value.chunk >= 0;
   }
   return false;

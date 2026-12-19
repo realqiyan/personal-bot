@@ -50,6 +50,7 @@ export function indexMessages(session: MessageSession, previous?: MessageArchive
           id: key,
           entryIds: [...value.entryIds],
           inputs: [...value.inputs],
+          ...(value.inputTimes ? { inputTimes: [...value.inputTimes] } : {}),
           ...(value.assistant !== undefined ? { assistant: value.assistant } : {}),
           from: value.from,
           to: value.to,
@@ -103,12 +104,16 @@ export function messageSessionTitle(archive: MessageArchive): string {
 }
 
 export function messageSessionSpan(exchanges: readonly MessageExchange[]): { from: string; to: string; completed: boolean } {
-  const dates = exchanges.flatMap(item => [item.from, item.to]).filter(Boolean).sort();
-  return {
-    from: dates[0] ?? "",
-    to: dates.at(-1) ?? "",
-    completed: exchanges.every(item => item.completed),
-  };
+  let first = Infinity, last = -Infinity;
+  let from = "", to = "";
+  for (const exchange of exchanges) {
+    for (const time of [exchange.from, exchange.to]) {
+      const ms = Date.parse(time);
+      if (ms < first) { first = ms; from = time; }
+      if (ms > last) { last = ms; to = time; }
+    }
+  }
+  return { from, to, completed: exchanges.every(item => item.completed) };
 }
 
 /** Render an exchange's structured inputs and assistant reply as readable text for snippets or UI views. */

@@ -156,7 +156,7 @@ test("vector-index storage enforces private permissions, workspace isolation, in
     },
     chunks: [
       { kind: "doc", key: "doc:guide.md", path: "guide.md", startLine: 1, title: "Guide", contentHash: "h1" },
-      { kind: "message", key: "msg:2026/04/s1.yaml", relPath: "2026/04/s1.yaml", archiveId: "s1", exchangeId: "ex-1", chunk: 0, contentHash: "h2" },
+      { kind: "message", key: "msg:2026/04/s1.yaml", relPath: "2026/04/s1.yaml", archiveId: "s1", exchangeId: "ex-1", host: "pi", from: "", to: "", chunk: 0, contentHash: "h2" },
     ],
   };
   const vectorsA = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0]);
@@ -342,7 +342,7 @@ test("internal semantic search supports unified docs+messages recall, RRF fusion
   assert.equal(server.requests, 1);
 
   // 4. Pure semantic paraphrase query ("回撤" never appears in docs or messages!) hits embedding API ONCE
-  //    and recalls BOTH the doc (with filesystem timestamps) AND the conversation (with followUps!).
+  //    and recalls BOTH the doc (with filesystem timestamps) AND the conversation (including subsequent user inputs).
   server.resetRequests();
   const semanticRes = await searchWorkspace(root, { query: "回撤" });
   assert.equal(server.requests, 1);
@@ -353,7 +353,7 @@ test("internal semantic search supports unified docs+messages recall, RRF fusion
   assert.ok(semanticRes.docs.items[0].updatedAt);
   assert.equal(semanticRes.conversations.items.length, 1);
   assert.equal(semanticRes.conversations.items[0].id, "pi-10-risk-session");
-  assert.ok(semanticRes.conversations.items[0].followUps?.some(f => f.preview.includes("不用 5% 了")));
+  assert.ok(semanticRes.conversations.items[0].timelines[0].turns.some(f => f.snippet.includes("不用 5% 了")));
 
   // 5. Hybrid RRF fusion when query matches BOTH lexically and semantically.
   const hybridRes = await searchWorkspace(root, { query: "止损 对冲" });
@@ -369,8 +369,15 @@ test("internal semantic search supports unified docs+messages recall, RRF fusion
     to: "2026-10-10T09:05:00.000Z",
   });
   assert.equal(cutoffRes.conversations.items.length, 1);
-  assert.equal(cutoffRes.conversations.items[0].turns, 1);
-  assert.equal(cutoffRes.conversations.items[0].followUps, undefined);
+  assert.equal(cutoffRes.conversations.items[0].timelines[0].branchTurns, 1);
+  assert.equal(cutoffRes.conversations.items[0].timelines[0].turns.length, 1);
+
+  // A whole-exchange vector cannot certify a match inside a partial time window.
+  const during = { scope: "messages", to: "2026-10-10T09:00:30.000Z" };
+  assert.equal((await searchWorkspace(root, { query: "回撤", ...during })).conversations.totalSessions, 0);
+  const partial = await searchWorkspace(root, { query: "止损", ...during });
+  assert.equal(partial.summary.engines.messages, "lexical");
+  assert.equal(partial.conversations.items[0].timelines[0].turns[0].completed, false);
 
   const wrongHost = await searchWorkspace(root, {
     query: "回撤",

@@ -1,3 +1,4 @@
+import { fromDescription, fromTurnDescription, searchDescription, sessionOffsetDescription, threadDescription, toDescription } from "../../tools/search/descriptions.js";
 import { object } from "../../common/json.js";
 import { messageIdentifierPattern, requireThat } from "../../common/validation.js";
 import { inspectAcpBackends } from "../../integrations/acp/launch.js";
@@ -278,7 +279,7 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
   const workspace = workspaceProperty(workspaceBound);
   const searchTool = {
     name: "workspace_search" as const,
-    description: "搜索工作区文档和跨宿主历史对话，按 docs 与 conversations 分组返回时间戳、命中角色、分支位置与同分支后续用户轨迹。若会话存在后续轮次（subsequentTurns > 0）或多分支，请用 workspace_thread 核验是否存在推翻或变更，并区分提议、确认、撤销与重新询问。",
+    description: searchDescription(includeMessages),
     annotations: {
       title: "Search Workspace Docs & Conversations",
       readOnlyHint: true,
@@ -302,11 +303,11 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
         },
         from: {
           type: "string",
-          description: "对话时间起点（含），ISO 日期或时间。仅筛选历史对话。",
+          description: fromDescription,
         },
         to: {
           type: "string",
-          description: "对话时间终点（含），ISO 日期或时间；纯日期按当天 UTC 零点计，含当天请填次日或完整时间。仅筛选历史对话。",
+          description: toDescription,
         },
         pathPrefix: {
           type: "string",
@@ -321,6 +322,7 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
           type: "boolean",
           description: "默认 false（智能混合与分词检索）；true 时执行严格字面子串匹配（不区分大小写）。",
         },
+        sessionOffset: { type: "integer", minimum: 0, description: sessionOffsetDescription },
         limit: {
           type: "integer",
           minimum: 1,
@@ -333,7 +335,7 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
   };
   const threadTool = {
     name: "workspace_thread" as const,
-    description: "按真实分支时间线回读单场历史对话。传入 workspace_search 返回的轮次 ID（exchangeId）时默认向前 1 轮、向后展开 6 轮以核验后续变更；传 view=\"user_only\" 可快速扫读长会话的全部用户发言，多分支会话同时返回各分支概览。",
+    description: threadDescription,
     annotations: {
       title: "Read Conversation Branch Thread",
       readOnlyHint: true,
@@ -351,6 +353,8 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
           minLength: 1,
           description: "会话 ID（archiveId）或命中轮次 ID（exchangeId），从 workspace_search 结果获取。",
         },
+        from: { type: "string", description: fromDescription },
+        to: { type: "string", description: toDescription },
         view: {
           type: "string",
           enum: [...threadViews],
@@ -376,13 +380,13 @@ export function buildSearchMcpTools(workspaceBound = false, includeMessages = tr
         fromTurn: {
           type: "integer",
           minimum: 1,
-          description: "按 archiveId 浏览长会话时的 1-based 起始轮次，默认 1。",
+          description: fromTurnDescription,
         },
         limit: {
           type: "integer",
           minimum: 1,
           maximum: threadLimits.maxTurns,
-          description: `按 archiveId 浏览时的返回轮数（turns 默认 ${threadLimits.defaultTurns}，user_only 默认 ${threadLimits.defaultUserOnlyTurns}）。`,
+          description: `分页读取的返回轮数（turns 默认 ${threadLimits.defaultTurns}，user_only 默认 ${threadLimits.defaultUserOnlyTurns}）。`,
         },
         workspace,
       },

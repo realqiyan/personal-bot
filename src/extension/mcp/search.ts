@@ -26,10 +26,11 @@ export async function callWorkspaceSearchTool(
   if (host !== undefined) requireThat(isMessageIdentifier(host), `无效的 host：${host}（仅允许字母、数字、点、下划线和连字符）。`);
   const from = stringArgument(args, "from");
   const to = stringArgument(args, "to");
+  const sessionOffset = integerArgument(args, "sessionOffset", 0, Number.MAX_SAFE_INTEGER);
   const exact = booleanArgument(args, "exact");
   const limit = integerArgument(args, "limit", 1, searchGroupLimits.max);
 
-  return searchWorkspace(
+  const result = await searchWorkspace(
     root,
     {
       ...(query ? { query } : {}),
@@ -38,11 +39,18 @@ export async function callWorkspaceSearchTool(
       ...(host ? { host } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
+      ...(sessionOffset !== undefined ? { sessionOffset } : {}),
       ...(exact !== undefined ? { exact } : {}),
       ...(limit !== undefined ? { limit } : {}),
     },
     { includeMessages, ...(signal ? { signal } : {}) },
   );
+  if (args.workspace) {
+    for (const item of result.conversations.items) {
+      for (const timeline of item.timelines) Object.assign(timeline.read, { workspace: root });
+    }
+  }
+  return result;
 }
 
 export function callWorkspaceThreadTool(
@@ -54,6 +62,8 @@ export function callWorkspaceThreadTool(
   signal?.throwIfAborted();
   requireThat(includeMessages, "当前工作区已停用消息归档功能（features.messages: false）。");
   const id = stringArgument(args, "id", true);
+  const from = stringArgument(args, "from");
+  const to = stringArgument(args, "to");
   const view = stringArgument(args, "view");
   if (view !== undefined) requireThat(isOneOf(view, threadViews), `无效的 view：${view}（可选：${threadViews.join("、")}）。`);
   const branch = integerArgument(args, "branch", 1, Number.MAX_SAFE_INTEGER);
@@ -62,8 +72,10 @@ export function callWorkspaceThreadTool(
   const fromTurn = integerArgument(args, "fromTurn", 1, Number.MAX_SAFE_INTEGER);
   const limit = integerArgument(args, "limit", 1, threadLimits.maxTurns);
 
-  return readWorkspaceThread(root, {
+  const result = readWorkspaceThread(root, {
     id,
+    ...(from !== undefined ? { from } : {}),
+    ...(to !== undefined ? { to } : {}),
     ...(view ? { view } : {}),
     ...(branch !== undefined ? { branch } : {}),
     ...(before !== undefined ? { before } : {}),
@@ -71,4 +83,6 @@ export function callWorkspaceThreadTool(
     ...(fromTurn !== undefined ? { fromTurn } : {}),
     ...(limit !== undefined ? { limit } : {}),
   });
+  if (args.workspace && result.next) Object.assign(result.next, { workspace: root });
+  return result;
 }

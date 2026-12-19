@@ -12,9 +12,9 @@
 | --- | --- |
 | `worker_*` | `WorkerSessions` 将调用交给 `AgentService`，按控制工作区和协调者会话查找实例。Pi/dsh 将会话 ID 和控制目录同时传给聊天命令及 MCP 挂载。实例和任务输出由 worker 模块持久化。[worker 操作](../guides/cross-harness-workers.md) |
 | `shared_tool_discover`、`shared_tool_call` | 桥接层读取工作区所有的 `.pbot/mcp.json`，连接指定服务。下游工具的数据和副作用归下游服务。 |
-| `workspace_search`、`workspace_thread` | 统一搜索门面并行调度工作区文档检索（词法 + 可选内置向量 RRF 融合，附文件系统创建与修改时间）与跨宿主消息归档检索（按会话聚合、带分支坐标与后续用户轨迹），返回分组结果；`workspace_thread` 仅在 `features.search` 与 `features.messages` 同时启用时暴露，按真实分支时间线回读单场对话。[搜索与消息归档](../guides/messages.md) |
+| `workspace_search`、`workspace_thread` | 统一搜索门面并行调度工作区文档检索（词法 + 可选内置向量 RRF 融合，附文件系统创建与修改时间）与跨宿主消息归档检索（同分支上下文、省略区间及回读参数），返回分组结果；`workspace_thread` 仅在 `features.search` 与 `features.messages` 同时启用时暴露，按真实分支时间线回读单场对话。[搜索与消息归档](../guides/messages.md) |
 
-[工具契约](../../src/extension/mcp/tool-contract.ts) 定义发现时公布的参数和运行时接受的字段。调用层将业务结果编码为 MCP 的文本内容；工具参数、配置、执行错误以及下游工具报告的失败通过 `isError: true` 返回。JSON 解析、无效 JSON-RPC 请求和不支持的协议方法通过 JSON-RPC 错误返回。
+[工具契约](../../src/extension/mcp/tool-contract.ts) 定义发现时公布的参数和运行时接受的字段。绑定模式下，主工作区与目标工作区都启用消息功能时才可检索或回读对话。显式选择工作区时，搜索与回读的 `read` 和 `next` 携带解析后的 `workspace`，续读仍执行工作区开关校验。调用层将业务结果编码为 MCP 的文本内容；工具参数、配置、执行错误以及下游工具报告的失败通过 `isError: true` 返回。JSON 解析、无效 JSON-RPC 请求和不支持的协议方法通过 JSON-RPC 错误返回。
 
 ## 下游服务与连接归属
 

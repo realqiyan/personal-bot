@@ -141,10 +141,13 @@ export class McpWorkerRuntime {
       root = await this.resolveWorkspace(bound);
       configuration = await readWorkspaceConfig(root);
     }
+    let includeMessages = workspaceFeatures(configuration).messages;
     if (bound && bound !== root) {
       const coordinator = await this.resolveWorkspace(bound);
       if (coordinator !== root) {
-        this.requireToolAccess(feature, await readWorkspaceConfig(coordinator), coordinator);
+        const coordinatorConfig = await readWorkspaceConfig(coordinator);
+        this.requireToolAccess(feature, coordinatorConfig, coordinator);
+        includeMessages &&= workspaceFeatures(coordinatorConfig).messages;
       }
     }
     signal?.throwIfAborted();
@@ -169,12 +172,12 @@ export class McpWorkerRuntime {
       case "workspace_search": {
         requireThat(!this.#nativeSearch, `请在工作区 ${root} 使用宿主提供的 workspace_search 搜索。`);
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
-        return callWorkspaceSearchTool(root, rawArgs, workspaceFeatures(configuration).messages, searchSignal);
+        return callWorkspaceSearchTool(root, rawArgs, includeMessages, searchSignal);
       }
       case "workspace_thread": {
         requireThat(!this.#nativeSearch, `请在工作区 ${root} 使用宿主提供的 workspace_thread 回读对话。`);
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
-        return callWorkspaceThreadTool(root, rawArgs, workspaceFeatures(configuration).messages, searchSignal);
+        return callWorkspaceThreadTool(root, rawArgs, includeMessages, searchSignal);
       }
     }
 

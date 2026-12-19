@@ -9,8 +9,8 @@ import type { CliCommand } from "../types.js";
 const messageUsage = `用法：
   pbot message status
   pbot message migrate [--dry-run]
-  pbot message search [关键词] [--exact] [--host <来源>] [--from <时间>] [--to <时间>] [--limit N]
-  pbot message thread <ID> [--view turns|user_only] [--branch N] [--before N] [--after N] [--from-turn N] [--limit N]
+  pbot message search [关键词] [--exact] [--host <来源>] [--from <时间>] [--to <时间>] [--session-offset N] [--limit N]
+  pbot message thread <ID> [--from <时间>] [--to <时间>] [--view turns|user_only] [--branch N] [--before N] [--after N] [--from-turn N] [--limit N]
 所有消息命令支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
 
 function parseMessageAction(args: string[]): ParsedMessageCommand {
@@ -27,6 +27,7 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
         host: string,
         from: string,
         to: string,
+        "session-offset": string,
         limit: string,
       },
     });
@@ -34,7 +35,9 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
     const input: Record<string, unknown> = { scope: "messages" };
     if (positionals.length) input.query = positionals[0];
     for (const [key, value] of Object.entries(values)) {
-      if (key === "limit") {
+      if (key === "session-offset") {
+        input.sessionOffset = requireNonNegativeInt(value, "--session-offset");
+      } else if (key === "limit") {
         input.limit = requireNonNegativeInt(value, "--limit");
       } else if (key === "exact") {
         if (value) input.exact = true;
@@ -50,6 +53,8 @@ function parseMessageAction(args: string[]): ParsedMessageCommand {
       args: rest,
       allowPositionals: true,
       options: {
+        from: string,
+        to: string,
         view: string,
         branch: string,
         before: string,

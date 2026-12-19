@@ -3,18 +3,24 @@ import { isDeepStrictEqual } from "node:util";
 import type { MessageArchive, MessageExchange, MessageHost, MessageSession } from "../../model/message.js";
 import type { MessageCapture } from "../../model/plugin-host.js";
 import { workspaceMessageFiles } from "./workspace-messages.js";
-import { indexMessages, orderedMessageExchanges } from "./message-index.js";
+import { indexMessages } from "./message-index.js";
 
-function orderedExchanges(archive?: MessageArchive): MessageExchange[] {
+/** An incremental hook can update its own turn or extend a known tip. Never flatten sibling paths. */
+function observationBase(archive: MessageArchive | undefined, turnEntry: string | undefined, answering: boolean): MessageExchange[] {
   if (!archive) return [];
-  return orderedMessageExchanges(archive).map(({ entryIds, inputs, assistant, from, to, completed }) => ({
-    entryIds: [...entryIds],
-    inputs: [...inputs],
-    ...(assistant !== undefined ? { assistant } : {}),
-    from,
-    to,
-    completed,
-  }));
+  let base = turnEntry ? archive.exchanges.findLast(item => item.entryIds.includes(turnEntry)) : undefined;
+  if (!base) {
+    const tips = new Set(archive.branches.map(path => path.at(-1)));
+    const possible = archive.exchanges.filter(item => tips.has(item.id) &&
+      (tips.size === 1 || (answering && !turnEntry && !item.completed)));
+    if (possible.length === 1) base = possible[0];
+  }
+  if (!base) return [];
+  return [{
+    ...base,
+    inputs: [...base.inputs],
+    ...(base.inputTimes ? { inputTimes: [...base.inputTimes] } : {}),
+  }];
 }
 
 /** Last-input hooks have a generated ID until the transcript supplies native step IDs. */
@@ -72,12 +78,10 @@ function buildSession(host: MessageHost, capture: MessageCapture, previous?: Mes
     return capture.session.branches.length ? reconcileLastInputs(host, capture.session, previous) : undefined;
   }
   const timestamp = capture.timestamp ?? new Date().toISOString();
-  const branch = orderedExchanges(previous);
-  // entryIds already identify native observations on disk. A turn keeps its ID
-  // across steering, attachment-only inputs and Stop hooks arriving out of order.
+  // A native turn may span several exchanges when the user intervenes after a reply.
   const turnEntry = capture.turnId ? `${host}:turn:${capture.turnId}` : undefined;
+  const branch = observationBase(previous, turnEntry, capture.kind === "answer");
   const turn = turnEntry ? branch.find(item => item.entryIds.includes(turnEntry)) : undefined;
-  const entryId = () => turnEntry ?? `${host}:${Date.now()}:${randomUUID().slice(0, 8)}`;
   const freshEntryId = () => `${host}:${Date.now()}:${randomUUID().slice(0, 8)}`;
   if (capture.kind === "input") {
     const text = capture.text.trim();
@@ -88,16 +92,17 @@ function buildSession(host: MessageHost, capture: MessageCapture, previous?: Mes
       latest.inputs.length === 1 && latest.inputs[0] === input) {
       return undefined;
     }
-    if (turn) {
-      if (turn.completed) {
-        branch.push({ entryIds: [freshEntryId()], inputs: [input], from: timestamp, to: timestamp, completed: false });
-      } else {
-        if (turn.inputs.at(-1) === input) return undefined;
-        turn.inputs.push(input);
-        turn.to = timestamp;
-      }
+    if (turn && turn.assistant === undefined && !turn.completed) {
+      if (turn.inputs.at(-1) === input) return undefined;
+      turn.inputTimes ??= turn.inputs.map((_, index) => index === 0 ? turn.from : "");
+      turn.inputTimes.push(timestamp);
+      turn.inputs.push(input);
+      turn.to = timestamp;
     } else {
-      branch.push({ entryIds: [entryId()], inputs: [input], from: timestamp, to: timestamp, completed: false });
+      // Keep the original reply and its time. The last entry identifies this exchange;
+      // the native turn ID still routes subsequent inputs and the next answer.
+      const entryIds = turn && turnEntry ? [turnEntry, freshEntryId()] : [turnEntry ?? freshEntryId()];
+      branch.push({ entryIds, inputs: [input], inputTimes: [timestamp], from: timestamp, to: timestamp, completed: false });
     }
     return { sessionId: capture.sessionId, name: previous?.name ?? "", branches: [branch] };
   }
@@ -113,7 +118,7 @@ function buildSession(host: MessageHost, capture: MessageCapture, previous?: Mes
   } else {
     const userText = capture.userText?.trim();
     branch.push({
-      entryIds: [entryId()],
+      entryIds: [turnEntry ?? freshEntryId()],
       inputs: userText ? [userText] : [],
       assistant: assistantText,
       from: timestamp,

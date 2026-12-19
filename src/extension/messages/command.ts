@@ -100,6 +100,9 @@ export async function runMessageCommand(
   signal.throwIfAborted();
   requireThat(workspace.features.messages, "当前工作区已停用消息归档功能（features.messages: false）。");
   const command = typeof argument === "string" ? parseMessageCommand(argument) : argument;
+  if (command.kind === "search" || command.kind === "thread") {
+    requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
+  }
   switch (command.kind) {
     case "status":
       return inspectWorkspaceMessages(root);

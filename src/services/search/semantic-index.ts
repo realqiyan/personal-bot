@@ -27,6 +27,7 @@ import {
 import { orderedMessageExchanges } from "../messages/message-index.js";
 import { workspaceMessageFiles } from "../messages/workspace-messages.js";
 import { readWorkspaceSearchConfigSync } from "../workspace/workspace-config.js";
+import { withinWindow, type Bounds } from "./conversation-timeline.js";
 import { extractDocTitle, listWorkspaceDocRelPaths, readBoundedDocFile } from "./docs-search.js";
 
 const embedBatchSize = 16;
@@ -317,7 +318,7 @@ export function chunkMessageArchive(
     const assistantText = (exchange.assistant ?? "").trim();
     if (!userText && !assistantText) continue;
 
-    const title = archive.name.trim() || compactTitle(userText || archive.id);
+    const title = compactTitle(userText || archive.id);
     const header = `# ${title}\nhost: ${archive.host} | time: ${exchange.from || exchange.to || "unknown"}\n\n`;
 
     const primaryParts = [header];
@@ -569,6 +570,7 @@ export async function syncWorkspaceSearchIndex(
           if (!stat) continue;
           const fileKey = `msg:${relPath}`;
           const msgChunks = chunkMessageArchive(archive);
+          const byId = new Map(archive.exchanges.map(item => [item.id, item]));
           const chunkIndices: number[] = [];
           for (const piece of msgChunks) {
             const meta: VectorChunkMeta = {
@@ -577,6 +579,9 @@ export async function syncWorkspaceSearchIndex(
               relPath,
               archiveId: piece.archiveId,
               exchangeId: piece.exchangeId,
+              host: archive.host,
+              from: byId.get(piece.exchangeId)!.from,
+              to: byId.get(piece.exchangeId)!.to,
               chunk: piece.chunk,
               contentHash: piece.contentHash,
             };
@@ -749,7 +754,7 @@ function collectStaleFileKeys(
 export async function prepareWorkspaceVectorQuery(
   realRoot: string,
   query: string,
-  options: { wantDocs: boolean; wantMessages: boolean; pathPrefix?: string; signal?: AbortSignal },
+  options: { wantDocs: boolean; wantMessages: boolean; bounds: Bounds; host?: string; pathPrefix?: string; signal?: AbortSignal },
 ): Promise<SemanticQueryCandidates | undefined> {
   if (!options.wantDocs && !options.wantMessages) return undefined;
   const trimmed = query.trim();
@@ -831,6 +836,8 @@ export async function prepareWorkspaceVectorQuery(
     const rows = searchVectorRows(index, queryVector, {
       kind: "message",
       excludeKeys: excludeMessages,
+      filter: chunk => chunk.kind === "message" && (!options.host || chunk.host === options.host)
+        && withinWindow(chunk, options.bounds),
       minScore: minVectorCosineScore,
       limit: maxMessageVectorCandidates * 3,
     });

@@ -253,11 +253,11 @@ test("workspace_search returns grouped docs and conversations, respects scope/ex
   const convHit = combined.conversations.items[0];
   assert.ok(convHit);
   assert.equal(convHit.path, ".pbot/messages/2026/10/pi-31-cross-month.yaml");
-  assert.equal(convHit.hits.length, 1);
-  assert.equal(convHit.hits[0].speaker, "user");
-  assert.ok(typeof convHit.hits[0].line === "number" && convHit.hits[0].line > 1);
+  assert.equal(convHit.matchedTurns, 1);
+  assert.equal(convHit.timelines[0].turns[0].speaker, "user");
+  assert.ok(typeof convHit.timelines[0].turns[0].line === "number" && convHit.timelines[0].turns[0].line > 1);
   const yamlLines = (await readFile(join(root, convHit.path), "utf8")).split(/\r?\n/);
-  assert.ok(yamlLines[convHit.hits[0].line - 1].includes("SHARED_TOPIC_TOKEN"));
+  assert.ok(yamlLines[convHit.timelines[0].turns[0].line - 1].includes("SHARED_TOPIC_TOKEN"));
 
   // pathPrefix narrows automatically to docs.
   const prefixed = await searchWorkspace(root, { query: "ALPHA_ONLY_TOKEN", pathPrefix: "projects/" });
@@ -277,7 +277,7 @@ test("workspace_search returns grouped docs and conversations, respects scope/ex
   // Multi-token match in default mode vs exact mode.
   const multiToken = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN 补充多行说明", scope: "messages" });
   assert.equal(multiToken.conversations.totalSessions, 1);
-  assert.equal(multiToken.conversations.items[0].hits[0].speaker, "both");
+  assert.equal(multiToken.conversations.items[0].timelines[0].turns[0].speaker, "both");
   const exactMiss = await searchWorkspace(root, { query: "SHARED_TOPIC_TOKEN 补充多行说明", scope: "messages", exact: true });
   assert.equal(exactMiss.conversations.totalSessions, 0);
 
@@ -287,7 +287,7 @@ test("workspace_search returns grouped docs and conversations, respects scope/ex
   assert.equal(docsOnly.conversations.totalSessions, 0);
 
   // workspace_thread reads by archiveId or exchangeId.
-  const thread = readWorkspaceThread(root, { id: convHit.hits[0].id });
+  const thread = readWorkspaceThread(root, { id: convHit.timelines[0].turns[0].id });
   assert.equal(thread.id, convHit.id);
   assert.equal(thread.turns.length, 1);
   assert.equal(thread.turns[0].isAnchor, true);

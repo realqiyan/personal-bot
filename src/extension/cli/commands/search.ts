@@ -13,11 +13,11 @@ import { printJson, requireNonNegativeInt, resolveCliWorkspace, withSignals } fr
 import type { CliCommand } from "../types.js";
 
 const searchUsage = `用法：
-  pbot search [关键词] [--scope all|docs|messages] [--exact] [--path <前缀>] [--host <来源>] [--from <时间>] [--to <时间>] [--limit N]
+  pbot search [关键词] [--scope all|docs|messages] [--exact] [--path <前缀>] [--host <来源>] [--from <时间>] [--to <时间>] [--session-offset N] [--limit N]
   pbot search index [--status|--clear|--rebuild]
 支持 --workspace <目录> 和 --json。默认工作区为当前目录。`;
 
-const searchOnlyFlags = new Set(["--scope", "--exact", "--path", "--host", "--from", "--to", "--limit"]);
+const searchOnlyFlags = new Set(["--scope", "--exact", "--path", "--host", "--from", "--to", "--session-offset", "--limit"]);
 
 type ParsedSearchCli =
   | { kind: "search"; input: Record<string, unknown> }
@@ -62,6 +62,7 @@ function parseSearchCliArgs(args: string[]): ParsedSearchCli {
       host: string,
       from: string,
       to: string,
+      "session-offset": string,
       limit: string,
     },
   });
@@ -69,7 +70,9 @@ function parseSearchCliArgs(args: string[]): ParsedSearchCli {
   const input: Record<string, unknown> = {};
   if (positionals.length) input.query = positionals[0];
   for (const [key, value] of Object.entries(values)) {
-    if (key === "limit") {
+    if (key === "session-offset") {
+      input.sessionOffset = requireNonNegativeInt(value, "--session-offset");
+    } else if (key === "limit") {
       input.limit = requireNonNegativeInt(value, "--limit");
     } else if (key === "path") {
       input.pathPrefix = value;

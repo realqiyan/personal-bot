@@ -29,7 +29,7 @@ export function registerDshSearchTools(
   const validSearch = schema(searchResultSchema);
   ctx.tools.register({
     name: "workspace_search",
-    description: searchDescription,
+    description: searchDescription(includeMessages),
     parameters: dshParameters(searchParameters),
     output: {
       schema: dshOutputSchema(searchResultSchema),

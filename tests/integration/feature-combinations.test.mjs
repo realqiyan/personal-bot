@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { workspaceFeatureDefaults } from "../../dist/model/workspace-config.js";
+import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { MessageFiles } from "../../dist/storage/message-files.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
@@ -56,5 +57,34 @@ test("workspace feature combinations independently govern hook context, history 
     ]) {
       assert.equal(tools.filter(tool => tool.name.startsWith(prefix)).length, enabled ? count : 0, config);
     }
+  }
+});
+
+test("bound MCP search and thread honor both workspaces' message switches on each call", async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "pbot-search-features-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = join(base, "coordinator");
+  const workspace = join(base, "target");
+  const config = async (directory, messages) => {
+    await mkdir(join(directory, ".pbot"), { recursive: true });
+    await writeFile(join(directory, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { messages } }));
+  };
+  await config(root, true);
+  await config(workspace, true);
+  await writeFile(join(workspace, "guide.md"), "Orion document");
+  const env = { PATH: process.env.PATH, HOME: base, PBOT_WORKSPACE_ROOT: root };
+  await recordMessageCapture(workspace, "codex", { kind: "input", sessionId: "target", text: "Orion message" });
+  const client = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], { cwd: root, env }));
+  t.after(() => client.close());
+  await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+  const search = () => client.call("workspace_search", { workspace, query: "Orion" });
+  const read = (await search()).data.conversations.items[0].timelines[0].read;
+  for (const [coordinator, target] of [[false, true], [true, false], [false, false], [true, true]]) {
+    await config(root, coordinator);
+    await config(workspace, target);
+    const result = await search();
+    assert.equal(result.data.docs.total, 1);
+    assert.equal(result.data.conversations.totalSessions, coordinator && target ? 1 : 0);
+    assert.equal((await client.call("workspace_thread", read)).isError, !(coordinator && target));
   }
 });

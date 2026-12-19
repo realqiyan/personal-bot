@@ -30,6 +30,7 @@ export function projectAntigravityTranscript(sessionId: string, content: string,
     exchanges.push({
       entryIds,
       inputs,
+      inputTimes: users.map(u => u.time),
       ...(answer ? { assistant: answer.text } : {}),
       from,
       to,
@@ -48,7 +49,7 @@ export function projectAntigravityTranscript(sessionId: string, content: string,
     const entryId = typeof entry.step_index === "number" && Number.isInteger(entry.step_index) && entry.step_index >= 0
       ? `agy:${entry.step_index}`
       : `agy:line:${lineIndex}`;
-    const time = typeof entry.created_at === "string" && entry.created_at ? entry.created_at : new Date().toISOString();
+    const time = typeof entry.created_at === "string" && Number.isFinite(Date.parse(entry.created_at)) ? entry.created_at : "";
     if (entry.type === "USER_INPUT" && typeof entry.content === "string") {
       if (answer) finish(true);
       const cleaned = cleanUserRequest(entry.content);

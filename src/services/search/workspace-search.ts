@@ -11,6 +11,7 @@ import {
   type WorkspaceSearchResult,
   type WorkspaceSearchScope,
 } from "../../model/search.js";
+import { timeBounds } from "./conversation-timeline.js";
 import { conversationSearchSource } from "./conversation-search.js";
 import { docsSearchSource } from "./docs-search.js";
 import { prepareWorkspaceVectorQuery } from "./semantic-index.js";
@@ -74,16 +75,16 @@ export function createWorkspaceSearch(
     }
 
     const prefix = normalizePrefix(query.pathPrefix);
-    const hasMessageFilter = Boolean(query.host || query.from || query.to);
+    const hasMessageFilter = Boolean(query.host || query.from || query.to || query.sessionOffset !== undefined);
     const scope: WorkspaceSearchScope = query.scope ?? (
       prefix && !hasMessageFilter ? "docs" : hasMessageFilter && !prefix ? "messages" : "all"
     );
     requireThat((searchScopes as readonly string[]).includes(scope), `无效的搜索范围：${scope}`);
 
-    if (query.from !== undefined || query.to !== undefined) {
-      const after = query.from === undefined ? -Infinity : Date.parse(query.from);
-      const before = query.to === undefined ? Infinity : Date.parse(query.to);
-      requireThat(!Number.isNaN(after) && !Number.isNaN(before) && after <= before, "时间范围无效：请使用 ISO 日期或时间，且 from 不晚于 to。");
+    const bounds = timeBounds(query);
+    if (query.sessionOffset !== undefined) {
+      requireThat(scope !== "docs" && Number.isSafeInteger(query.sessionOffset) && query.sessionOffset >= 0,
+        "sessionOffset 仅用于对话分页，必须为非负整数。");
     }
 
     const realRoot = realpathSync(root);
@@ -94,6 +95,9 @@ export function createWorkspaceSearch(
     const wantDocs = scope === "docs" || (scope === "all" && (Boolean(trimmedQuery) || Boolean(prefix) || !includeMessages));
     const wantMessages = (scope === "messages" || scope === "all") && includeMessages;
 
+    if (wantDocs && query.to !== undefined) {
+      warnings.push("文档只提供当前内容。还原历史状态时请使用时间窗内的对话或有版本依据的资料。");
+    }
     if (scope === "messages" && !includeMessages) {
       warnings.push("当前工作区已停用消息归档功能（features.messages: false）。");
     }
@@ -102,6 +106,8 @@ export function createWorkspaceSearch(
       ? await prepareWorkspaceVectorQuery(realRoot, trimmedQuery, {
         wantDocs,
         wantMessages,
+        bounds,
+        ...(query.host ? { host: query.host } : {}),
         ...(prefix ? { pathPrefix: prefix } : {}),
         ...(signal ? { signal } : {}),
       })
@@ -119,6 +125,7 @@ export function createWorkspaceSearch(
       ...(query.from ? { from: query.from } : {}),
       ...(query.to ? { to: query.to } : {}),
       includeMessages,
+      ...(query.sessionOffset !== undefined ? { sessionOffset: query.sessionOffset } : {}),
       ...(semantic ? { semantic } : {}),
       ...(signal ? { signal } : {}),
     };

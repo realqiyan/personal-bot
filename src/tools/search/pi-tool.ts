@@ -22,7 +22,7 @@ export function registerPiSearchTools(
     namespace: { name: "pbot", description: "工作区文档与对话消息搜索。" },
     name: "workspace_search",
     label: "工作区搜索",
-    description: searchDescription,
+    description: searchDescription(access.features.messages),
     parameters: searchParameters,
     outputSchema: searchResultSchema,
     async execute(_id, args, signal) {

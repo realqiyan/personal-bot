@@ -80,7 +80,7 @@ pbot update [--workspace <目录>]
 | `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`shared_tool_*` 桥接与 ACP `mcpServers` 透传 |
 | `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板 |
 | `features.messages: false` | 关闭跨宿主消息归档采集、`workspace_search` 中的对话归档检索以及 `workspace_thread` |
-| `features.search: false` | 关闭 `workspace_search`、`workspace_thread` 工具与 `pbot search` 命令 |
+| `features.search: false` | 关闭 `workspace_search`、`workspace_thread`、`pbot search` 及 `message search|thread`，保留消息采集、状态和迁移 |
 | 文件不存在、缺少 `enabled` 或 `enabled: false` | 工作区保持停用。CLI 可查询状态和初始化。已安装的插件可显示技能入口，新会话的 Personal Bot 方法索引为空 |
 | JSON 损坏、字段类型错误或不可读 | 保持未启用并报告具体错误，修复后重新启用 |
 
@@ -158,7 +158,7 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 
 ## 工作区搜索配置（`search`）
 
-搜索配置决定工作区文档与历史对话的检索引擎偏好及可选语义嵌入接口，零配置即可使用本地词法检索（`rg` / Node）。
+省略 `search` 即可使用本地词法检索和分支回读。`search` 只接受 `engine` 和 `embedding`。配置无效会停用整个工作区，包括新消息采集。更新配置后可用 `pbot status` 确认工作区已启用。
 
 ```json
 {

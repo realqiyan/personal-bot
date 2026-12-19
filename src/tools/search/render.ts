@@ -2,7 +2,7 @@ import type { WorkspaceSearchResult, WorkspaceThreadResult } from "../../model/s
 
 function shortTime(iso?: string): string {
   if (!iso) return "";
-  return iso.length >= 16 ? iso.slice(0, 16).replace("T", " ") : iso;
+  return iso.replace("T", " ").replace(/\.000(?=Z|[+-])/, "");
 }
 
 function shortDate(iso?: string): string {
@@ -62,44 +62,34 @@ export function renderSearchMarkdown(result: WorkspaceSearchResult): string {
       : "";
     lines.push(
       "",
-      `## 历史对话（${result.conversations.items.length} / 共 ${result.conversations.totalSessions} 场会话、${result.conversations.totalExchanges} 轮${spanText}${result.conversations.truncated ? "，已截断" : ""}）`,
+      `## 历史对话（${result.conversations.items.length} / 共 ${result.conversations.totalSessions} 场会话、${result.summary.query ? "命中 " : "共 "}${result.conversations.totalExchanges} 轮${spanText}${result.conversations.truncated ? "，已截断" : ""}）`,
       "",
     );
-    if (!result.conversations.items.length) {
-      lines.push("（无匹配对话）");
-    } else {
-      result.conversations.items.forEach((conv, index) => {
-        const branchTag = conv.branches > 1 ? ` · ${conv.branches} 条分支` : "";
-        const statusTag = conv.completed ? "" : " · 未完成";
-        const scoreTag = conv.score !== undefined ? ` · 相关度 ${conv.score}` : "";
-        lines.push(
-          `${index + 1}. **[${conv.host}] ${conv.title}**（${shortTime(conv.from)} ~ ${shortTime(conv.to)} · ${conv.turns} 轮${branchTag}${statusTag}${scoreTag}）`,
-        );
-        lines.push(`   - 会话 ID：\`${conv.id}\` · 文件：\`${conv.path}\``);
-        for (const hit of conv.hits) {
-          const forkTag = hit.forkBranches ? ` · 此后分化为 ${hit.forkBranches} 条分支` : "";
-          const afterTag = hit.subsequentTurns > 0 ? ` · 后续 +${hit.subsequentTurns} 轮` : "";
-          const doneTag = hit.completed ? "" : " · 未完成";
-          const lineTag = hit.line !== undefined ? ` · 行 ${hit.line}` : "";
-          lines.push(
-            `   - 第 ${hit.turn}/${hit.branchTurns} 轮（${shortTime(hit.time)} · 命中: ${hit.speaker}${lineTag}${afterTag}${forkTag}${doneTag} · 轮次 ID: \`${hit.id}\`）`,
-          );
-          if (hit.snippet.trim()) {
-            lines.push(`     > ${quoteInline(hit.snippet)}`);
-          }
+    const { items, nextSessionOffset } = result.conversations;
+    if (!items.length) lines.push("（无匹配对话）");
+    items.forEach((conv, index) => {
+      const omitted = conv.omittedMatches ? ` · 尚有 ${conv.omittedMatches} 个命中未展示` : "";
+      lines.push(
+        `${index + 1}. **[${conv.host}] ${conv.title}**（${shortTime(conv.from)} ~ ${shortTime(conv.to)} · ${conv.branches} 条分支${omitted}）`,
+        `   - 会话 \`${conv.id}\` · \`${conv.path}\``,
+      );
+      for (const timeline of conv.timelines) {
+        const label = timeline.branch ? `分支 ${timeline.branch}` : "未归属分支";
+        lines.push(`   - ${label} · workspace_thread \`${JSON.stringify(timeline.read)}\``);
+        for (const turn of timeline.turns) {
+          const gap = timeline.gaps.find(item => item.toTurn === turn.turn - 1);
+          if (gap) lines.push(`     - 省略第 ${gap.fromTurn}–${gap.toTurn} 轮，请回读核验`);
+          const meta = [
+            `第 ${turn.turn}/${timeline.branchTurns} 轮`, turn.from === turn.to ? shortTime(turn.from) : shortTime(turn.from) + " ~ " + shortTime(turn.to),
+            turn.speaker ? `命中 ${turn.speaker}` : "上下文",
+            turn.truncated ? "片段截断" : "", turn.completed ? "" : "未完成",
+            turn.line ? `行 ${turn.line}` : "", `\`${turn.id}\``,
+          ];
+          lines.push(`     - ${meta.filter(Boolean).join(" · ")}`, `       > ${quoteInline(turn.snippet)}`);
         }
-        if (conv.followUps?.length) {
-          const lastHit = conv.hits.at(-1);
-          const extraNote = lastHit && lastHit.subsequentTurns > conv.followUps.length
-            ? `（共 +${lastHit.subsequentTurns} 轮，显示紧邻与末轮，可用 workspace_thread 展开）`
-            : "";
-          lines.push(`   - 同分支后续用户轨迹${extraNote}：`);
-          for (const item of conv.followUps) {
-            lines.push(`     - 第 ${item.turn} 轮（${shortTime(item.time)}）：${item.preview}`);
-          }
-        }
-      });
-    }
+      }
+    });
+    if (nextSessionOffset !== undefined) lines.push(`更多会话请传 sessionOffset=${nextSessionOffset}。`);
   }
 
   return lines.join("\n");
@@ -128,7 +118,7 @@ export function renderThreadMarkdown(result: WorkspaceThreadResult): string {
       const anchor = item.containsAnchor ? " · 含锚点" : "";
       const diverge = item.divergedAfterTurn ? ` · 第 ${item.divergedAfterTurn} 轮后分叉` : "";
       lines.push(
-        `- 分支 ${item.branch}${current}：${item.turns} 轮 · ${shortTime(item.from)} ~ ${shortTime(item.to)}${diverge}${anchor} · 末轮：${item.lastUserPreview}`,
+        `- 分支 ${item.branch}${current}：${item.turns} 轮 · ${shortTime(item.from)} ~ ${shortTime(item.to)}${diverge}${anchor} · 最后用户输入：${item.lastUserPreview}`,
       );
     }
   }
@@ -144,11 +134,12 @@ export function renderThreadMarkdown(result: WorkspaceThreadResult): string {
     const lineTag = turn.line !== undefined ? ` · 行 ${turn.line}` : "";
     lines.push(`### 第 ${turn.turn}/${result.branchTurns} 轮${anchorTag}${statusTag}（${shortTime(turn.from)} ~ ${shortTime(turn.to)}${lineTag} · \`${turn.id}\`）`, "");
     if (turn.inputs.length) {
-      for (const input of turn.inputs) {
-        lines.push(`**用户**：${input}`, "");
+      for (const [i, input] of turn.inputs.entries()) {
+        const time = turn.inputTimes?.[i];
+        lines.push(`**用户**${time ? " " + shortTime(time) : ""}：${input}`, "");
       }
     } else {
-      lines.push("**用户**：（无新输入，助手续跑）", "");
+      lines.push("**用户**：（该范围内无用户输入）", "");
     }
     if (result.view === "turns" && turn.assistant !== undefined) {
       lines.push(`**助手**：${turn.assistant}`, "");
@@ -158,8 +149,8 @@ export function renderThreadMarkdown(result: WorkspaceThreadResult): string {
     }
   }
 
-  if (result.hasMoreAfter) {
-    lines.push(`（后方仍有更多轮次，可传 fromTurn=${result.nextTurn} 或调大 after 继续向后展开）`);
+  if (result.next) {
+    lines.push(`继续回读 workspace_thread \`${JSON.stringify(result.next)}\``);
   }
 
   return lines.join("\n").trimEnd();

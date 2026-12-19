@@ -38,7 +38,7 @@ test("lexical query analyzer preserves compound identifiers, joins split CJK pai
   }
 });
 
-test("same-session reversal without old keywords surfaces via followUps and workspace_thread", async t => {
+test("same-session reversal without old keywords surfaces via chronological evidence and workspace_thread", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-search-reversal-")));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -77,29 +77,27 @@ test("same-session reversal without old keywords surfaces via followUps and work
     ]],
   });
 
-  // Even exact search for "合并" hits turn 1 and immediately exposes turn 3 reversal in followUps.
+  // Even exact search for "合并" hits turn 1 and immediately exposes turn 3 reversal in the timeline.
   const exactRes = await searchWorkspace(root, { query: "合并", scope: "messages", exact: true });
   assert.equal(exactRes.conversations.totalSessions, 1);
   const conv = exactRes.conversations.items[0];
   assert.equal(conv.id, archive.id);
   // Empty title falls back to first user input preview.
   assert.ok(conv.title.includes("合并"));
-  assert.equal(conv.hits.length, 1);
-  assert.equal(conv.hits[0].turn, 1);
-  assert.equal(conv.hits[0].branchTurns, 3);
-  assert.equal(conv.hits[0].subsequentTurns, 2);
-  assert.equal(conv.hits[0].speaker, "both");
-  assert.ok(conv.followUps);
-  assert.equal(conv.followUps.length, 2);
-  assert.equal(conv.followUps[1].turn, 3);
-  assert.ok(conv.followUps[1].preview.includes("分开独立维护"));
+  assert.equal(conv.matchedTurns, 1);
+  assert.equal(conv.timelines[0].turns[0].turn, 1);
+  assert.equal(conv.timelines[0].branchTurns, 3);
+  assert.equal(conv.timelines[0].turns[0].speaker, "both");
+  assert.deepEqual(conv.timelines[0].turns.map(t => t.turn), [1, 2, 3]);
+  assert.ok(conv.timelines[0].turns[2].snippet.includes("分开独立维护"));
+  assert.deepEqual(conv.timelines[0].gaps, []);
 
   // Natural-language Chinese question also finds the discussion in pure lexical mode.
   const nlRes = await searchWorkspace(root, { query: "两个工具的手册应该怎么维护", scope: "messages" });
   assert.equal(nlRes.conversations.totalSessions, 1);
 
   // workspace_thread anchored at hit 1 expands forward to show the reversal turn cleanly.
-  const thread = readWorkspaceThread(root, { id: conv.hits[0].id });
+  const thread = readWorkspaceThread(root, { id: conv.timelines[0].turns[0].id });
   assert.equal(thread.turns.length, 3);
   assert.equal(thread.turns[0].isAnchor, true);
   assert.ok(thread.turns[2].inputs[0].includes("分开独立维护"));
@@ -205,21 +203,21 @@ test("cross-host superseding, follow-up question without override, historical cu
     assert.notEqual(all.docs.items[0].createdAt.slice(0, 10), "2026-01-01");
   }
 
-  // Conversations are aggregated per session and presented newest-first.
+  // Sort by the matching event, not unrelated activity later in the session.
   assert.equal(all.conversations.totalSessions, 4);
   const hostsInOrder = all.conversations.items.map(item => item.host);
-  assert.deepEqual(hostsInOrder, ["antigravity", "dsh", "claude", "pi"]);
+  assert.deepEqual(hostsInOrder, ["dsh", "antigravity", "claude", "pi"]);
 
   // Assistant-only session is clearly tagged speaker="assistant" and scores lower than user utterances.
   const asstOnly = all.conversations.items.find(item => item.host === "claude");
   const userConfirmed = all.conversations.items.find(item => item.host === "antigravity");
   assert.ok(asstOnly && userConfirmed);
-  assert.equal(asstOnly.hits[0].speaker, "assistant");
+  assert.equal(asstOnly.timelines[0].turns[0].speaker, "assistant");
   assert.ok((userConfirmed.score ?? 0) > (asstOnly.score ?? 0));
 
   // Unfinished turn is flagged completed=false.
   const questionConv = all.conversations.items.find(item => item.host === "dsh");
-  assert.equal(questionConv?.completed, false);
+  assert.equal(questionConv?.timelines[0].turns[0].completed, false);
 
   // Historical cutoff (`to`) restores state as of 2026-12-04 without leaking Dec 6 follow-up turn or metadata.
   const cutoff = await searchWorkspace(root, {
@@ -231,11 +229,10 @@ test("cross-host superseding, follow-up question without override, historical cu
   assert.ok(cutoff.conversations.timeSpan.latest <= "2026-12-04T00:00:00.000Z");
   const agyAtCutoff = cutoff.conversations.items.find(item => item.host === "antigravity");
   assert.ok(agyAtCutoff);
-  assert.equal(agyAtCutoff.turns, 1);
+  assert.equal(agyAtCutoff.timelines[0].turns.length, 1);
   assert.equal(agyAtCutoff.to, "2026-12-03T10:05:00.000Z");
-  assert.equal(agyAtCutoff.hits[0].branchTurns, 1);
-  assert.equal(agyAtCutoff.hits[0].subsequentTurns, 0);
-  assert.equal(agyAtCutoff.followUps, undefined);
+  assert.equal(agyAtCutoff.timelines[0].branchTurns, 1);
+  assert.equal(readWorkspaceThread(root, agyAtCutoff.timelines[0].read).turns.length, 1);
   assert.equal(cutoff.conversations.items.some(item => item.host === "dsh"), false);
 
   // Queryless list with historical cutoff (`to`) returns visible turn on Dec 3, never leaking Dec 6 turn;
@@ -246,9 +243,9 @@ test("cross-host superseding, follow-up question without override, historical cu
     to: "2026-12-04T00:00:00.000Z",
   });
   assert.equal(listAtCutoff.conversations.totalSessions, 1);
-  assert.equal(listAtCutoff.conversations.items[0].turns, 1);
+  assert.equal(listAtCutoff.conversations.items[0].timelines[0].turns.length, 1);
   assert.equal(listAtCutoff.conversations.items[0].to, "2026-12-03T10:05:00.000Z");
-  assert.ok(!listAtCutoff.conversations.items[0].hits[0].snippet.includes("文档已同步拆分"));
+  assert.ok(!listAtCutoff.conversations.items[0].timelines[0].turns[0].snippet.includes("文档已同步拆分"));
 
   const gapWindow = await searchWorkspace(root, {
     scope: "messages",
@@ -259,7 +256,7 @@ test("cross-host superseding, follow-up question without override, historical cu
   assert.equal(gapWindow.conversations.totalSessions, 0);
 });
 
-test("multi-branch shared prefix never mixes sibling branches and long follow-ups sample adjacent + last turns", async t => {
+test("multi-branch shared prefix never mixes sibling branches and omitted ranges are explicit", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-search-branches-")));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -315,17 +312,18 @@ test("multi-branch shared prefix never mixes sibling branches and long follow-up
   assert.equal(search.conversations.totalSessions, 1);
   const item = search.conversations.items[0];
   assert.equal(item.branches, 2);
-  assert.equal(item.hits[0].forkBranches, 2);
-  // Most recently active branch (branch B, 9 turns) is selected; subsequentTurns = 8 (> 5) samples next 2 + last.
-  assert.equal(item.hits[0].branchTurns, 9);
-  assert.equal(item.hits[0].subsequentTurns, 8);
-  assert.ok(item.followUps);
-  assert.deepEqual(item.followUps.map(f => f.turn), [2, 3, 9]);
-  assert.ok(item.followUps[2].preview.includes("最终改用方案乙"));
-  assert.equal(item.followUps.some(f => f.preview.includes("方案甲")), false);
+  const timeline = item.timelines[0];
+  assert.equal(timeline.branch, 2);
+  assert.equal(timeline.branchTurns, 9);
+  assert.equal(timeline.turns.length, 8);
+  assert.ok(timeline.turns.at(-1).snippet.includes("最终改用方案乙"));
+  assert.equal(timeline.turns.some(f => f.snippet.includes("方案甲")), false);
+  assert.equal(timeline.gaps.length, 1);
+  assert.equal(search.conversations.truncated, true);
+  assert.equal(readWorkspaceThread(root, timeline.read).turns.length, 9);
 
   // Reading branch 1 explicitly stays strictly on branch A and reports divergence point.
-  const threadA = readWorkspaceThread(root, { id: item.hits[0].id, branch: 1 });
+  const threadA = readWorkspaceThread(root, { id: item.timelines[0].turns[0].id, branch: 1 });
   assert.equal(threadA.branch, 1);
   assert.equal(threadA.totalBranches, 2);
   assert.equal(threadA.turns.length, 3);
@@ -337,11 +335,11 @@ test("multi-branch shared prefix never mixes sibling branches and long follow-up
   assert.equal(threadA.branchesSummary[1].containsAnchor, true);
 
   // Reading default branch anchored at turn 1 selects branch B (latest) and respects after window.
-  const threadB = readWorkspaceThread(root, { id: item.hits[0].id, after: 3 });
+  const threadB = readWorkspaceThread(root, { id: item.timelines[0].turns[0].id, after: 3 });
   assert.equal(threadB.branch, 2);
   assert.equal(threadB.turns.length, 4);
   assert.equal(threadB.hasMoreAfter, true);
-  assert.equal(threadB.nextTurn, 5);
+  assert.equal(threadB.next.fromTurn, 5);
   assert.equal(threadB.turns.some(turn => turn.inputs[0].includes("方案甲")), false);
 
   // Requesting an exchange that does not belong to the chosen branch fails clearly.

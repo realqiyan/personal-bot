@@ -12,9 +12,9 @@
 
 **工作区**：组织资料和开展工作的目录范围。所有宿主共享业务资料与 `.pbot/config.json` 启用配置，各自管理原生会话和运行状态；已启用历史的宿主将主会话问答写入工作区归档。
 
-**对话消息归档**：宿主保存的主会话问答与已知原生分支顺序（`.pbot/messages/<yyyy>/<mm>/<dd>-<host>-<sessionId>.yaml`，独立 `inputs` 和 `assistant` 字段），不含工具调用、推理与中间过程。
+**对话消息归档**：宿主保存的主会话问答与已知原生分支顺序（`.pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml`，独立 `inputs` 和 `assistant` 字段），不含工具调用、推理与中间过程。
 
-**工作区搜索（`workspace_search`）**：统一检索工作区文档（本地词法与可选内置语义向量 RRF 融合）和跨宿主对话消息归档，按 `docs` 与 `conversations` 分组返回结果，由模型直接读取源文件或通过 `workspace_thread` 按分支回读。
+**工作区搜索（`workspace_search`）**：统一检索工作区文档（本地词法与可选内置语义向量 RRF 融合）和跨宿主对话消息归档，按 `docs` 与 `conversations` 分组返回结果，对话按分支展示命中、前后文和省略区间。模型可读取文档原文或通过 `workspace_thread` 在同一时间窗内按分支回读。
 
 **能力提供方（provider）**：通过宿主原生 CLI 或 MCP 提供查询、计算或业务操作的外部系统；代码中的 `src/services/` 则是插件自身的业务服务。
 
