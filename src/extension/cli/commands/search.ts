@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { searchGroupLimits } from "../../../model/search.js";
 import { requireThat } from "../../../common/validation.js";
@@ -7,17 +8,17 @@ import {
   inspectWorkspaceSearchIndex,
   syncWorkspaceSearchIndex,
 } from "../../../services/search/semantic-index.js";
-import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures, workspaceSearchConfig } from "../../../services/workspace/workspace-config.js";
 import { setupSearch, type SearchSetupOptions } from "../../../services/search/setup.js";
 import { executeSearch } from "../../../tools/search/actions.js";
 import { searchInput } from "../../../tools/search/contract.js";
 import { printJson, requireNonNegativeInt, resolveCliWorkspace, withSignals } from "../args.js";
-import type { CliCommand } from "../types.js";
+import type { CliCommand, CliContext } from "../types.js";
 
 const searchUsage = `用法
   pbot search [关键词或问题] [选项]
   pbot search setup [--url <地址>] [--model <名称>] [--api-key-env <变量名>] [--manual] [--apply]
-  pbot search index [--status | --rebuild | --clear]
+  pbot search index [--status | --rebuild [--yes] | --clear]
 
 查找文档和历史对话
   --scope all|docs|messages  查两者、只查文档或只查对话；省略时按筛选条件自动选择。
@@ -29,7 +30,7 @@ const searchUsage = `用法
   --session-offset N         对话翻页偏移，保留原条件并填上次的 nextSessionOffset。
 
 省略关键词时默认浏览最近会话（加 --scope docs 浏览近期文档）。
-搜索 index、setup 等与子命令同名的词时，把选项写在前面（如 pbot search --exact index）。
+搜索 index、setup 等与子命令同名的词时，用 -- 隔开（如 pbot search -- index）。
 对话回读见 pbot message --help。
   pbot search "invalid_grant" --path projects/ --exact
   pbot search "发布计划" --to 2026-12-19T10:45:00+08:00
@@ -46,31 +47,40 @@ const searchUsage = `用法
 语义索引管理（pbot search index）
   无选项时创建或增量更新索引；索引缓存保存在本机缓存目录，不写入工作区。
   --status                   查看索引状态和当前检索模式。
-  --rebuild                  忽略缓存重新构建索引。
+  --rebuild                  确认后忽略缓存重新构建索引。
+  --yes                      确认全量重建，仅与 --rebuild 一起使用。
   --clear                    删除本工作区的索引缓存。
   建索引会将文档和对话片段发给配置的嵌入服务；启用语义检索后，非 --exact 搜索也会发送查询。
 
 通用选项：--workspace <目录>（默认当前目录），--json（输出 JSON）。`;
-
-const searchOnlyFlags = new Set(["--scope", "--exact", "--path", "--host", "--from", "--to", "--session-offset", "--limit"]);
 
 type ParsedSearchCli =
   | { kind: "setup"; options: SearchSetupOptions }
   | { kind: "search"; input: Record<string, unknown> }
   | { kind: "index"; mode: "status" }
   | { kind: "index"; mode: "clear" }
-  | { kind: "index"; mode: "sync"; rebuild: boolean };
+  | { kind: "index"; mode: "sync"; rebuild: boolean; confirmed: boolean };
 
-function isSubcommand(args: readonly string[], name: "index" | "setup"): boolean {
-  if (args[0] !== name) return false;
-  return !args.slice(1).some(arg => searchOnlyFlags.has(arg.split("=")[0]!));
+async function confirmRebuild(root: string, url: string, model: string): Promise<boolean> {
+  requireThat(process.stdin.isTTY, "非交互环境请用 --rebuild --yes 确认全量重建。");
+  const input = createInterface({ input: process.stdin, output: process.stderr });
+  const prompt = `即将全量重建 ${root} 的索引，文档和对话片段将重新发送到 ${url}（${model}）。继续吗？[y/N] `;
+  try {
+    return await new Promise<boolean>(resolve => {
+      input.once("SIGINT", () => input.close());
+      input.once("close", () => resolve(false));
+      input.question(prompt, answer => resolve(/^(y|yes)$/i.test(answer.trim())));
+    });
+  } finally {
+    input.close();
+  }
 }
 
-function parseSearchCliArgs(args: string[]): ParsedSearchCli {
+function parseSearchCliArgs({ args, firstArgument }: CliContext): ParsedSearchCli {
   const string = { type: "string" } as const;
   const boolean = { type: "boolean" } as const;
 
-  if (isSubcommand(args, "setup")) {
+  if (firstArgument === "setup") {
     const { values } = parseArgs({
       args: args.slice(1),
       options: { url: string, model: string, "api-key-env": string, manual: boolean, apply: boolean },
@@ -79,7 +89,7 @@ function parseSearchCliArgs(args: string[]): ParsedSearchCli {
     return { kind: "setup", options: { ...rest, ...(keyEnv !== undefined ? { keyEnv } : {}) } };
   }
 
-  if (isSubcommand(args, "index")) {
+  if (firstArgument === "index") {
     const { values, positionals } = parseArgs({
       args: args.slice(1),
       allowPositionals: false,
@@ -87,14 +97,16 @@ function parseSearchCliArgs(args: string[]): ParsedSearchCli {
         status: boolean,
         clear: boolean,
         rebuild: boolean,
+        yes: boolean,
       },
     });
     requireThat(positionals.length === 0, searchUsage);
     const modeCount = [values.status, values.clear, values.rebuild].filter(Boolean).length;
     requireThat(modeCount <= 1, "pbot search index 的 --status、--clear、--rebuild 不能同时使用。");
+    requireThat(!values.yes || values.rebuild, "--yes 仅可与 --rebuild 一起使用。");
     if (values.status) return { kind: "index", mode: "status" };
     if (values.clear) return { kind: "index", mode: "clear" };
-    return { kind: "index", mode: "sync", rebuild: values.rebuild === true };
+    return { kind: "index", mode: "sync", rebuild: values.rebuild === true, confirmed: values.yes === true };
   }
 
   const { values, positionals } = parseArgs({
@@ -130,6 +142,10 @@ function parseSearchCliArgs(args: string[]): ParsedSearchCli {
   return { kind: "search", input };
 }
 
+function requiresSearch(command: ParsedSearchCli): boolean {
+  return command.kind !== "index" || command.mode === "sync";
+}
+
 export const searchCommand: CliCommand = {
   name: "search",
   summary: "查找工作区文档和历史对话，管理语义索引",
@@ -139,8 +155,7 @@ export const searchCommand: CliCommand = {
   supportsJsonFlag: true,
   beforeUpdate(ctx, _root, configuration) {
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
-    const allowWhenSearchDisabled = isSubcommand(ctx.args, "index") && (ctx.args.includes("--status") || ctx.args.includes("--clear"));
-    if (!allowWhenSearchDisabled) {
+    if (requiresSearch(parseSearchCliArgs(ctx))) {
       requireThat(workspaceFeatures(configuration).search, "当前工作区已停用工作区搜索（features.search: false）。");
     }
   },
@@ -150,9 +165,8 @@ export const searchCommand: CliCommand = {
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
     const features = workspaceFeatures(configuration);
     requireThat((await stat(root)).isDirectory(), "工作区必须是目录。");
-    const command = parseSearchCliArgs(ctx.args);
-    const allowWhenSearchDisabled = command.kind === "index" && (command.mode === "status" || command.mode === "clear");
-    if (!allowWhenSearchDisabled) {
+    const command = parseSearchCliArgs(ctx);
+    if (requiresSearch(command)) {
       requireThat(features.search, "当前工作区已停用工作区搜索（features.search: false）。");
     }
 
@@ -183,9 +197,16 @@ export const searchCommand: CliCommand = {
         printJson(await clearWorkspaceSearchIndex(root), ctx.json);
         return 0;
       }
+      const confirmedSearch = command.rebuild && !command.confirmed ? workspaceSearchConfig(configuration) : undefined;
+      if (confirmedSearch) {
+        const { embedding } = confirmedSearch;
+        requireThat(embedding, "尚未配置语义检索。运行 pbot search setup 查看配置方案。");
+        requireThat(await confirmRebuild(root, embedding.url, embedding.model), "已取消重建。");
+      }
       const outcome = await withSignals(
         async controller => syncWorkspaceSearchIndex(root, {
           rebuild: command.rebuild,
+          ...(confirmedSearch ? { confirmedSearch } : {}),
           signal: controller.signal,
         }),
         () => console.error("索引更新已取消。"),

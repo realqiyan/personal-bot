@@ -164,17 +164,23 @@ export const antigravityAdapter: PluginHostAdapter = {
     if (event.kind !== "record-message" || !object(event.raw)) return undefined;
     const sessionId = typeof event.raw.conversationId === "string" ? event.raw.conversationId.trim() : "";
     if (!sessionId) return undefined;
+    const observedAt = new Date().toISOString();
+    const lastUserInput = typeof event.raw.lastUserInput === "string" ? cleanUserRequest(event.raw.lastUserInput) : "";
     const terminationReason = typeof event.raw.terminationReason === "string" ? event.raw.terminationReason : undefined;
     const transcriptPath = typeof event.raw.transcriptPath === "string" ? event.raw.transcriptPath.trim() : "";
     if (transcriptPath) {
       const content = await readAntigravityTranscript(transcriptPath);
       if (content) {
         const session = projectAntigravityTranscript(sessionId, content, terminationReason);
-        if (session.branches.length) return { kind: "session", session };
+        const latest = session.branches[0]?.at(-1);
+        if (latest) {
+          // A delayed transcript can end before the input that triggered this Stop.
+          const current = !lastUserInput || latest.inputs.includes(lastUserInput);
+          return { kind: "session", session, ...(current ? { observedAt } : {}) };
+        }
       }
     }
-    const lastUserInput = typeof event.raw.lastUserInput === "string" ? event.raw.lastUserInput.trim() : "";
-    if (lastUserInput) return { kind: "input", sessionId, text: cleanUserRequest(lastUserInput), lastInputOnly: true };
+    if (lastUserInput) return { kind: "input", sessionId, text: lastUserInput, lastInputOnly: true, timestamp: observedAt };
     return undefined;
   },
   formatPass() {

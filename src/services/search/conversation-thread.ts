@@ -4,9 +4,10 @@ import { requireThat } from "../../common/validation.js";
 import {
   threadLimits, threadViews, type ThreadTurn, type WorkspaceThreadQuery, type WorkspaceThreadResult,
 } from "../../model/search.js";
-import { buildExchangeLineLookup, locateMatchLine, parseExchangeNodeId } from "../messages/message-query.js";
+import { buildExchangeLineLookup, parseExchangeNodeId } from "../messages/message-query.js";
 import { workspaceMessageFiles } from "../messages/workspace-messages.js";
-import { branchPage, compact, projectTimeline, resolveBranch, timeBounds, type Branch, type Timeline } from "./conversation-timeline.js";
+import { timeBounds } from "../messages/message-window.js";
+import { branchPage, compact, projectTimeline, resolveBranch, type Branch, type Timeline } from "./conversation-timeline.js";
 
 const maxAssistantCharsPerTurn = 3_000;
 const pageCharacterBudget = 24_000;
@@ -76,7 +77,7 @@ export function readWorkspaceThread(root: string, query: WorkspaceThreadQuery): 
   const lookup = buildExchangeLineLookup(join(files.directory, located.relPath));
   const turns: ThreadTurn[] = selected.ids.slice(start, end).map((turnId, index) => {
     const exchange = byId.get(turnId)!;
-    const line = locateMatchLine(lookup, turnId, []);
+    const line = lookup?.byExchangeId.get(turnId)?.start;
     const assistant = view === "turns" ? exchange.assistant : undefined;
     return {
       id: turnId,

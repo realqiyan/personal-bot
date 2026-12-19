@@ -11,7 +11,7 @@ import {
   type WorkspaceSearchResult,
   type WorkspaceSearchScope,
 } from "../../model/search.js";
-import { timeBounds } from "./conversation-timeline.js";
+import { timeBounds } from "../messages/message-window.js";
 import { conversationSearchSource } from "./conversation-search.js";
 import { docsSearchSource } from "./docs-search.js";
 import { prepareWorkspaceVectorQuery } from "./semantic-index.js";

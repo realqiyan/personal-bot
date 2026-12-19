@@ -1,11 +1,15 @@
 import type {
   ConversationSearchHit, ConversationTimeline, MessageBackendCandidate, TimelinePreview,
 } from "../../model/search.js";
+import { messageSessionSpan } from "../messages/message-index.js";
 import { buildExchangeLineLookup, locateMatchLine } from "../messages/message-query.js";
-import { branchPage, inputTime, instant, resolveBranch, type Branch, type Exchange, type Timeline, type TimeWindow } from "./conversation-timeline.js";
+import { inputTime, instant, type Exchange, type TimeWindow } from "../messages/message-window.js";
+import { branchPage, resolveBranch, type Branch, type Timeline } from "./conversation-timeline.js";
 
 const maxAnchors = 3;
 const maxTurns = 8;
+
+const latestActivity = (item: Exchange) => instant(messageSessionSpan([item]).to);
 
 export interface RankedSession {
   timeline: Timeline;
@@ -28,7 +32,7 @@ export function rankSession(
     top = Math.max(top, match.score);
     const user = instant(match.userTime ?? "");
     latestUser = Math.max(latestUser, user);
-    latest = Math.max(latest, match.speaker === "user" ? instant(match.userTime || exchange.from) : instant(exchange.to || exchange.from));
+    latest = Math.max(latest, match.speaker === "user" ? user : latestActivity(exchange));
   }
   if (!browsing && !matches.size) return undefined;
   return { timeline, path, matches, score: top, latest: browsing ? instant(timeline.span.to) : latest, latestUser };
@@ -57,13 +61,13 @@ function anchors(session: RankedSession): Exchange[] {
   const { timeline, matches } = session;
   const all = timeline.archive.exchanges;
   if (!matches.size) {
-    return [all.reduce((a, b) => instant(b.to || b.from) >= instant(a.to || a.from) ? b : a)];
+    return [all.reduce((a, b) => latestActivity(b) >= latestActivity(a) ? b : a)];
   }
   const found = all.filter(item => matches.has(item.id));
   const score = (item: Exchange) => matches.get(item.id)!.score;
   const user = (item: Exchange) => instant(matches.get(item.id)!.userTime ?? "");
   const latestUser = found.filter(item => Number.isFinite(user(item))).sort((a, b) => user(b) - user(a))[0];
-  const best = [...found].sort((a, b) => score(b) - score(a) || instant(b.to) - instant(a.to));
+  const best = [...found].sort((a, b) => score(b) - score(a) || latestActivity(b) - latestActivity(a));
   const chronological = [...found].sort((a, b) => instant(a.from) - instant(b.from));
   const ordered = [latestUser, best[0], chronological[0], chronological.at(-1), ...best];
   return [...new Set(ordered.filter((item): item is Exchange => !!item))].slice(0, maxAnchors);
@@ -136,7 +140,8 @@ function branchEvidence(
     cursor = index + 1;
     const exchange = timeline.byId.get(id)!;
     const match = matches.get(id);
-    const line = match && locateMatchLine(lookup, id, match.matchedTokens);
+    const line = match && match.speaker !== "title" && match.speaker !== "semantic"
+      ? locateMatchLine(lookup, exchange, match.matchedTokens) : undefined;
     turns.push({
       id, turn: index + 1, from: exchange.from, to: exchange.to, completed: exchange.completed,
       ...(line ? { line } : {}),

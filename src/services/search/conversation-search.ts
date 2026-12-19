@@ -7,7 +7,8 @@ import type {
 import { workspaceMessageFiles } from "../messages/workspace-messages.js";
 import { conversationBackend } from "./conversation-backend.js";
 import { pageSessions, presentSession, rankSession, type RankedSession } from "./conversation-evidence.js";
-import { instant, projectTimeline, timeBounds, type Timeline } from "./conversation-timeline.js";
+import { instant, timeBounds } from "../messages/message-window.js";
+import { projectTimeline, type Timeline } from "./conversation-timeline.js";
 import { analyzeLexicalQuery } from "./lexical.js";
 
 /** One corpus per request. Candidate engines see only the projected exchanges that thread can read. */
@@ -25,17 +26,12 @@ export function createConversationSearchSource(
       const notice = files.migrationNotice();
       if (notice) warnings.add(notice);
 
+      const vectors = context.semantic?.messages ?? [];
       const prefilter = query
-        ? files.searchCandidateAnyWithPaths(analyzeLexicalQuery(query, exact).prefilterTerms)
+        ? files.searchCandidateAnyWithPaths(analyzeLexicalQuery(query, exact).prefilterTerms, vectors.map(item => item.relPath))
         : { items: files.listWithPaths(host), engine: "node" as const };
       for (const warning of files.warnings) warnings.add(warning);
       const located = new Map(prefilter.items.map(item => [item.archive.id, item]));
-      const vectors = context.semantic?.messages ?? [];
-      for (const id of new Set(vectors.map(candidate => candidate.archiveId))) {
-        if (located.has(id)) continue;
-        const item = files.readWithPath(id);
-        if (item) located.set(id, item);
-      }
 
       const corpus = new Map<string, MessageArchive>();
       const timelines = new Map<string, Timeline>();

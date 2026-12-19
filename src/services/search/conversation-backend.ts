@@ -3,7 +3,7 @@ import type {
   ConversationHitSpeaker, MessageBackendCandidate, MessageSearchBackend, MessageSearchBackendRequest,
 } from "../../model/search.js";
 import { analyzeLexicalQuery, scoreTextMatch, type LexicalQuery } from "./lexical.js";
-import { inputTime, type Exchange } from "./conversation-timeline.js";
+import { inputTime, instant, type Exchange } from "../messages/message-window.js";
 
 type Match = MessageBackendCandidate & { direct: boolean };
 
@@ -12,21 +12,27 @@ function evaluate(archive: MessageArchive, exchange: Exchange, lexical: LexicalQ
   // phrases across input boundaries and can misattribute the assistant's words.
   const inputs = exchange.inputs.map(text => scoreTextMatch(text.toLowerCase(), lexical));
   const assistant = scoreTextMatch((exchange.assistant ?? "").toLowerCase(), lexical);
-  const userIndex = inputs.findLastIndex(part => part.matched);
+  const userMatch = inputs.find(part => part.matched);
+  let userTime = "";
+  for (const [index, part] of inputs.entries()) {
+    if (!part.matched) continue;
+    const time = inputTime(exchange, index);
+    if (instant(time) > instant(userTime)) userTime = time;
+  }
   const user = inputs.some(part => part.matchedTokens.length);
   const reply = assistant.matchedTokens.length > 0;
   if (!user && !reply) return undefined;
   const speaker: ConversationHitSpeaker = user && reply ? "both" : user ? "user" : "assistant";
   const combined = lexical.exact
-    ? inputs[userIndex] ?? assistant
+    ? userMatch ?? assistant
     : scoreTextMatch([...exchange.inputs, exchange.assistant ?? ""].join("\n").toLowerCase(), lexical);
-  const score = combined.score * (userIndex >= 0 ? 1.25 : assistant.matched ? 0.65 : 1);
+  const score = combined.score * (userMatch ? 1.25 : assistant.matched ? 0.65 : 1);
   return {
     archiveId: archive.id,
     exchangeId: exchange.id,
     speaker,
     matchedTokens: combined.matchedTokens,
-    ...(userIndex >= 0 ? { userTime: inputTime(exchange, userIndex) } : {}),
+    ...(userTime ? { userTime } : {}),
     score: Number(score.toFixed(4)),
     direct: combined.matched,
   };

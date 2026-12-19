@@ -28,7 +28,16 @@ function fileTimestamps(absPath: string): { createdAt?: string; updatedAt: strin
   return { ...(createdAt ? { createdAt } : {}), updatedAt };
 }
 
+/** Titles are display metadata. Only the source file contains the full heading. */
+export function documentTitlePreview(title: string): string {
+  return title.length <= 160 ? title : title.slice(0, 159).replace(/[\uD800-\uDBFF]$/, "") + "…";
+}
+
 export function extractDocTitle(content: string, relPath: string): string {
+  return documentTitlePreview(readDocTitle(content, relPath));
+}
+
+function readDocTitle(content: string, relPath: string): string {
   const lines = content.split(/\r?\n/, 30);
   let i = 0;
   if (lines[0]?.trim() === "---") {

@@ -7,6 +7,7 @@ import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
 import { MessageFiles } from "../../dist/storage/message-files.js";
+import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { resourceRoot } from "../../dist/common/paths.js";
 import { buildSystemPrompt } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
 
@@ -275,4 +276,61 @@ test("Pi keeps the native parent across an aborted empty reply", async t => {
   assert.equal(archive.exchanges[0].assistant, undefined);
   assert.equal(archive.exchanges[0].completed, false);
   assert.deepEqual(archive.branches, [archive.exchanges.map(turn => turn.id)]);
+});
+
+for (const scenario of ["full history", "late activation", "repeated opening"]) {
+  test(`Pi resumes a generated-ID archive across reload and tree navigation: ${scenario}`, async t => {
+    const { session, root } = await host(t);
+    const manager = session.sessionManager;
+    const files = new MessageFiles(join(root, ".pbot/messages"), "pi");
+    const sessionId = manager.getSessionId();
+    const repeated = scenario === "repeated opening";
+    if (repeated) {
+      // The first archived Q&A also occurred before recording. Only the two-turn sequence is unique.
+      manager.appendMessage({ role: "user", content: "Repeat", timestamp: Date.now() });
+      manager.appendMessage({ role: "assistant", content: [{ type: "text", text: "First" }], timestamp: Date.now(), stopReason: "stop" });
+    }
+    if (scenario !== "full history") {
+      manager.appendMessage({ role: "user", content: "Before activation", timestamp: Date.now() });
+    }
+    const questions = [];
+    for (const assistantText of ["First", "Second"]) {
+      questions.push(manager.appendMessage({ role: "user", content: "Repeat", timestamp: Date.now() }));
+      manager.appendMessage({ role: "assistant", content: [{ type: "text", text: assistantText }], timestamp: Date.now(), stopReason: "stop" });
+      await recordMessageCapture(root, "pi", { kind: "input", sessionId, text: "Repeat" });
+      await recordMessageCapture(root, "pi", { kind: "answer", sessionId, assistantText, completed: true });
+    }
+    const [old] = files.list();
+    for (const prompt of ["Continue", "Next"]) {
+      await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt }, { cwd: root });
+      manager.appendMessage({ role: "user", content: prompt, timestamp: Date.now() });
+      await session.extensionRunner.emit({ type: "agent_settled" });
+      await session.reload();
+    }
+    const [archive] = files.list();
+    assert.deepEqual(archive.exchanges.slice(0, 2), old.exchanges);
+    assert.equal(archive.exchanges.length, 4);
+    assert.deepEqual(archive.branches, [archive.exchanges.map(turn => turn.id)]);
+
+    // Returning to the first reply must exclude both the second reply and the new native continuation.
+    await session.navigateTree(questions[1]);
+    await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "Fork" }, { cwd: root });
+    const [forked] = files.list();
+    const parent = repeated ? [] : [old.exchanges[0].id];
+    assert.deepEqual(forked.branches, [...archive.branches, [...parent, forked.exchanges.at(-1).id]]);
+  });
+}
+
+test("Pi never guesses between identical generated-ID branches", async t => {
+  const { session, root } = await host(t);
+  const manager = session.sessionManager;
+  const sessionId = manager.getSessionId();
+  const branches = ["aaaaaaaa", "bbbbbbbb"].map(id => [{
+    entryIds: ["pi:1234567890000:" + id], inputs: ["Repeat"], from: "", to: "", completed: false,
+  }]);
+  await recordMessageCapture(root, "pi", { kind: "session", session: { sessionId, name: "", branches } });
+  manager.appendMessage({ role: "user", content: "Repeat", timestamp: Date.now() });
+  await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "Continue" }, { cwd: root });
+  const [archive] = new MessageFiles(join(root, ".pbot/messages"), "pi").list();
+  assert.deepEqual(archive.branches.map(path => path.length), [1, 1, 1]);
 });

@@ -5,6 +5,7 @@ export type CliUpdatePolicy = "none" | "workspace" | "hook";
 export interface CliContext {
   readonly verb: string;
   readonly rawArgs: readonly string[];
+  readonly firstArgument?: string;
   readonly args: string[];
   readonly workspace?: string;
   readonly json: boolean;

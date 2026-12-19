@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { chunkDocument } from "../../dist/services/search/semantic-index.js";
 import {
   inspectVectorIndex,
   readVectorIndex,
@@ -97,4 +98,17 @@ test("vector-index storage enforces private permissions, workspace isolation, in
   await writeFile(matrix, Buffer.alloc(4));
   assert.equal(readVectorIndex(pathsA, wsA), undefined);
   assert.equal(inspectVectorIndex(wsA).indexed, false);
+});
+
+test("document budgets include headings, paths and overlap without dropping source lines", () => {
+  const title = "x".repeat(50_000);
+  const chunks = chunkDocument("directory/".repeat(200) + "export.md", "# " + title + "\nbody");
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every(chunk => chunk.text.length <= 1500 && chunk.title.length <= 160 && chunk.title.endsWith("…")));
+  assert.equal(chunks.at(-1).startLine, 2);
+  assert.ok(chunks.at(-1).text.endsWith("body"));
+  const lines = ["# Guide", "a".repeat(1100), "b".repeat(100), "c".repeat(1450), "d".repeat(900)];
+  const normal = chunkDocument("guide.md", lines.join("\n"));
+  assert.ok(normal.every(chunk => chunk.text.length <= 1500));
+  for (const line of lines) assert.ok(normal.some(chunk => chunk.text.includes(line)));
 });

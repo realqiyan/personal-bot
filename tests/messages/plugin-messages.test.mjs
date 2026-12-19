@@ -5,6 +5,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { parseYaml } from "../../dist/common/yaml.js";
 import { searchWorkspaceMessages } from "../../dist/services/messages/message-query.js";
 import { inspectWorkspaceMessages } from "../../dist/services/messages/message-migrate.js";
 
@@ -328,4 +329,55 @@ test("Antigravity reconciles repeated missing-transcript Stops with later native
   await snapshot("Earlier", "Later");
   assert.deepEqual(states("Earlier"), [true]);
   assert.deepEqual(states("Later"), [true]);
+});
+
+test("live Stop keeps the first observation across missing timestamps, replay and native corrections", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-agy-clock-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
+  const transcriptPath = join(root, "transcript.jsonl");
+  const stop = async (steps, lastUserInput = "Start") => {
+    if (steps) await writeFile(transcriptPath, steps.map((entry, step_index) => JSON.stringify({ step_index, ...entry })).join("\n"));
+    const child = exec(process.execPath, [resolve("lib/plugin.js"), "antigravity", "hook"], {
+      cwd: root, env: { HOME: root, PATH: process.env.PATH },
+    });
+    child.child.stdin.end(JSON.stringify({
+      hookEventName: "Stop", conversationId: "clock", workspacePaths: [root], transcriptPath, lastUserInput,
+    }));
+    await child;
+    const { path } = searchWorkspaceMessages(root).matches[0];
+    return parseYaml(await readFile(join(root, path), "utf8")).exchanges;
+  };
+  const [original] = await stop();
+  const steps = [
+    { type: "USER_INPUT", content: "Start" },
+    { type: "USER_INPUT", content: "Later", created_at: "invalid" },
+    { type: "PLANNER_RESPONSE", content: "Finished" },
+  ];
+  const before = Date.now();
+  const [recorded] = await stop(steps);
+  assert.equal(recorded.from, original.from);
+  assert.equal(recorded.inputTimes[0], original.from);
+  assert.ok(Date.parse(recorded.inputTimes[1]) >= before);
+  assert.ok(Date.parse(recorded.to) >= Date.parse(recorded.inputTimes[1]));
+  assert.deepEqual(await stop(steps), [recorded]);
+  const corrected = steps.map((entry, i) => ({ ...entry, created_at: "2026-11-15T00:00:0" + i + "Z" }));
+  const [native] = await stop(corrected);
+  assert.deepEqual(native.inputTimes, corrected.slice(0, 2).map(step => step.created_at));
+  assert.equal(native.to, corrected[2].created_at);
+  assert.deepEqual(await stop(steps), [native]);
+
+  const delayed = [
+    ...steps,
+    { type: "USER_INPUT", content: "Previously unseen" },
+    { type: "PLANNER_RESPONSE", content: "Old answer" },
+  ];
+  const [, historical] = await stop(delayed, "Still missing");
+  assert.equal(historical.from, "");
+  assert.equal(historical.to, "");
+  const [, past, live] = await stop([...delayed, { type: "USER_INPUT", content: "Still missing" }], "Still missing");
+  assert.deepEqual(past, historical);
+  assert.ok(Number.isFinite(Date.parse(live.from)));
+  assert.equal(live.to, live.from);
 });

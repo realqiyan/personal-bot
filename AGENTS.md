@@ -32,6 +32,7 @@ Top-level layers are strictly unidirectional and enforced by `dependency-cruiser
 
 - TypeScript ESM, 2-space indentation, double quotes, semicolons, `.js` suffixes in relative imports, `import type` for type-only imports, strict compiler checks.
 - Tests use `node:test` and `node:assert/strict` with real local files, processes, and host SDKs—no mocks, stubs, fake models, personal credentials, or assertions on prose wording in prompts or docs.
+- Base tests and verification on observed behavior, documented contracts, or explicit requirements. Before constructing a regression case, verify that the triggering condition can occur in a supported workflow. Do not invent failure scenarios or treat a hand-crafted input alone as evidence of a real bug.
 - Update relevant sections of `AGENTS.md`, `README*.md`, `docs/`, or `scripts/README.md` when design decisions, module boundaries, build steps, or usage change.
 
 ## Verification & Commits

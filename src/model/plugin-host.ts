@@ -43,6 +43,8 @@ export type MessageCapture =
   | {
       kind: "session";
       session: MessageSession;
+      /** Live hook time for the current turn. Omitted when importing past events. */
+      observedAt?: string;
     };
 
 export type HostEvent =

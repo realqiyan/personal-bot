@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dshHost } from "../helpers/dsh-host.mjs";
+import { projectAntigravityTranscript } from "../../dist/integrations/hosts/antigravity/adapter.js";
+import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import * as pbot from "../../dist/dsh.js";
 import { initializeWorkspaceConfig } from "../../dist/services/workspace/workspace-config.js";
 
@@ -48,6 +50,26 @@ test("dsh management exposes snapshot, history, and /pbot worker while rejecting
 
     const messageResult = await management.messages({ ...request, input: { action: "search", host: "dsh" } }, signal);
     assert.equal(messageResult.total, 0);
+
+    const transcript = [
+      { type: "USER_INPUT", content: "early", created_at: "2026-12-01T10:00Z" },
+      { type: "USER_INPUT", content: "intervention", created_at: "2026-12-01T19:00+08:00" },
+      { type: "PLANNER_RESPONSE", content: "undated" },
+    ].map(item => JSON.stringify(item)).join("\n");
+    const session = projectAntigravityTranscript("sample", transcript);
+    await recordMessageCapture(root, "antigravity", { kind: "session", session });
+    const find = query => management.messages({ ...request, input: {
+      action: "search", from: "2026-12-01T10:55Z", to: "2026-12-01T11:05Z", query,
+    } }, signal);
+    for (const query of ["", "intervention"]) {
+      const { matches, total } = await find(query);
+      assert.equal(total, 1);
+      assert.equal(matches[0].snippet, "Q: intervention");
+      assert.equal(matches[0].from, matches[0].to);
+      assert.equal(matches[0].completed, false);
+    }
+    assert.equal((await find("early")).total, 0);
+    assert.equal((await find("undated")).total, 0);
 
     const noMessages = join(root, "no-messages");
     await mkdir(join(noMessages, ".pbot"), { recursive: true });

@@ -19,6 +19,8 @@ export interface MessageSession {
   branches: MessageExchange[][];
   /** A partial observation follows this native entry, when it was archived. */
   parentEntryId?: string;
+  /** Native branch through the parent, for archives without native IDs. Never persisted. */
+  parentHistory?: readonly Pick<MessageExchange, "inputs" | "assistant">[];
   /** Earlier partial observations replaced along the same native branch or turn; never persisted. */
   supersededEntryIds?: string[];
   /** Ordered native inputs for reconciling provisional last-input observations; never persisted. */

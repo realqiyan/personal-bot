@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { isMessageIdentifier, requireThat } from "../common/validation.js";
+import { rgFileArgs, rgFilePaths } from "../common/ripgrep.js";
 import type { MessageArchive, MessageHost } from "../model/message.js";
 import { internalPath, readJsonFile, syncDirectory } from "./atomic-json.js";
 import { readYamlFile, writeYamlFile } from "./atomic-yaml.js";
@@ -205,25 +206,14 @@ export function findCandidateYamlFilesAny(
 
   const allSafe = cleaned.every(term => !rgUnsafeChars.test(term) && JSON.stringify(term).slice(1, -1) === term);
   if (allSafe) {
-    const args = [
-      "--ignore-case",
-      "--fixed-strings",
-      "--files-with-matches",
-      "--glob", "*.yaml",
-      "--no-ignore",
-      "--hidden",
-    ];
-    for (const term of cleaned) args.push(`--regexp=${term}`);
-    args.push("--", directory);
+    const args = [...rgFileArgs(cleaned), "--glob", "*.yaml", "--hidden", "--", directory];
     const result = spawnSync("rg", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, timeout: 10_000 });
     if (!result.error && (result.status === 0 || result.status === 1)) {
       if (result.status === 1) return { files: [], engine: "rg" };
       const base = resolve(directory);
       const matched: string[] = [];
-      for (const line of result.stdout.split(/\r?\n/)) {
-        const trimmedLine = line.trim();
-        if (!trimmedLine) continue;
-        const rel = relative(base, resolve(trimmedLine)).replaceAll("\\", "/");
+      for (const path of rgFilePaths(result.stdout)) {
+        const rel = relative(base, resolve(path)).replaceAll("\\", "/");
         if (relativeYamlPattern.test(rel)) {
           matched.push(rel);
         }
@@ -606,9 +596,11 @@ export class MessageFiles {
     return { items: this.listWithPaths(undefined, files), engine };
   }
 
-  /** Isolated read-only OR candidate pre-filter across `.pbot/messages/` YAML files. */
-  searchCandidateAnyWithPaths(terms: readonly string[]): { items: LocatedMessageArchive[]; engine: "rg" | "node" } {
+  /** Read lexical and vector candidates once, with the same per-file error isolation. */
+  searchCandidateAnyWithPaths(terms: readonly string[], extraPaths: readonly string[] = []) {
     const { files, engine } = findCandidateYamlFilesAny(this.directory, terms);
-    return { items: this.listWithPaths(undefined, files), engine };
+    const paths = new Set(files);
+    for (const rel of extraPaths) if (relativeYamlPattern.test(rel)) paths.add(rel);
+    return { items: this.listWithPaths(undefined, [...paths]), engine };
   }
 }

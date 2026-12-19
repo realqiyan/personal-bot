@@ -4,6 +4,7 @@ import { requireThat } from "../../common/validation.js";
 import { messagePageLimits } from "../../model/message.js";
 import type { MessageArchive, MessageHost, MessageQuery } from "../../model/message.js";
 import type { LocatedMessageArchive } from "../../storage/message-files.js";
+import { instant, projectMessages, timeBounds, type Exchange } from "./message-window.js";
 import { workspaceMessageFiles } from "./workspace-messages.js";
 import { formatExchangeText, messageSessionSpan, messageSessionTitle, orderedMessageExchanges } from "./message-index.js";
 
@@ -115,16 +116,6 @@ function sliceSnippet(text: string, tokens: readonly string[]): string {
   return text.slice(start, start + 400);
 }
 
-export function inTimeRange(from: string, to: string, after: number, before: number): boolean {
-  const fromMs = from ? Date.parse(from) : NaN;
-  const toMs = to ? Date.parse(to) : NaN;
-  const startMs = Number.isNaN(fromMs) ? toMs : fromMs;
-  const endMs = Number.isNaN(toMs) ? fromMs : toMs;
-  if (after !== -Infinity && (Number.isNaN(endMs) || endMs < after)) return false;
-  if (before !== Infinity && (Number.isNaN(startMs) || startMs > before)) return false;
-  return true;
-}
-
 function tokenizeQuery(query: string, exact: boolean): string[] {
   const trimmed = query.trim().toLowerCase();
   if (!trimmed) return [];
@@ -141,54 +132,69 @@ function longestToken(tokens: readonly string[]): string {
   return best;
 }
 
-/** Find 1-based line numbers for each exchange id (and optionally a matching token inside it) in a message YAML file. */
-export function buildExchangeLineLookup(absolutePath: string): { lines: string[]; byExchangeId: Map<string, { start: number; end: number }> } | undefined {
+interface ExchangeLines {
+  start: number;
+  inputs: number[];
+  assistant?: number;
+}
+
+/** Index the fields of our block-style YAML, never IDs or timestamps as search text. */
+export function buildExchangeLineLookup(absolutePath: string) {
   let content: string;
   try { content = readFileSync(absolutePath, "utf8"); }
   catch { return undefined; }
   const lines = content.split(/\r?\n/);
-  const starts: { id: string; line: number }[] = [];
-  let inExchanges = false;
-  let exchangesEnd = lines.at(-1) === "" ? lines.length - 1 : lines.length;
-  for (let i = 0; i < lines.length; i++) {
+  const byExchangeId = new Map<string, ExchangeLines>();
+  const start = lines.indexOf("exchanges:");
+  if (start < 0) return undefined;
+  let current: ExchangeLines | undefined;
+  let inInputs = false;
+  for (let i = start + 1; i < lines.length; i++) {
     const line = lines[i]!;
-    if (!inExchanges) {
-      if (line === "exchanges:") inExchanges = true;
-      continue;
+    if (!line) continue;
+    if (!line.startsWith(" ")) break;
+    if (line.startsWith("  - ")) {
+      const match = /^  - id:\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*$/.exec(line);
+      current = undefined;
+      inInputs = false;
+      if (match) {
+        current = { start: i + 1, inputs: [] };
+        byExchangeId.set(match[1] ?? match[2] ?? match[3]!, current);
+      }
+    } else if (current && /^    \S/.test(line)) {
+      inInputs = line === "    inputs:";
+      if (line.startsWith("    assistant: ")) current.assistant = i + 1;
+    } else if (current && inInputs && line.startsWith("      - ")) {
+      current.inputs.push(i + 1);
     }
-    if (line.length > 0 && !line.startsWith(" ")) {
-      exchangesEnd = i;
-      break;
-    }
-    const match = /^  - id:\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*$/.exec(line);
-    if (match) {
-      const id = match[1] ?? match[2] ?? match[3]!;
-      starts.push({ id, line: i + 1 });
-    }
-  }
-  const byExchangeId = new Map<string, { start: number; end: number }>();
-  for (let i = 0; i < starts.length; i++) {
-    const current = starts[i]!;
-    const end = i + 1 < starts.length ? starts[i + 1]!.line - 1 : exchangesEnd;
-    byExchangeId.set(current.id, { start: current.line, end });
   }
   return { lines, byExchangeId };
 }
 
+/** Resolve a visible utterance to its original scalar. Omit unverifiable citations. */
 export function locateMatchLine(
-  lookup: ReturnType<typeof buildExchangeLineLookup>,
-  exchangeId: string,
-  tokens: readonly string[],
+  lookup: ReturnType<typeof buildExchangeLineLookup>, exchange: Exchange, tokens: readonly string[],
 ): number | undefined {
-  if (!lookup) return undefined;
-  const span = lookup.byExchangeId.get(exchangeId);
-  if (!span) return undefined;
-  if (!tokens.length) return span.start;
-  for (let lineNo = span.start; lineNo <= span.end; lineNo++) {
-    const lower = (lookup.lines[lineNo - 1] ?? "").toLowerCase();
-    if (tokens.some(token => lower.includes(token))) return lineNo;
+  const fields = lookup?.byExchangeId.get(exchange.id);
+  if (!fields || !lookup || !tokens.length) return undefined;
+  const { lines } = lookup;
+  function locate(text: string, start: number | undefined) {
+    if (!start) return undefined;
+    const lower = text.toLowerCase();
+    const block = /^(?:    assistant: |      - )\|[\d+-]*$/.test(lines[start - 1]!);
+    for (const token of tokens) {
+      const offset = lower.indexOf(token);
+      if (offset < 0) continue;
+      const line = block ? start + lower.slice(0, offset).split("\n").length : start;
+      if (lines[line - 1]?.toLowerCase().includes(token.split("\n")[0]!)) return line;
+    }
+    return undefined;
   }
-  return span.start;
+  for (const [i, text] of exchange.inputs.entries()) {
+    const line = locate(text, fields.inputs[exchange.sourceInputIndices?.[i] ?? i]);
+    if (line) return line;
+  }
+  return exchange.assistant ? locate(exchange.assistant, fields.assistant) : undefined;
 }
 
 interface ArchiveSearchItem {
@@ -223,80 +229,48 @@ interface MessageArchiveSearchOutput {
 
 /** Search or list workspace `.pbot/messages/` YAML files for dsh Web UI pagination. */
 function searchWorkspaceMessageArchives(root: string, options: MessageSearchOptions = {}): MessageArchiveSearchOutput {
-  const { host, sessionId, from, to, exact = false } = options;
+  const { host, sessionId, exact = false } = options;
   const tokens = tokenizeQuery(options.query ?? "", exact);
-  const after = from === undefined ? -Infinity : Date.parse(from);
-  const before = to === undefined ? Infinity : Date.parse(to);
-  requireThat(!Number.isNaN(after) && !Number.isNaN(before) && after <= before, "时间范围无效：请使用 ISO 日期或时间，且 from 不晚于 to。");
-
+  const bounds = timeBounds(options);
   const files = workspaceMessageFiles(root);
   const warnings: string[] = [];
   const legacyNotice = files.migrationNotice();
   if (legacyNotice) warnings.push(legacyNotice);
   const matches: ArchiveSearchItem[] = [];
-  let engine: "rg" | "node" = "node";
-
-  if (!tokens.length) {
-    const archives = files.listWithPaths(host);
-    warnings.push(...files.warnings);
-    for (const { archive, relPath } of archives) {
-      if (sessionId && archive.sessionId !== sessionId) continue;
-      const ordered = orderedMessageExchanges(archive);
-      const span = messageSessionSpan(ordered);
-      if (!inTimeRange(span.from, span.to, after, before)) continue;
-      const title = messageSessionTitle(archive);
-      const firstText = ordered[0] ? formatExchangeText(ordered[0]) : "";
+  const { items, engine } = tokens.length
+    ? files.searchCandidateWithPaths(longestToken(tokens))
+    : { items: files.listWithPaths(host), engine: "node" as const };
+  warnings.push(...files.warnings);
+  for (const { archive, relPath } of items) {
+    if ((host && archive.host !== host) || (sessionId && archive.sessionId !== sessionId)) continue;
+    const view = projectMessages(archive, bounds);
+    if (!view.exchanges.length) continue;
+    warnings.push(...view.warnings);
+    const source = {
+      path: workspaceMessagePath(relPath), host: archive.host, sessionId: archive.sessionId, name: view.name, engine,
+    };
+    if (!tokens.length) {
       matches.push({
-        kind: "session",
-        path: workspaceMessagePath(relPath),
-        line: 1,
-        host: archive.host,
-        id: archive.id,
-        sessionId: archive.sessionId,
-        name: title,
-        from: span.from,
-        to: span.to,
-        completed: span.completed,
-        snippet: sliceSnippet(firstText || title, []),
-        engine: "node",
+        ...source, kind: "session", id: archive.id, line: 1, ...messageSessionSpan(view.exchanges),
+        snippet: sliceSnippet(formatExchangeText(view.exchanges[0]!) || view.name, []),
+      });
+      continue;
+    }
+    let lookup: ReturnType<typeof buildExchangeLineLookup>;
+    for (const item of view.exchanges) {
+      const combined = formatExchangeText(item);
+      const searchable = (view.name + "\n" + combined).toLowerCase();
+      if (!tokens.every(token => searchable.includes(token))) continue;
+      lookup ??= buildExchangeLineLookup(join(files.directory, relPath));
+      const line = locateMatchLine(lookup, item, tokens);
+      matches.push({
+        ...source, kind: "exchange", id: item.id, ...messageSessionSpan([item]),
+        ...(line !== undefined ? { line } : {}),
+        snippet: sliceSnippet(combined, tokens),
       });
     }
-  } else {
-    const candidate = files.searchCandidateWithPaths(longestToken(tokens));
-    engine = candidate.engine;
-    warnings.push(...files.warnings);
-    for (const { archive, relPath } of candidate.items) {
-      if (host && archive.host !== host) continue;
-      if (sessionId && archive.sessionId !== sessionId) continue;
-      const ordered = orderedMessageExchanges(archive);
-      const title = messageSessionTitle(archive);
-      let lineLookup: ReturnType<typeof buildExchangeLineLookup> | undefined;
-      for (const item of ordered) {
-        if (!inTimeRange(item.from, item.to, after, before)) continue;
-        const combined = formatExchangeText(item);
-        const searchable = `${title}\n${combined}`.toLowerCase();
-        if (!tokens.every(token => searchable.includes(token))) continue;
-        lineLookup ??= buildExchangeLineLookup(join(files.directory, relPath));
-        const line = locateMatchLine(lineLookup, item.id, tokens);
-        matches.push({
-          kind: "exchange",
-          path: workspaceMessagePath(relPath),
-          ...(line !== undefined ? { line } : {}),
-          host: archive.host,
-          id: item.id,
-          sessionId: archive.sessionId,
-          name: title,
-          from: item.from,
-          to: item.to,
-          completed: item.completed,
-          snippet: sliceSnippet(combined, tokens),
-          engine,
-        });
-      }
-    }
   }
-
-  matches.sort((a, b) => b.to.localeCompare(a.to) || a.id.localeCompare(b.id));
+  matches.sort((a, b) => instant(b.to) - instant(a.to) || a.id.localeCompare(b.id));
   return { matches, engine, warnings: [...new Set(warnings)] };
 }
 
@@ -376,7 +350,7 @@ export function readWorkspaceMessages(
     requireThat(exchange, "消息节点不存在，请重新搜索。");
     const title = messageSessionTitle(archive);
     const lookup = buildExchangeLineLookup(join(files.directory, relPath));
-    const line = locateMatchLine(lookup, exchange.id, []);
+    const line = lookup?.byExchangeId.get(exchange.id)?.start;
     const formatted = formatExchangeText(exchange);
     const sliced = sliceText(formatted, offset, limit);
     return {
@@ -404,7 +378,7 @@ export function readWorkspaceMessages(
   const title = messageSessionTitle(archive);
   const lookup = buildExchangeLineLookup(join(files.directory, relPath));
   const allChildren: MessageNodeBrief[] = ordered.map(item =>
-    exchangeBrief(archive, relPath, item, title, locateMatchLine(lookup, item.id, [])),
+    exchangeBrief(archive, relPath, item, title, lookup?.byExchangeId.get(item.id)?.start),
   );
   const pagedChildren = page(allChildren, childrenOffset, 20);
   const body = ordered.map(formatExchangeText).join("\n\n---\n\n");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
-import { mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -85,6 +85,31 @@ test("local Ollama: real hybrid retrieval, extension changes, incremental reuse 
   assert.equal(partial.conversations.items[0].timelines[0].turns[0].completed, false);
   assert.equal((await search("回滚", { scope: "messages", host: "dsh" })).conversations.totalSessions, 0);
 
+  if (process.getuid?.() !== 0) {
+    const archive = join(root, both.conversations.items[0].path);
+    await chmod(archive, 0);
+    try {
+      const isolated = cli(paraphrase);
+      assert.equal(isolated.docs.items[0].path, "release.md");
+      assert.equal(isolated.conversations.totalSessions, 0);
+      assert.equal(isolated.summary.warnings.length, 1);
+    } finally { await chmod(archive, 0o600); }
+
+    await appendFile(archive, "\n");
+    await chmod(archive, 0);
+    try {
+      const update = cli("index");
+      assert.equal(update.removedFiles, 0);
+      assert.equal(update.messageFiles, 1);
+      assert.equal(update.warnings.length, 1);
+      assert.equal(cli(paraphrase).conversations.totalSessions, 0);
+    } finally { await chmod(archive, 0o600); }
+    const recovered = cli("index");
+    assert.equal(recovered.embeddedChunks, 0);
+    assert.equal(recovered.reusedChunks, first.totalChunks);
+    assert.equal(cli(paraphrase).conversations.totalSessions, 1);
+  }
+
   const positive = [[paraphrase, "release.md"], ["差旅费需要哪些凭证", "travel.md"], ["做面包的温度和时间", "food.md"]];
   const negative = ["量子纠缠实验", "飞行员执照", "xyzzy_987XYZ"];
   let top = 0;
@@ -121,7 +146,7 @@ test("local Ollama: real hybrid retrieval, extension changes, incremental reuse 
   assert.equal((await search("IDENTIFIER_7Y2")).docs.items[0].path, "source.js");
   assert.equal((await search("数据库迁移")).docs.items[0].path, "settings.json");
   assert.equal(cli("index", "--status").mode, "hybrid");
-  assert.equal(cli("index", "--rebuild").reusedChunks, 0);
+  assert.equal(cli("index", "--rebuild", "--yes").reusedChunks, 0);
 
   saved.search.embedding.model = "missing-local-test-model";
   await writeFile(config, JSON.stringify(saved));

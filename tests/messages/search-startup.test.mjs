@@ -22,7 +22,7 @@ async function fixture(t, overrides = {}) {
     cwd: root, env, encoding: "utf8", timeout: 8000, stdio: ["pipe", "pipe", "pipe"],
     input: event ? JSON.stringify(event) : "",
   });
-  const cli = (...args) => JSON.parse(run([resolve("bin/pbot.mjs"), ...args, "--json"]));
+  const cli = (...args) => JSON.parse(run([resolve("bin/pbot.mjs"), "--json", ...args]));
   const hook = (session_id, source) => run([resolve("lib/plugin.js"), "codex", "hook"],
     { cwd: root, session_id, hook_event_name: "SessionStart", source });
   const worker = (id, host = "codex") => run([resolve("lib/extension/search-refresh.js"), host, id]);
@@ -126,4 +126,19 @@ test("credentials in invalid URLs and malformed bearer values stay out of diagno
     await assert.rejects(embedTexts({ ...offline, apiKey }, ["input"], { timeoutMs: 1000 }),
       error => !String(error).includes(secret) && !error.cause);
   }
+});
+
+test("search dispatch keeps option positions and CLI rebuild requires explicit confirmation", async t => {
+  const { root, cli, status } = await fixture(t, { search: { embedding: offline } });
+  assert.equal(cli("search", "--json", "index").summary.query, "index");
+  assert.equal(cli("search", "--workspace", root, "setup").summary.query, "setup");
+  assert.equal(cli("search", "--exact", "index").summary.query, "index");
+  assert.equal(cli("search", "--", "setup").summary.query, "setup");
+  assert.equal(cli("--workspace", root, "search", "setup").applied, false);
+  assert.throws(() => cli("search", "index", "--exact"));
+  assert.throws(() => cli("search", "index", "--yes"));
+  assert.throws(() => cli("search", "index", "--rebuild"), error => error.status === 1);
+  assert.equal(status().exists, false);
+  assert.equal(cli("search", "index", "--rebuild", "--yes").totalChunks, 0);
+  assert.equal(status().indexed, true);
 });

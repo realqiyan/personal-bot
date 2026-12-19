@@ -188,6 +188,7 @@ export interface VectorDocCandidate {
 }
 
 export interface VectorMessageCandidate {
+  relPath: string;
   archiveId: string;
   exchangeId: string;
   chunk: number;

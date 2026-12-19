@@ -33,7 +33,7 @@ pbot search "出口节点" --scope docs --path projects/ --json
 pbot search "invalid_grant" --scope messages --host dsh --exact --json
 ```
 
-`index` 和 `setup` 是管理子命令。脚本传入任意查询词时，用 `pbot search -- "$query"` 隔开子命令。搜索字面词 `index` 或 `setup` 时用 `pbot search --exact index` 或 `pbot search --exact setup`。
+只有紧跟 `search` 的 `index` 和 `setup` 才是管理子命令。例如，`pbot search index --json` 更新索引，`pbot search --json index` 搜索关键词。脚本传入任意查询词时，将选项放在 `--` 前面，例如 `pbot search --json -- "$query"`。
 
 | `workspace_search` 参数 | 说明 |
 | --- | --- |
@@ -46,7 +46,7 @@ pbot search "invalid_grant" --scope messages --host dsh --exact --json
 | `limit` | 每组最大条数，默认 8 篇文档、6 场会话，最多 50 |
 | `sessionOffset` / `--session-offset` | 会话搜索的起始偏移量，默认 0 |
 
-`summary` 列出查询范围、使用的引擎与诊断。`docs` 提供相对路径、行号、片段和文件系统时间，用宿主的读文件工具查看原文。`conversations` 按会话聚合，每条时间线按分支顺序列出轮次。会话起止时间覆盖当前时间窗内的可见活动。默认检索兼顾相关性和最近的用户命中，页内按命中时间倒序排列。
+`summary` 列出查询范围、使用的引擎与诊断。`docs` 提供相对路径、行号、片段和文件系统时间。文档标题超过 160 个字符时显示省略号，可按路径查看完整原文。`conversations` 按会话聚合，每条时间线按分支顺序列出轮次。会话起止时间覆盖当前时间窗内的可见活动。默认检索兼顾相关性和最近的用户命中，页内按命中时间倒序排列。
 
 `conversations.truncated` 表示还有未展示的会话、分支、命中、轮次或被截短的片段。每场会话的 `matchedTurns` 和 `omittedMatches` 分别给出命中轮数和未展示的命中数。只有返回 `nextSessionOffset` 时才有下一批会话。
 
@@ -69,9 +69,9 @@ pbot message thread pi-19-example:0:e7 --before 2 --after 3 --to 2026-12-19T10:4
 | `expectedTurnId` / `--expected-turn-id` | 使用 `read` 或 `next` 时保留，校验起始轮次。手动跳页或按命中 ID 展开上下文时省略 |
 | `fromTurn` / `--from-turn`、`limit` | 按会话分页，或传轮次 ID 和 `fromTurn` 定位分支后分页。从第 1 轮起算，默认问答 10 轮、用户输入 50 轮，最多 100 轮。分页与前后文参数分开使用 |
 
-一次问答可以有多次用户输入。`inputTimes` 与 `inputs` 按位置对应。时间窗跨过一轮问答时，只显示可确定落在窗口内的发言。缺少独立时间的追加输入只有在整轮都落入窗口时才可见。分页可能因内容长度提前结束，以 `next` 为准。助手回复被截短时有 `assistantTruncated` 标记。
+一次问答可以有多次用户输入。`inputTimes` 与 `inputs` 按位置对应。多次输入命中时，按其中最新的有效时间排序。实时采集缺少原生时间时可使用首次采集时间，无法确定的历史时间保留为空。时间窗跨过一轮问答时，只显示可确定落在窗口内的发言。缺少独立时间的追加输入只有在整轮都落入窗口时才可见。分页可能因内容长度提前结束，以 `next` 为准。助手回复被截短时有 `assistantTruncated` 标记。
 
-Pi 与 dsh 聊天框可使用 `/pbot search`、`/pbot message search` 和 `/pbot message thread`。dsh 也可以从 Web 工作台的消息页浏览归档。
+Pi 与 dsh 聊天框可使用 `/pbot search`、`/pbot message search` 和 `/pbot message thread`。dsh 也可以从 Web 工作台的消息页浏览归档。设置时间范围后，会话预览和关键词搜索都只显示范围内的发言。
 
 ## 可选语义检索
 
@@ -88,10 +88,10 @@ Pi 与 dsh 聊天框可使用 `/pbot search`、`/pbot message search` 和 `/pbot
 | --- | --- |
 | 预览轻量模型 | `pbot search setup --model qwen3-embedding:0.6b` |
 | 手动更新 | `pbot search index` |
-| 全量重建 | `pbot search index --rebuild` |
+| 全量重建 | `pbot search index --rebuild` 提示确认工作区、嵌入服务和模型。输入 `y` 或 `yes` 继续，直接回车取消。非交互脚本须使用 `pbot search index --rebuild --yes` |
 | 清理索引缓存 | `pbot search index --clear`。开启启动刷新时，下次会话会重新建库 |
 
-启动刷新在后台运行。宿主提供会话 ID 时跳过当前对话，等另一场会话启动时再更新它的向量。已修改的文件在刷新前仍可按原文检索。并发启动时已有刷新任务会继续执行。状态中的 `refreshing` 表示正在更新，`lastStartupFailure` 表示最近一次未解决的启动刷新失败。遇到失败可直接运行手动更新命令查看具体原因。
+启动刷新在后台运行。宿主提供会话 ID 时跳过当前对话，等另一场会话启动时再更新它的向量。已修改的文件在刷新前仍可按原文检索。并发启动时已有刷新任务会继续执行。状态中的 `refreshing` 表示正在更新，`lastStartupFailure` 表示最近一次未解决的启动刷新失败。遇到失败可直接运行手动更新命令查看具体原因。单份归档不可读时，搜索会跳过该归档并返回警告。恢复读取权限后运行 `pbot search index` 即可重试。
 
 [其他服务和手工设置](workspace-configuration.md#工作区搜索配置search)
 

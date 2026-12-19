@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Worker } from "node:worker_threads";
-import { inspectWorkspaceSearchIndex, syncWorkspaceSearchIndex } from "../../dist/services/search/semantic-index.js";
+import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
+import { workspaceMessageFiles } from "../../dist/services/messages/workspace-messages.js";
+import { chunkMessageArchive, inspectWorkspaceSearchIndex, syncWorkspaceSearchIndex } from "../../dist/services/search/semantic-index.js";
 import { searchWorkspace } from "../../dist/services/search/workspace-search.js";
 import { clearVectorIndex, readVectorIndex, vectorDataPath, vectorIndexPaths, writeVectorIndexAtomic } from "../../dist/storage/vector-index.js";
 
@@ -183,4 +185,69 @@ test("removing document extensions purges old rows without requiring the embeddi
   assert.equal(report.removedFiles, 1);
   assert.equal(report.totalChunks, 0);
   assert.equal(report.embeddedChunks, 0);
+});
+
+test("oversized cached titles shrink on idle refresh while source files and vectors stay intact", async t => {
+  const { root, paths, meta, matrix } = await fixture(t, 4, 3);
+  const title = "A".repeat(800_000);
+  const doc = join(root, "guide.md");
+  await writeFile(doc, "# " + title + "\nsearchmark");
+  const { mtimeMs, size } = await stat(doc);
+  Object.assign(meta.files["doc:guide.md"], { mtimeMs, size });
+  for (const chunk of meta.chunks) chunk.title = title;
+  writeVectorIndexAtomic(paths, meta, matrix);
+  for (const query of ["", "searchmark"]) {
+    const result = await searchWorkspace(root, { scope: "docs", query, exact: true });
+    assert.ok(result.docs.items[0].title.length <= 160);
+    assert.equal(result.docs.items[0].path, "guide.md");
+    assert.ok(JSON.stringify(result).length < 1500);
+  }
+  const report = await syncWorkspaceSearchIndex(root);
+  assert.equal(report.embeddedChunks, 0);
+  const index = readVectorIndex(paths, root);
+  assert.deepEqual(index.vectors, matrix);
+  assert.ok(index.meta.chunks.every(chunk => chunk.title.length <= 160));
+  assert.equal((await stat(doc)).size, size);
+  assert.equal((await syncWorkspaceSearchIndex(root)).indexedAt, report.indexedAt);
+});
+
+test("unreadable message candidates are isolated and retained until a complete refresh or deletion", async t => {
+  const { root, paths, meta, matrix } = await fixture(t);
+  await recordMessageCapture(root, "pi", { kind: "input", sessionId: "read-error", text: "archive only" });
+  const files = workspaceMessageFiles(root);
+  const [{ archive, relPath }] = files.listWithPaths();
+  const file = join(files.directory, relPath);
+  const key = "msg:" + relPath;
+  const { mtimeMs, size } = await stat(file);
+  const [chunk] = chunkMessageArchive(archive);
+  const [{ from, to }] = archive.exchanges;
+  meta.files[key] = { kind: "message", mtimeMs, size, archiveId: archive.id, chunkIndices: [1] };
+  meta.chunks.push({ kind: "message", key, relPath, host: archive.host, from, to, archiveId: archive.id,
+    exchangeId: chunk.exchangeId, chunk: chunk.chunk, contentHash: chunk.contentHash });
+  writeVectorIndexAtomic(paths, meta, new Float32Array([...matrix, ...matrix]));
+
+  const original = await readFile(file, "utf8");
+  await writeFile(file, ": [invalid yaml");
+  const candidates = files.searchCandidateAnyWithPaths(["other"], [relPath, relPath]);
+  assert.equal(candidates.items.length, 0);
+  assert.equal(files.warnings.length, 1);
+  await unlink(join(root, "guide.md"));
+  const partial = await syncWorkspaceSearchIndex(root, { startup: true });
+  assert.equal(partial.warnings.length, 1);
+  assert.equal(partial.removedFiles, 1);
+  assert.equal(partial.messageFiles, 1);
+  assert.ok(inspectWorkspaceSearchIndex(root).lastStartupFailure);
+  const saved = readVectorIndex(paths, root);
+  assert.equal(saved.meta.files[key].size, size);
+  assert.deepEqual(saved.vectors, matrix);
+  await assert.rejects(syncWorkspaceSearchIndex(root, { rebuild: true }));
+  assert.equal(readVectorIndex(paths, root).meta.indexedAt, saved.meta.indexedAt);
+  await writeFile(file, original + "\n");
+  const retry = await syncWorkspaceSearchIndex(root);
+  assert.equal(retry.reusedChunks, 1);
+  assert.equal(retry.warnings.length, 0);
+  assert.equal(readVectorIndex(paths, root).meta.files[key].size, size + 1);
+  assert.equal(inspectWorkspaceSearchIndex(root).lastStartupFailure, undefined);
+  await unlink(file);
+  assert.equal((await syncWorkspaceSearchIndex(root)).removedFiles, 1);
 });

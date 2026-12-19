@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { extname, join } from "node:path";
+import { rgFileArgs, rgFilePaths } from "../../common/ripgrep.js";
 import { readWorkspaceSearchConfigSync } from "../workspace/workspace-config.js";
 import { runCommandAsync } from "./subprocess.js";
 
@@ -43,19 +44,15 @@ export async function listWorkspaceDocRelPaths(
   const { types, accepts } = documentScope(root, prefix);
   if (!types.size) return { paths: [], engine: "node" };
   if (terms.every(term => !/[\0\r\n]/.test(term))) {
-    const args = ["--no-config", "--no-ignore", "--no-follow", "--null", "--max-filesize", String(maxFileBytes)];
+    const args = [...rgFileArgs(terms), "--max-filesize", String(maxFileBytes)];
     for (const ext of types) args.push("--iglob", "*." + ext);
     for (const dir of excludedDirs) args.push("--glob", "!" + dir + "/");
     args.push("--glob", "!.*");
-    if (terms.length) {
-      args.push("--ignore-case", "--fixed-strings", "--files-with-matches");
-      for (const term of terms) args.push("--regexp=" + term);
-    } else args.push("--files");
     const result = await runCommandAsync("rg", [...args, "--", "."], {
       cwd: root, timeoutMs: 10_000, maxBuffer: 8 * 1024 * 1024, ...(signal ? { signal } : {}),
     });
     if (!result.error && (result.status === 0 || result.status === 1)) {
-      const paths = result.stdout.split("\0").map(path => path.replace(/^\.\//, "")).filter(accepts);
+      const paths = rgFilePaths(result.stdout).map(path => path.replace(/^\.\//, "")).filter(accepts);
       return { paths: paths.sort(), engine: "rg" };
     }
   }

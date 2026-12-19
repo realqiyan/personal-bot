@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { projectAntigravityTranscript } from "../../dist/integrations/hosts/antigravity/adapter.js";
 import { schema } from "../../dist/common/schema.js";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
+import { searchWorkspaceMessages } from "../../dist/services/messages/message-query.js";
 import { readWorkspaceThread } from "../../dist/services/search/conversation-thread.js";
 import { searchWorkspace } from "../../dist/services/search/workspace-search.js";
 import { searchResultSchema, threadResultSchema } from "../../dist/tools/search/contract.js";
@@ -387,4 +388,95 @@ test("thread continuation rejects a shifted position when a transcript fills an 
   assert.throws(() => readWorkspaceThread(root, hit.timelines[0].read));
   assert.throws(cli);
   assert.deepEqual(readWorkspaceThread(root, { id: hit.id, fromTurn: 2 }).turns[0].inputs, ["Step 2"]);
+});
+
+test("session, branch and browse order include all known inputs without dating an unknown answer", async t => {
+  const root = await workspace(t);
+  await save(root, "other", [[turn("middle", "10:30", "other")]]);
+  const transcript = [
+    { type: "USER_INPUT", content: "Undated" },
+    { type: "USER_INPUT", content: "Start", created_at: at("10:00") },
+    { type: "USER_INPUT", content: "Later", created_at: "2026-12-19T19:00:00+08:00" },
+    { type: "PLANNER_RESPONSE", content: "Done" },
+  ].map(entry => JSON.stringify(entry)).join("\n");
+  const session = projectAntigravityTranscript("missing", transcript);
+  await recordMessageCapture(root, "antigravity", { kind: "session", session });
+  const result = await search(root, "");
+  const hit = result.items[0];
+  assert.equal(hit.host, "antigravity");
+  assert.equal(hit.from, at("10:00"));
+  assert.equal(Date.parse(hit.to), Date.parse(at("11:00")));
+  assert.deepEqual(result.timeSpan, { earliest: hit.from, latest: hit.to });
+  const page = readWorkspaceThread(root, hit.timelines[0].read);
+  assert.equal(page.from, hit.from);
+  assert.equal(page.to, hit.to);
+  assert.equal(page.turns[0].to, "");
+  assert.equal((await search(root, "Done", { to: at("11:30") })).totalSessions, 0);
+});
+
+test("rg configuration and filename separators cannot hide message hits", async t => {
+  const root = await workspace(t);
+  await save(root, "first", [[turn("a", "09:00", "needle")]]);
+  await save(root, "second", [[turn("b", "10:00", "needle")]]);
+  const config = join(root, "rg-config");
+  await writeFile(config, "--null\n");
+  for (const PATH of [process.env.PATH, root]) {
+    const result = JSON.parse(execFileSync(process.execPath, [resolve("bin/pbot.mjs"), "search", "--exact", "needle", "--json"],
+      { cwd: root, env: { HOME: root, PATH, RIPGREP_CONFIG_PATH: config }, encoding: "utf8" }));
+    assert.equal(result.conversations.totalSessions, 2);
+  }
+});
+
+test("a search citation identifies the visible utterance even when other fields repeat its keyword", async t => {
+  const root = await workspace(t);
+  const record = (time, event) => recordMessageCapture(root, "codex", {
+    sessionId: "orion", turnId: "orion", timestamp: at(time), ...event,
+  });
+  await record("10:00", { kind: "input", text: "orion cancelled" });
+  await record("10:01", { kind: "input", text: "unrelated\norion reconsidered" });
+  await record("10:02", { kind: "answer", assistantText: "result\norion restored", completed: true });
+  for (const [time, speaker, text] of [
+    ["10:00", "user", "orion cancelled"],
+    ["10:01", "user", "orion reconsidered"],
+    ["10:02", "assistant", "orion restored"],
+  ]) {
+    const window = { from: at(time), to: at(time) };
+    const [hit] = (await search(root, "orion", { exact: true, ...window })).items;
+    const [turn] = hit.timelines[0].turns;
+    assert.equal(turn.speaker, speaker);
+    const lines = (await readFile(join(root, hit.path), "utf8")).split(/\r?\n/);
+    assert.ok(lines[turn.line - 1]?.includes(text), String(turn.line));
+    const [row] = searchWorkspaceMessages(root, { query: "orion", ...window }).matches;
+    assert.equal(row.line, turn.line);
+    assert.equal(row.snippet.replace(/\s+/g, " "), turn.snippet);
+  }
+});
+
+test("a title hit cannot cite a partial keyword in an unrelated utterance", async t => {
+  const root = await workspace(t);
+  await save(root, "title-only", [[turn("a", "10:00", "Orion")]], "pi", "Orion release planning");
+  const { items } = await search(root, "Orion release planning");
+  const [hit] = items[0].timelines[0].turns;
+  assert.equal(hit.speaker, "title");
+  assert.equal(hit.line, undefined);
+});
+
+test("recent matches use the latest dated matching input, even with undated historical follow-ups", async t => {
+  const root = await workspace(t);
+  const transcript = [
+    { type: "USER_INPUT", content: "start", created_at: at("09:00") },
+    { type: "USER_INPUT", content: "needle", created_at: "2026-12-19T06:00:00-08:00" },
+    { type: "USER_INPUT", content: "needle again" },
+  ].map(entry => JSON.stringify(entry)).join("\n");
+  await recordMessageCapture(root, "antigravity", { kind: "session", session: projectAntigravityTranscript("latest", transcript) });
+  await save(root, "middle", [[turn("middle", "12:00", "needle", "")]]);
+  const undated = turn("unrelated", "15:00", "start", "");
+  undated.inputs.push("needle");
+  await save(root, "undated", [[undated]]);
+  for (const exact of [false, true]) {
+    const group = await search(root, "needle", { exact, limit: 1 });
+    assert.equal(group.items[0].host, "antigravity");
+    const all = await search(root, "needle", { exact });
+    assert.deepEqual(all.items.map(item => item.id), ["antigravity-19-latest", "pi-19-middle", "pi-19-undated"]);
+  }
 });

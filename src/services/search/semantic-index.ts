@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import type { MessageArchive } from "../../model/message.js";
@@ -9,7 +10,7 @@ import type {
   VectorDocCandidate,
   VectorMessageCandidate,
 } from "../../model/search.js";
-import type { WorkspaceEmbeddingConfig } from "../../model/workspace-config.js";
+import type { ResolvedWorkspaceSearchConfig, WorkspaceEmbeddingConfig } from "../../model/workspace-config.js";
 import {
   clearVectorIndex,
   inspectVectorIndex,
@@ -29,8 +30,8 @@ import {
 import { orderedMessageExchanges } from "../messages/message-index.js";
 import { workspaceMessageFiles } from "../messages/workspace-messages.js";
 import { readWorkspaceSearchConfigSync } from "../workspace/workspace-config.js";
-import { withinWindow, type Bounds } from "./conversation-timeline.js";
-import { extractDocTitle } from "./docs-search.js";
+import { withinWindow, type Bounds } from "../messages/message-window.js";
+import { documentTitlePreview, extractDocTitle } from "./docs-search.js";
 import { documentScope, listWorkspaceDocRelPaths, readBoundedDocFile } from "./document-files.js";
 
 const embedBatchSize = 16;
@@ -222,7 +223,8 @@ export function chunkDocument(
   if (!trimmed) return [];
 
   const title = extractDocTitle(content, relPath);
-  const header = `# ${title}\npath: ${relPath}\n\n`;
+  const header = `# ${compactTitle(title)}\npath: ${compactTitle(relPath)}\n\n`;
+  const bodyBudget = docChunkMaxChars - header.length;
   const lines = content.split(/\r?\n/);
 
   interface Section {
@@ -267,13 +269,13 @@ export function chunkDocument(
       const line = section.lines[i]!;
       const lineNo = section.startLine + i;
 
-      if (line.length > docChunkMaxChars) {
+      if (line.length > bodyBudget) {
         if (buf.length > 0) {
           pushChunk(chunkStartLine, buf.join("\n"));
           buf = [];
           bufChars = 0;
         }
-        for (const piece of splitLongText(line, docChunkMaxChars, docChunkOverlapChars)) {
+        for (const piece of splitLongText(line, bodyBudget, docChunkOverlapChars)) {
           pushChunk(lineNo, piece);
           if (chunks.length >= maxDocChunksPerFile) break;
         }
@@ -281,16 +283,17 @@ export function chunkDocument(
         continue;
       }
 
-      if (bufChars + line.length + 1 > docChunkMaxChars && buf.length > 0) {
+      if (bufChars + line.length + 1 > bodyBudget && buf.length > 0) {
         pushChunk(chunkStartLine, buf.join("\n"));
         if (chunks.length >= maxDocChunksPerFile) break;
 
         // Keep short tail overlap for continuity across split sections.
         const overlapLines: string[] = [];
+        const overlapBudget = Math.min(docChunkOverlapChars, bodyBudget - line.length);
         let overlapLen = 0;
         for (let k = buf.length - 1; k >= 0; k--) {
           const candidate = buf[k]!;
-          if (overlapLen + candidate.length + 1 > docChunkOverlapChars && overlapLines.length > 0) break;
+          if (overlapLen + candidate.length + 1 > overlapBudget) break;
           overlapLines.unshift(candidate);
           overlapLen += candidate.length + 1;
         }
@@ -396,6 +399,7 @@ export async function syncWorkspaceSearchIndex(
   root: string,
   options: {
     rebuild?: boolean;
+    confirmedSearch?: ResolvedWorkspaceSearchConfig;
     startup?: boolean;
     skipSession?: { host: string; sessionId: string };
     signal?: AbortSignal;
@@ -409,13 +413,17 @@ export async function syncWorkspaceSearchIndex(
     Boolean(searchConfig.embedding),
     "尚未配置语义检索。运行 pbot search setup 查看配置方案。",
   );
+  if (options.confirmedSearch) {
+    requireThat(isDeepStrictEqual(searchConfig, { ...options.confirmedSearch, enabled: true }), "搜索配置已变化，请重新确认重建。");
+  }
   const embedding = searchConfig.embedding!;
   const paths = vectorIndexPaths(realRoot);
 
+  let incomplete = false;
   return withVectorIndexLock(paths, async () => {
     try {
       const result = await sync();
-      recordIndexFailure(paths, false);
+      if (!incomplete || options.startup) recordIndexFailure(paths, incomplete);
       return result;
     } catch (error) {
       if (options.startup) recordIndexFailure(paths, true);
@@ -448,6 +456,13 @@ export async function syncWorkspaceSearchIndex(
       if (!prev) return;
       const chunkIndices = entry.chunkIndices.map(index => {
         const meta = prev.chunks[index]!;
+        if (meta.kind === "doc") {
+          const title = documentTitlePreview(meta.title);
+          if (title !== meta.title) {
+            meta.title = title;
+            changed = true;
+          }
+        }
         pending.push({ meta });
         return pending.length - 1;
       });
@@ -511,15 +526,22 @@ export async function syncWorkspaceSearchIndex(
     }
 
     if (changedYamlRels.length > 0) {
-      const loaded = files.listWithPaths(undefined, changedYamlRels);
+      const loaded = new Map(files.listWithPaths(undefined, changedYamlRels).map(item => [item.relPath, item.archive]));
       warnings.push(...files.warnings);
-      for (const { archive, relPath } of loaded) {
+      incomplete = loaded.size !== changedYamlRels.length;
+      if (incomplete && (options.rebuild || configChanged)) {
+        throw new Error(files.warnings[0] ?? "消息归档读取不完整，请重试。");
+      }
+      for (const relPath of changedYamlRels) {
         options.signal?.throwIfAborted();
         const stat = yamlStats.get(relPath);
         if (!stat) continue;
         const fileKey = `msg:${relPath}`;
+        const archive = loaded.get(relPath);
         const skip = options.skipSession;
-        if (skip && archive.host === skip.host && archive.sessionId === skip.sessionId) {
+        // Only absence from the inventory means deletion. Retain the old
+        // stamp on read failure so queries skip stale rows and sync retries.
+        if (!archive || (skip && archive.host === skip.host && archive.sessionId === skip.sessionId)) {
           const old = prev?.files[fileKey];
           if (old) reuseFile(fileKey, old);
           continue;
@@ -803,6 +825,7 @@ export async function prepareWorkspaceVectorQuery(
       if (seenExchanges.has(pairKey)) continue;
       seenExchanges.add(pairKey);
       messages.push({
+        relPath: row.chunk.relPath,
         archiveId: row.chunk.archiveId,
         exchangeId: row.chunk.exchangeId,
         chunk: row.chunk.chunk,

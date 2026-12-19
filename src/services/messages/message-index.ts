@@ -27,6 +27,46 @@ function mergeBranches(previous: string[][], observed: string[][], removed: Set<
   return branches;
 }
 
+export function hasGeneratedEntryId(item: MessageExchange, host: MessageHost): boolean {
+  const id = item.entryIds[0] ?? "";
+  return item.entryIds.length === 1 && id.startsWith(host + ":") &&
+    /^\d+:[0-9a-f]{8}$/.test(id.slice(host.length + 1));
+}
+
+/** Resolve a native predecessor first. Legacy captures have only generated entry IDs. */
+function resolveParent(session: MessageSession, previous: MessageArchive): string | undefined {
+  const parent = session.parentEntryId;
+  if (!parent) return undefined;
+  const direct = previous.exchanges.find(item => item.entryIds.includes(parent));
+  if (direct) return direct.id;
+
+  const history = session.parentHistory;
+  if (!history?.length) return undefined;
+  const byId = new Map(previous.exchanges.map(item => [item.id, item]));
+  const sameTurn = (item: MessageExchange, turn: typeof history[number]) =>
+    hasGeneratedEntryId(item, previous.host) && item.assistant === turn.assistant &&
+    item.inputs.length === turn.inputs.length && item.inputs.every((text, i) => text === turn.inputs[i]);
+
+  const matches = new Set<string>();
+  for (const path of previous.branches) {
+    // A repeated opening prompt alone cannot identify when recording began.
+    // Require the longest contiguous prefix to end at the native parent. An
+    // equally good earlier occurrence makes that attachment ambiguous.
+    let longest = 0, end = 0;
+    for (let start = 0; start + longest < history.length && longest < path.length; start++) {
+      let count = 0;
+      while (count < path.length && start + count < history.length &&
+        sameTurn(byId.get(path[count]!)!, history[start + count]!)) count++;
+      if (count > longest) {
+        longest = count;
+        end = start + count;
+      }
+    }
+    if (end === history.length) matches.add(path[longest - 1]!);
+  }
+  return matches.size === 1 ? [...matches][0] : undefined;
+}
+
 /** Merge a native session observation into its message archive without modifying persisted order invariants. */
 export function indexMessages(session: MessageSession, previous?: MessageArchive, host: MessageHost = previous?.host ?? "pi"): MessageArchive {
   requireThat(!previous || (previous.host === host && previous.sessionId === session.sessionId), "消息会话与归档来源不匹配。");
@@ -60,11 +100,8 @@ export function indexMessages(session: MessageSession, previous?: MessageArchive
     }
     return key;
   }));
-  const parentId = session.parentEntryId;
-  if (parentId) {
-    const parent = previous?.exchanges.find(item => item.entryIds.includes(parentId));
-    if (parent) for (const branch of branches) branch.unshift(parent.id);
-  }
+  const parentId = previous && resolveParent(session, previous);
+  if (parentId) for (const branch of branches) branch.unshift(parentId);
   const removed = new Set<string>();
   for (const end of session.supersededEntryIds ?? []) {
     const key = byEnd.get(end), item = key === undefined ? undefined : exchanges.get(key);
@@ -112,7 +149,7 @@ export function messageSessionSpan(exchanges: readonly MessageExchange[]): { fro
   let first = Infinity, last = -Infinity;
   let from = "", to = "";
   for (const exchange of exchanges) {
-    for (const time of [exchange.from, exchange.to]) {
+    for (const time of [exchange.from, ...(exchange.inputTimes ?? []), exchange.to]) {
       const ms = Date.parse(time);
       if (ms < first) { first = ms; from = time; }
       if (ms > last) { last = ms; to = time; }

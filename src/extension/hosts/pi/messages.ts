@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { MessageExchange } from "../../../model/message.js";
+import type { MessageExchange, MessageSession } from "../../../model/message.js";
 import { recordMessageCapture } from "../../../services/messages/message-capture.js";
 import type { Lifecycle, WorkspaceInstance } from "./lifecycle.js";
 
@@ -15,13 +15,18 @@ type Session = ExtensionContext["sessionManager"];
 // end ID remains stable when we attach native entries and queued user inputs.
 const pending = new WeakMap<WorkspaceInstance, { first: MessageExchange; leaf: string | null }>();
 
-function save(instance: WorkspaceInstance, session: Session, branch: MessageExchange[], parentEntryId?: string) {
+function save(instance: WorkspaceInstance, session: Session, branch: MessageExchange[], path?: ReturnType<Session["getBranch"]>) {
+  const parent = path?.findLast(entry => entry.type === "message" &&
+    (entry.message.role === "user" || entry.message.role === "assistant"));
+  const observation: MessageSession = {
+    sessionId: session.getSessionId(), name: session.getSessionName() ?? "", branches: [branch],
+    ...(parent ? { parentEntryId: parent.id } : {}),
+    // Only project old messages if native ID resolution fails.
+    get parentHistory() { return path ? projectBranch(path) : []; },
+  };
   return recordMessageCapture(instance.root, "pi", {
     kind: "session",
-    session: {
-      sessionId: session.getSessionId(), name: session.getSessionName() ?? "", branches: [branch],
-      ...(parentEntryId ? { parentEntryId } : {}),
-    },
+    session: observation,
   });
 }
 
@@ -32,13 +37,18 @@ async function finishInput(instance: WorkspaceInstance, session: Session) {
   const path = session.getBranch();
   const start = current.leaf === null ? 0 : path.findIndex(entry => entry.id === current.leaf) + 1;
   if (current.leaf !== null && !start) return;
+  const branch = projectBranch(path.slice(start), current.first);
+  if (branch.length) await save(instance, session, branch);
+}
+
+function projectBranch(entries: ReturnType<Session["getBranch"]>, first?: MessageExchange): MessageExchange[] {
   const branch: MessageExchange[] = [];
-  for (const entry of path.slice(start)) {
+  for (const entry of entries) {
     if (entry.type !== "message") continue;
     const { message } = entry;
     if (message.role === "user") {
-      if (!branch.length) {
-        branch.push({ ...current.first, entryIds: [entry.id, ...current.first.entryIds] });
+      if (first && !branch.length) {
+        branch.push({ ...first, entryIds: [entry.id, ...first.entryIds] });
       } else {
         const text = messageText(message.content).trim();
         const time = new Date(message.timestamp);
@@ -57,7 +67,7 @@ async function finishInput(instance: WorkspaceInstance, session: Session) {
       turn.completed = !!text && message.stopReason === "stop" && !message.content.some(block => block.type === "toolCall");
     }
   }
-  if (branch.length) await save(instance, session, branch);
+  return branch;
 }
 
 export async function capturePiUserInput(
@@ -68,12 +78,10 @@ export async function capturePiUserInput(
   if (!text) return;
   try {
     await finishInput(instance, session);
-    const parent = session.getBranch().findLast(entry => entry.type === "message" &&
-      (entry.message.role === "user" || entry.message.role === "assistant"));
     const now = new Date().toISOString();
     const first = { entryIds: ["pi:" + randomUUID()], inputs: [text], from: now, to: now, completed: false };
     const leaf = session.getLeafId();
-    await save(instance, session, [first], parent?.id);
+    await save(instance, session, [first], session.getBranch());
     pending.set(instance, { first, leaf });
   } catch (error) { console.warn(`[personal-bot] 消息归档失败：${error}`); }
 }

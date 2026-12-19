@@ -9,6 +9,8 @@ export interface ExtractedCommonFlags {
   workspace?: string;
   json: boolean;
   help: boolean;
+  /** First token after the verb, before extracting common options. */
+  firstArgument?: string;
   rest: string[];
 }
 
@@ -66,7 +68,9 @@ export class CliFlags {
 export function extractCommonFlags(args: readonly string[]): ExtractedCommonFlags {
   const flags = new CliFlags(args);
   const rest: string[] = [];
+  let firstArgument: string | undefined;
   for (const token of flags.tokens) {
+    if (rest.length === 1) firstArgument ??= token;
     if (token === "--") {
       rest.push(token, ...flags.tokens);
       break;
@@ -78,6 +82,7 @@ export function extractCommonFlags(args: readonly string[]): ExtractedCommonFlag
     ...(flags.workspace !== undefined ? { workspace: flags.workspace } : {}),
     json: flags.json,
     help: flags.help,
+    ...(firstArgument !== undefined ? { firstArgument } : {}),
     rest,
   };
 }

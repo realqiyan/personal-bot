@@ -72,6 +72,7 @@ function commandContext(args: readonly string[], parsed: ExtractedCommonFlags): 
   return {
     verb: verb!,
     rawArgs: args,
+    ...(parsed.firstArgument !== undefined ? { firstArgument: parsed.firstArgument } : {}),
     args: rest,
     ...(parsed.workspace !== undefined ? { workspace: parsed.workspace } : {}),
     json: parsed.json,
