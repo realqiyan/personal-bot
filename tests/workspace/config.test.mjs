@@ -88,6 +88,7 @@ test("workspace acp configuration supports permission policies and built-in over
   for (const bad of [
     { enabled: true, acp: { codex: { permission: "invalid" } } },
     { enabled: true, acp: { codex: { permission: ["allow"] } } },
+    { enabled: true, search: { refreshOnStart: "yes" } },
     { enabled: true, search: { engine: ["lexical"] } },
     { enabled: true, search: { engine: "unknown" } },
     { enabled: true, search: { embedding: { url: "ftp://example.com", model: "m" } } },

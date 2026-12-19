@@ -20,7 +20,10 @@ export function parsePromptEvent(value: unknown): HostEvent {
   requireThat(typeof value.cwd === "string", "插件 hook 缺少工作目录。");
   if (name !== "SessionStart") return { kind: "record-message", cwd: value.cwd, raw: value };
   const isSessionStart = value.source !== "resume" && value.source !== "compact";
-  return { kind: "inject-context", role: "coordinator", isSessionStart, cwd: value.cwd, raw: value };
+  return {
+    kind: "inject-context", role: "coordinator", isSessionStart, cwd: value.cwd, raw: value,
+    ...(value.source !== "compact" && typeof value.session_id === "string" ? { sessionId: value.session_id } : {}),
+  };
 }
 
 export const promptHooks = {

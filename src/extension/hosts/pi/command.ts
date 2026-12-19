@@ -1,5 +1,6 @@
 import { inspectWorkspaceMessages } from "../../../services/messages/message-migrate.js";
-import { workspaceDisabledMessage } from "../../../services/workspace/workspace-config.js";
+import { searchStatus } from "../../../services/search/setup.js";
+import { publicWorkspaceConfig, workspaceDisabledMessage } from "../../../services/workspace/workspace-config.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { packageVersion } from "../../../common/version.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
@@ -32,7 +33,8 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
         await ctx.waitForIdle();
         const start = !lifecycle.active;
         await initializeWorkspace(lifecycle.root ?? ctx.cwd);
-        ctx.ui.notify(start ? "工作区已初始化并启用，正在加载 Personal Bot。" : "资料目录已准备。如果本次新建了根目录的 AGENTS.md，请执行 /reload 加载。", "info");
+        const note = start ? "工作区已初始化并启用，正在加载 Personal Bot。" : "资料目录已准备。如果本次新建了根目录的 AGENTS.md，请执行 /reload 加载。";
+        ctx.ui.notify(note + " 用 /pbot status 查看搜索模式和配置入口。", "info");
         if (start) await ctx.reload();
         return;
       }
@@ -44,7 +46,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
           enabled: false,
           state: configuration?.error || configuration?.enabled ? "error" : "disabled",
           nextStep: configuration?.error ?? "/pbot init",
-          configuration,
+          configuration: configuration && publicWorkspaceConfig(configuration),
         };
         ctx.ui.notify(command === "status" ? JSON.stringify(status, null, 2)
           : configuration ? workspaceDisabledMessage(configuration) : "pbot 工作区实例不可用。", configuration?.error ? "error" : "info");
@@ -52,13 +54,15 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
       }
       const instance = lifecycle.get();
       if (command === "status" && !argument) {
+        const search = instance.features.search ? searchStatus(instance.root) : undefined;
         if (ctx.mode !== "tui") {
           ctx.ui.notify(JSON.stringify({
             workspaceRoot: instance.root,
             release: packageVersion,
             enabled: true,
             state: "running",
-            configuration: lifecycle.configuration,
+            configuration: lifecycle.configuration && publicWorkspaceConfig(lifecycle.configuration),
+            search,
             ...(instance.features.messages ? { messages: inspectWorkspaceMessages(instance.root) } : {}),
           }, null, 2), "info");
           return;
@@ -67,6 +71,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
           `工作区  ${instance.root}`,
           `状态    已启动 · 版本 ${packageVersion}`,
           ...(instance.features.messages ? formatMessageStatusLine(instance.root) : ["消息    已停用"]),
+          "搜索    " + (search?.summary ?? "已停用"),
         ].join("\n"), "info");
         return;
       }

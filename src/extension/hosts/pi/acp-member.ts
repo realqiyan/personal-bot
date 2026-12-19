@@ -3,15 +3,13 @@ import { stat } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isMcpWorkerTool, type AcpInput } from "../../../model/acp.js";
+import { isCoordinatorTool, type AcpInput } from "../../../model/acp.js";
 import { acpMember } from "../../acp/member.js";
 import { agentFileTools } from "../../../integrations/hosts/pi/agent-tools.js";
 import { toPiMcpConfig } from "../../../integrations/hosts/pi/mcp.js";
 import { authorizeMutation } from "../../../services/workspace/workspace-files.js";
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import { requireThat } from "../../../common/validation.js";
-
-const isBlockedTool = (name: string) => name === "workspace_search" || name === "workspace_thread" || isMcpWorkerTool(name);
 
 /** Member resources and authoritative final answers; ACP owns input delivery. */
 export default async function piAcpMember(pi: ExtensionAPI) {
@@ -46,7 +44,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
       pi.registerMcpServer(server.name, toPiMcpConfig(server));
       registeredMcp.push(server.name);
     }
-    pi.setActiveTools(active.filter(name => !isBlockedTool(name)));
+    pi.setActiveTools(active.filter(name => !isCoordinatorTool(name)));
     pi.setSessionName(member.id.slice(0, 8));
     startLeaf = ctx.sessionManager.getLeafId();
   });
@@ -62,7 +60,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   });
   pi.on("tool_call", event => {
     member.check();
-    if (isBlockedTool(event.toolName)) return { block: true, reason: "专家不提供协调管理工具。" };
+    if (isCoordinatorTool(event.toolName)) return { block: true, reason: "专家不提供协调管理工具。" };
     return;
   });
   pi.on("agent_settled", (event, ctx) => {

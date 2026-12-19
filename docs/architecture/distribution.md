@@ -17,7 +17,7 @@
 
 ## 依赖与资源归属
 
-宿主提供自己的 SDK。npm 清单将宿主依赖声明为可选 peer。dsh 构建将所需的 TypeBox 构造函数与许可证放在包内。MCP 传输使用 Node 内置模块，ACP worker 的独立 bundle 包含 ACP SDK。插件技能元数据解析器及其 YAML 库打包到插件运行时，缓存目录中的 hook 可直接解析工作区技能；包内同时附带该库的许可证。
+宿主提供自己的 SDK。npm 清单将宿主依赖声明为可选 peer。dsh 构建将所需的 TypeBox 构造函数与许可证放在包内。MCP 传输使用 Node 内置模块，ACP worker 的独立 bundle 包含 ACP SDK。npm 包与 Antigravity 插件还包含自包含的 `lib/extension/search-refresh.js`，用于会话启动时后台更新语义索引。插件技能元数据解析器及其 YAML 库打包到插件运行时，缓存目录中的 hook 可直接解析工作区技能；包内同时附带该库的许可证。
 
 `resources/skills/` 保存方法正文。`build:plugins` 使用同一份元数据和入口模板生成 `plugin/skills/`，再将原生入口、方法正文以及所需提示和角色复制到 Antigravity 插件。Git 市场消费已提交的 `plugin/`。更新资源和生成器时同步提交受影响的市场文件。宿主加载索引与选择方法的规则见[模型上下文](model-context.md)。
 

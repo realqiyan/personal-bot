@@ -31,6 +31,7 @@ process.on("message", async ({ id, action, name, input }) => {
     const session = runtime.session;
     let value;
     if (action === "inspect") {
+      await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: session.sessionManager.getCwd() });
       value = {
         tools: session.getCallableToolNames(),
         skills: runtime.services.resourceLoader.getSkills().skills.map(skill => skill.name),

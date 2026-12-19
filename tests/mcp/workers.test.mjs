@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { mcpWorkerToolNames } from "../../dist/model/acp.js";
-import { McpWorkerRuntime, parseWorkerCommand, runWorkerCommand } from "../../dist/extension/mcp/workers.js";
+import { McpWorkerRuntime, nativePbotServer, parseWorkerCommand, runWorkerCommand } from "../../dist/extension/mcp/workers.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
@@ -234,7 +234,7 @@ test("a native chat command and its stdio mount resolve each other's workers in 
   const config = join(target, ".pbot/config.json");
   await writeFile(config, JSON.stringify({ enabled: true, features: { prompts: false }, acp: { local: { command: process.execPath, args: [program] } } }));
   const native = new McpWorkerRuntime(control, "native-session", "pi");
-  const mount = native.nativeServer(root);
+  const mount = nativePbotServer(root, "pi", "native-session");
   const mcp = new McpClient(spawn(mount.command, mount.args, {
     cwd: root, env: { PATH: process.env.PATH, ...mount.env }, stdio: ["pipe", "pipe", "pipe"],
   }));

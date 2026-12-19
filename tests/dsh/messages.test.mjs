@@ -55,8 +55,8 @@ test("dsh records root-session YAML messages and exposes /pbot search, /pbot mes
   const parent = parentHandle.agent;
   t.after(() => parentHandle.dispose());
 
-  assert.ok(host.ctx.tools.getAll(parent).some(tool => tool.name === "workspace_search"));
-  assert.ok(host.ctx.tools.getAll(parent).some(tool => tool.name === "workspace_thread"));
+  assert.ok(host.ctx.tools.getAll(parent).some(tool => tool.name === "mcp__pbot__workspace_search"));
+  assert.ok(host.ctx.tools.getAll(parent).some(tool => tool.name === "mcp__pbot__workspace_thread"));
   assert.equal(host.ctx.tools.getAll(parent).some(tool => tool.name === "pbot_history"), false);
 
   emitDshExchange(parent.session, 1, "请记录这条 dsh 对话", "已经记录完成。");
@@ -72,6 +72,13 @@ test("dsh records root-session YAML messages and exposes /pbot search, /pbot mes
     assert.equal(output.result.kind, "success", output.result.text);
     return JSON.parse(output.result.text);
   };
+
+  assert.ok(!host.ctx.tools.getAll(parent).some(tool => tool.name === "workspace_search" || tool.name === "workspace_thread"));
+  const { results: [{ result: mcpSearch }] } = await host.ctx.tools.execute({
+    agent: parent, signal, calls: [{ type: "tool-call", id: randomUUID(), name: "mcp__pbot__workspace_search",
+      arguments: JSON.stringify({ query: "DSH_DOC_FACT", exact: true }) }],
+  });
+  assert.ok(JSON.stringify(mcpSearch).includes("knowledge/notes.md"), JSON.stringify(mcpSearch));
 
   const status = await runCmd("/pbot message status");
   assert.equal(status.count, 1);

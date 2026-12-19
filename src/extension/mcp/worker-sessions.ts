@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { object } from "../../common/json.js";
-import { resourceRoot } from "../../common/paths.js";
 import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
 import { AcpWorkerHost } from "../../integrations/acp/agents.js";
 import { canonicalAcpBackend, discoverAcpBackends, inspectAcpBackends, knownAcpBackends } from "../../integrations/acp/launch.js";
@@ -87,25 +85,6 @@ export class WorkerSessions {
     private readonly lifetime: AbortSignal,
     private readonly borrowed = false,
   ) {}
-
-  /** Mount the stdio sibling with the same worker ownership as the native host command. */
-  nativeServer(root: string) {
-    const entry = join(resourceRoot, "../lib/extension/mcp.js");
-    if (!existsSync(entry)) return undefined;
-    requireThat(this.defaultBackend, "原生 MCP 挂载需要宿主名称。");
-    return {
-      command: process.execPath,
-      args: [entry],
-      env: {
-        PBOT_HOST: this.defaultBackend,
-        PBOT_WORKSPACE_ROOT: root,
-        PBOT_MCP_AGENT_DIR: this.directory ?? defaultWorkerDirectory(root),
-        PBOT_MCP_SESSION_ID: this.sessionId,
-        PBOT_NATIVE_WORKSPACE_MCP: "1",
-        PBOT_NATIVE_SEARCH: "1",
-      },
-    };
-  }
 
   toolDefinitions(commands: AcpCommands | undefined, workspaceBound: boolean, enabled: boolean, root?: string) {
     if (!enabled) return [];

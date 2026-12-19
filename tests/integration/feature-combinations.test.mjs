@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { workspaceFeatureDefaults } from "../../dist/model/workspace-config.js";
+import { shouldRefreshSearch } from "../../dist/services/workspace/workspace-config.js";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { MessageFiles } from "../../dist/storage/message-files.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
@@ -34,6 +35,10 @@ test("workspace feature combinations independently govern hook context, history 
   for (let mask = 0; mask < 2 ** keys.length; mask++) {
     const features = Object.fromEntries(keys.map((key, index) => [key, Boolean(mask & (1 << index))]));
     const config = JSON.stringify({ enabled: true, features });
+    for (const refreshOnStart of [false, true]) {
+      const search = { embedding: { url: "http://127.0.0.1:0/v1", model: "offline" }, refreshOnStart };
+      assert.equal(shouldRefreshSearch({ enabled: true, features, search }), features.search && refreshOnStart);
+    }
     await writeFile(join(root, ".pbot/config.json"), config);
     const sessionId = randomUUID();
     const event = payload => JSON.parse(execFileSync(process.execPath, [hook, "claude", "hook"], {

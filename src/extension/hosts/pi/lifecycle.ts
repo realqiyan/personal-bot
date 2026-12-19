@@ -1,3 +1,4 @@
+import { refreshOnSessionStart } from "../../messages/startup.js";
 import { realpath } from "node:fs/promises";
 import { requireThat } from "../../../common/validation.js";
 import { authorizeMutation } from "../../../services/workspace/workspace-files.js";
@@ -72,7 +73,10 @@ export class Lifecycle {
     if (!this.configuration.enabled) return;
     const instance = this.create(this.root, sessionId, this.configuration);
     this.#active = instance;
-    try { await this.register(instance); }
+    try {
+      await this.register(instance);
+      refreshOnSessionStart(this.root, this.configuration, "pi", sessionId);
+    }
     catch (error) { await this.close(); throw error; }
   }
 

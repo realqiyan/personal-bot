@@ -7,6 +7,8 @@ import type { Static } from "typebox";
 import { json, type Json } from "../../../common/json.js";
 import { messageIdentifierPattern, requireThat } from "../../../common/validation.js";
 import { schema } from "../../../common/schema.js";
+import { searchStatus } from "../../../services/search/setup.js";
+import { publicWorkspaceConfig } from "../../../services/workspace/workspace-config.js";
 import { packageVersion } from "../../../common/version.js";
 import { messagePageLimits, type MessageHost, type MessageQuery } from "../../../model/message.js";
 import { inspectWorkspaceMessages } from "../../../services/messages/message-migrate.js";
@@ -64,6 +66,7 @@ export function dshStatus(workspace: DshWorkspace): Json {
     workspaceRoot: workspace.root,
     sessionId: workspace.agent.id,
     model: workspace.agent.model.current() ?? null,
+    search: workspace.features.search ? searchStatus(workspace.root) : null,
     messages: workspace.features.messages ? inspectWorkspaceMessages(workspace.root) : null,
   });
 }
@@ -80,11 +83,11 @@ export async function dshWorkspaceStatus(workspaces: DshWorkspaces, agent: Agent
       nextStep: configuration.error ? configuration.error : "/pbot init",
       workspaceRoot: root,
       sessionId: agent.id,
-      configuration,
+      configuration: publicWorkspaceConfig(configuration),
       model: agent.model.current() ?? null,
     });
   }
-  return json({ ...dshStatus(await workspaces.get(agent)) as Record<string, Json>, configuration });
+  return json({ ...dshStatus(await workspaces.get(agent)) as Record<string, Json>, configuration: publicWorkspaceConfig(configuration) });
 }
 
 /** Native Remote owns transport and access checks. These workspace reads do not admit or cancel execution. */

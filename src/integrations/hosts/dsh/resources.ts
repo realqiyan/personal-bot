@@ -5,7 +5,7 @@ import type {} from "@deepseek-ai/dsh-working-directory";
 import type {} from "@deepseek-ai/dsh-tools";
 import { loadWorkspaceContext } from "../../agent-resources.js";
 import { requireThat } from "../../../common/validation.js";
-import { isMcpWorkerTool } from "../../../model/acp.js";
+import { isCoordinatorTool } from "../../../model/acp.js";
 import type { AgentOptions } from "../../../model/agent.js";
 import type { ResolvedWorkspaceFeatures } from "../../../model/workspace-config.js";
 import type { ReadWorkerTemplates } from "../../../model/worker-template.js";
@@ -66,12 +66,10 @@ export async function dshResources(
 export function dshExpertTools(ctx: Context, agent: Agent, options: AgentOptions) {
   const names = new Set(ctx.tools.getAll(agent).map(tool => tool.name));
   const forbidden = new Set([
-    "workspace_search",
-    "workspace_thread",
     "subagent", "subagent_fork", "list_subagent_models", "list_agents", "send_message", "interrupt_agent",
   ]);
   if (options.noSkills) forbidden.add("skill");
-  const isForbidden = (name: string) => forbidden.has(name) || isMcpWorkerTool(name);
+  const isForbidden = (name: string) => forbidden.has(name) || isCoordinatorTool(name);
   if (options.tools) {
     for (const name of options.tools) requireThat(names.has(name) && !isForbidden(name), "专家工具不可用：" + name);
     ctx.tools.restrict({ allow: options.tools });

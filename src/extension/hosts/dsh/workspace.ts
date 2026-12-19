@@ -1,3 +1,4 @@
+import { refreshOnSessionStart } from "../../messages/startup.js";
 import { realpath } from "node:fs/promises";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type { Context } from "@deepseek-ai/cordis";
@@ -6,7 +7,6 @@ import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
 import { dshAgentServices, dshResources, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
 import { registerDshFileEvents } from "./files.js";
 import { registerDshMessageEvents } from "./messages.js";
-import { registerDshSearchTools } from "../../../tools/search/dsh-tool.js";
 import { requireThat } from "../../../common/validation.js";
 import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
@@ -15,7 +15,7 @@ import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import { messageStartupNotices } from "../../../services/messages/message-migrate.js";
-import { McpWorkerRuntime, defaultWorkerDirectory, workerToolTimeoutSeconds } from "../../mcp/runtime.js";
+import { McpWorkerRuntime, defaultWorkerDirectory, nativePbotServer, workerToolTimeoutSeconds } from "../../mcp/runtime.js";
 
 export const dshDependencies = dshAgentServices();
 
@@ -48,14 +48,11 @@ export class DshWorkspace {
           await dshResources(ctx, this.agent, this.root, "coordinator", this.check, null, this.features.workers ? readWorkerTemplates : undefined);
         }
         registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
-        if (this.features.search) {
-          registerDshSearchTools(ctx, this.agent, this.root, this.features.messages, this.lifetime.signal, this.check);
-        }
         if (this.features.messages) {
           registerDshMessageEvents(ctx, this.agent, this.root);
           for (const notice of messageStartupNotices(this.root)) this.ctx.logger.info(notice);
         }
-        const server = this.workers?.nativeServer(this.root);
+        const server = (this.features.workers || this.features.search) && nativePbotServer(this.root, "dsh", this.agent.id, this.features.search);
         if (server) {
           await ctx.plugin(McpClient, McpClient.Config({
             transport: "stdio",
@@ -132,6 +129,7 @@ export class DshWorkspaces {
         });
         this.#parentEffects.set(agent, dispose);
         await workspace.open(); this.#lifetime.signal.throwIfAborted();
+        refreshOnSessionStart(root, configuration, "dsh", agent.id);
         return workspace;
       } catch (error) {
         try {

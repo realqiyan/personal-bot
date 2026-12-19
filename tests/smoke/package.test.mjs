@@ -80,7 +80,7 @@ test("smoke: loading the source package enables Personal Bot without creating wo
   const { commands } = await pi.request("get_commands");
   assert.ok(commands.some(command => command.name === "pbot"));
   const resources = await pi.inspect();
-  assert.ok(resources.tools.includes("workspace_search"));
+  assert.ok(resources.tools.includes("mcp__pbot__workspace_search"));
   assert.equal(resources.tools.some(name => name.startsWith("pbot_")), false);
   assert.ok(resources.skills.length > 0);
   await pi.command("/pbot status");
@@ -98,7 +98,7 @@ test("smoke: obsolete state cannot block Personal Bot and preparation preserves 
   await writeFile(join(internal, "workspace.json"), value);
   await writeFile(join(internal, "records.bin"), records);
   const pi = await workspace.start();
-  assert.ok((await pi.inspect()).tools.includes("workspace_search"));
+  assert.ok((await pi.inspect()).tools.includes("mcp__pbot__workspace_search"));
   await pi.command("/pbot upgrade");
   await pi.command("/pbot init");
   assert.equal(await readFile(join(internal, "workspace.json"), "utf8"), value);
@@ -141,12 +141,12 @@ test("smoke: packed sources load tools and the standalone CLI without dist or in
   await symlink(join(packageRoot, "node_modules"), join(packed, "node_modules"), "dir");
   const pi = await workspace.start(packed);
   const resources = await pi.inspect();
-  assert.ok(resources.tools.includes("workspace_search"));
-  assert.ok(resources.tools.includes("workspace_thread"));
+  assert.ok(resources.tools.includes("mcp__pbot__workspace_search"));
+  assert.ok(resources.tools.includes("mcp__pbot__workspace_thread"));
   assert.ok(resources.skills.length > 0);
   assert.equal((await pi.driver("context")).environment.workspaceRoot, workspace.root);
   assert.deepEqual(await readdir(workspace.root), [".pbot"]);
-  const emptySearch = await pi.tool("workspace_search", {});
+  const emptySearch = JSON.parse((await pi.execute("mcp__pbot__workspace_search", {})).content[0].text);
   assert.equal(emptySearch.docs.total, 0);
   assert.equal(emptySearch.conversations.totalSessions, 0);
   assert.ok(!pi.records.some(record => record.type === "extension_error"));

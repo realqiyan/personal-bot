@@ -8,6 +8,7 @@ import {
   syncWorkspaceSearchIndex,
 } from "../../../services/search/semantic-index.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
+import { setupSearch, type SearchSetupOptions } from "../../../services/search/setup.js";
 import { executeSearch } from "../../../tools/search/actions.js";
 import { searchInput } from "../../../tools/search/contract.js";
 import { printJson, requireNonNegativeInt, resolveCliWorkspace, withSignals } from "../args.js";
@@ -15,6 +16,7 @@ import type { CliCommand } from "../types.js";
 
 const searchUsage = `用法
   pbot search [关键词或问题] [选项]
+  pbot search setup [--url <地址>] [--model <名称>] [--api-key-env <变量名>] [--manual] [--apply]
   pbot search index [--status | --rebuild | --clear]
 
 查找文档和历史对话
@@ -33,8 +35,10 @@ const searchUsage = `用法
   pbot search --exact index
 
 语义索引
-  在 .pbot/config.json 的 search.embedding 中设置 url 和 model，按需设置 apiKey。
-  用 pbot search index 创建或更新索引，search.engine 使用默认值 auto。
+  pbot search setup 预览配置，首次默认使用本机 Ollama。运行 ollama list 查看模型。
+  --apply 用固定文本试连，成功后写入 .pbot/config.json，默认在会话启动时后台刷新。
+  --manual 只手动更新。pbot search index 立即创建或增量更新索引。
+  搜索 setup 这个词可用 pbot search --exact setup。
   建索引会将文档和对话片段发给配置的服务。启用语义检索后，搜索也会发送查询。
   --status 查看状态，--rebuild 重新构建，--clear 删除本工作区的索引缓存。
 
@@ -43,13 +47,14 @@ const searchUsage = `用法
 const searchOnlyFlags = new Set(["--scope", "--exact", "--path", "--host", "--from", "--to", "--session-offset", "--limit"]);
 
 type ParsedSearchCli =
+  | { kind: "setup"; options: SearchSetupOptions }
   | { kind: "search"; input: Record<string, unknown> }
   | { kind: "index"; mode: "status" }
   | { kind: "index"; mode: "clear" }
   | { kind: "index"; mode: "sync"; rebuild: boolean };
 
-function isIndexSubcommand(args: readonly string[]): boolean {
-  if (args[0] !== "index") return false;
+function isSubcommand(args: readonly string[], name: "index" | "setup"): boolean {
+  if (args[0] !== name) return false;
   return !args.slice(1).some(arg => searchOnlyFlags.has(arg.split("=")[0]!));
 }
 
@@ -57,7 +62,16 @@ function parseSearchCliArgs(args: string[]): ParsedSearchCli {
   const string = { type: "string" } as const;
   const boolean = { type: "boolean" } as const;
 
-  if (isIndexSubcommand(args)) {
+  if (isSubcommand(args, "setup")) {
+    const { values } = parseArgs({
+      args: args.slice(1),
+      options: { url: string, model: string, "api-key-env": string, manual: boolean, apply: boolean },
+    });
+    const { "api-key-env": keyEnv, ...rest } = values;
+    return { kind: "setup", options: { ...rest, ...(keyEnv !== undefined ? { keyEnv } : {}) } };
+  }
+
+  if (isSubcommand(args, "index")) {
     const { values, positionals } = parseArgs({
       args: args.slice(1),
       allowPositionals: false,
@@ -117,7 +131,7 @@ export const searchCommand: CliCommand = {
   supportsJsonFlag: true,
   beforeUpdate(ctx, _root, configuration) {
     requireThat(configuration.enabled, workspaceDisabledMessage(configuration));
-    const allowWhenSearchDisabled = isIndexSubcommand(ctx.args) && (ctx.args.includes("--status") || ctx.args.includes("--clear"));
+    const allowWhenSearchDisabled = isSubcommand(ctx.args, "index") && (ctx.args.includes("--status") || ctx.args.includes("--clear"));
     if (!allowWhenSearchDisabled) {
       requireThat(workspaceFeatures(configuration).search, "当前工作区已停用工作区搜索（features.search: false）。");
     }
@@ -134,6 +148,24 @@ export const searchCommand: CliCommand = {
       requireThat(features.search, "当前工作区已停用工作区搜索（features.search: false）。");
     }
 
+    if (command.kind === "setup") {
+      const result = await setupSearch(root, configuration, command.options);
+      if (ctx.json) printJson(result, true);
+      else console.log([
+        result.applied ? "语义检索配置已保存" : "语义检索配置预览（尚未写入）",
+        "工作区  " + result.workspace, "服务    " + result.url, "模型    " + result.model,
+        "刷新    " + (result.refreshOnStart ? "启动会话时后台增量更新" : "手动更新"),
+        ...(result.credentials ? ["密钥    " + result.credentials] : []),
+        result.data,
+        ...(result.applied ? [result.nextStep] : [
+          "本机 Ollama 可用 ollama list 查看模型，用 --model 选择其他模型。",
+          "确认后试连并保存，若只手动更新可加 --manual：",
+          "  pbot search " + ctx.args.map(arg => /^[a-zA-Z0-9_./:@=-]+$/.test(arg) ? arg : "'" + arg.replaceAll("'", "'\\''") + "'").join(" ")
+            + (ctx.workspace ? " --workspace '" + root.replaceAll("'", "'\\''") + "'" : "") + " --apply",
+        ]),
+      ].join("\n"));
+      return 0;
+    }
     if (command.kind === "index") {
       if (command.mode === "status") {
         printJson(inspectWorkspaceSearchIndex(root), ctx.json);

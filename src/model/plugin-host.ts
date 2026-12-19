@@ -47,7 +47,7 @@ export type MessageCapture =
 
 export type HostEvent =
   | { kind: "ignore" }
-  | { kind: "inject-context"; role: WorkspaceRole; localRoleOnly?: boolean; isSessionStart?: boolean; noticesOnly?: boolean; cwd: string; raw: unknown }
+  | { kind: "inject-context"; role: WorkspaceRole; localRoleOnly?: boolean; isSessionStart?: boolean; sessionId?: string; noticesOnly?: boolean; cwd: string; raw: unknown }
   | { kind: "record-message"; cwd: string; raw: unknown };
 
 export interface PluginHostAdapter {

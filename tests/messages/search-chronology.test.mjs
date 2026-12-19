@@ -7,7 +7,6 @@ import { indexMessages } from "../../dist/services/messages/message-index.js";
 import { readWorkspaceThread } from "../../dist/services/search/conversation-thread.js";
 import { analyzeLexicalQuery } from "../../dist/services/search/lexical.js";
 import { createWorkspaceSearch, searchWorkspace } from "../../dist/services/search/workspace-search.js";
-import { renderSearchMarkdown, renderThreadMarkdown } from "../../dist/tools/search/render.js";
 import { MessageFiles } from "../../dist/storage/message-files.js";
 
 function saveSession(root, host, session) {
@@ -106,14 +105,6 @@ test("same-session reversal without old keywords surfaces via chronological evid
   const userOnly = readWorkspaceThread(root, { id: archive.id, view: "user_only" });
   assert.equal(userOnly.turns.length, 3);
   assert.equal(userOnly.turns.every(turn => turn.assistant === undefined), true);
-
-  // Dedicated compact Markdown renderers avoid deep headings (>=6 #).
-  const searchMd = renderSearchMarkdown(exactRes);
-  const threadMd = renderThreadMarkdown(thread);
-  assert.equal(/^#{6,}\s/m.test(searchMd), false);
-  assert.equal(/^#{6,}\s/m.test(threadMd), false);
-  assert.ok(searchMd.includes("分开独立维护"));
-  assert.ok(threadMd.includes("[锚点]"));
 });
 
 test("cross-host superseding, follow-up question without override, historical cutoff, and speaker weighting", async t => {
@@ -371,8 +362,6 @@ test("multi-branch shared prefix never mixes sibling branches and omitted ranges
   assert.equal(orphanThread.turns.length, 1);
   assert.equal(orphanThread.turns[0].id, orphanId);
   assert.equal(orphanThread.branchesSummary?.length, 2);
-  const orphanMd = renderThreadMarkdown(orphanThread);
-  assert.equal(orphanMd.includes("（当前）"), false);
 });
 
 test("queryless docs listing ranks across more than 200 files by mtime rather than lexicographic prefix", async t => {

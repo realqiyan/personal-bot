@@ -80,11 +80,11 @@ pbot update [--workspace <目录>]
 | `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`shared_tool_*` 桥接与 ACP `mcpServers` 透传 |
 | `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板 |
 | `features.messages: false` | 关闭跨宿主消息归档采集、`workspace_search` 中的对话归档检索以及 `workspace_thread` |
-| `features.search: false` | 关闭 `workspace_search`、`workspace_thread`、`pbot search` 及 `message search|thread`，保留消息采集、状态和迁移 |
+| `features.search: false` | 关闭搜索、回读和启动刷新，保留消息采集、状态查询、索引清理和迁移 |
 | 文件不存在、缺少 `enabled` 或 `enabled: false` | 工作区保持停用。CLI 可查询状态和初始化。已安装的插件可显示技能入口，新会话的 Personal Bot 方法索引为空 |
 | JSON 损坏、字段类型错误或不可读 | 保持未启用并报告具体错误，修复后重新启用 |
 
-仅使用委派时，将 `prompts`、`skills`、`mcp`、`messages` 设为 `false` 并保留 `workers` 的默认值。为兼容严格校验开关的旧客户端，`init` 仅在配置中已有 `workers` 时写回此项。显式使用新开关的工作区需要支持它的客户端。
+仅使用委派时，将 `prompts`、`skills`、`mcp`、`messages`、`search` 设为 `false` 并保留 `workers` 的默认值。为兼容严格校验开关的旧客户端，`init` 仅在配置中已有 `workers` 时写回此项。显式使用新开关的工作区需要支持它的客户端。
 
 已绑定宿主的 MCP 调用受主工作区与目标工作区的开关共同约束。委派到普通目录时使用主工作区的设置。独立 MCP 可通过 `workspace` 指定工作区。Pi 和 dsh 的工作区外写入确认随工作区启用。
 
@@ -158,25 +158,29 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 
 ## 工作区搜索配置（`search`）
 
-省略 `search` 即可使用本地词法检索和分支回读。`search` 只接受 `engine` 和 `embedding`。配置无效会停用整个工作区，包括新消息采集。更新配置后可用 `pbot status` 确认工作区已启用。
+在终端运行 `pbot search setup` 预览设置，或在 Pi、dsh 聊天框输入 `/pbot search setup`。在终端加 `--apply` 后，CLI 试连并仅更新当前工作区的 `search` 字段。省略 `search` 即可使用本地词法检索和分支回读。[启用步骤与索引管理](messages.md#可选语义检索)
+
+以下是本机 Ollama 示例。手动编辑时将 `search` 合并到现有 `.pbot/config.json`，保留其他字段。
 
 ```json
 {
   "enabled": true,
   "search": {
     "engine": "auto",
+    "refreshOnStart": true,
     "embedding": {
       "url": "http://127.0.0.1:11434/v1",
-      "model": "qwen3-embedding:4b",
-      "apiKey": "${OPENAI_API_KEY}"
+      "model": "qwen3-embedding:4b"
     }
   }
 }
 ```
 
-- `search.engine` 可选 `"auto"`（默认，已构建语义向量索引时自动将词法与向量候选经 RRF 融合，未建索引或服务不可用时透明回退词法检索）或 `"lexical"`（始终仅用本地词法检索，不发起嵌入请求）。
-- `search.embedding` 为可选的 OpenAI 兼容 `/v1/embeddings` 服务配置（`url`、`model` 及可选 `apiKey`，支持 `${ENV_VAR}` 展开）。配置后运行 `pbot search index` 在仓外受限目录构建工作区统一的增量向量索引，同时覆盖文档与 `.pbot/messages/` 对话。
-- 对话消息固定按 UTC 路径存入 `.pbot/messages/<yyyy>/<mm>/<宿主>-<dd>-<sessionId>.yaml`。已有旧版 `.pbot/history/raw/` 归档可手工执行 `pbot message migrate` 迁移，不会自动修改配置文件或静默迁移数据。
+- `engine` 默认为 `auto`，索引就绪后使用混合检索。设为 `lexical` 时仅在本地搜索并停止自动刷新。
+- `refreshOnStart` 控制会话启动时的后台刷新。直接编辑配置时省略此项默认关闭。`setup --apply` 默认开启，加 `--manual` 关闭。
+- `embedding` 接受 OpenAI 兼容的嵌入服务。用 `--url` 指定服务地址，`--model` 指定模型。如果需要认证，使用 `--api-key-env EMBEDDING_API_KEY` 保存环境变量引用 `${EMBEDDING_API_KEY}`，并确保终端和宿主可以读取该变量。
+
+切换地址或模型后，下次刷新将全量重建。在配置外部服务前请核对传输范围，索引会发送文档和已启用的对话归档片段，查询会发送搜索文本。
 
 ## 手工修改生效方式
 

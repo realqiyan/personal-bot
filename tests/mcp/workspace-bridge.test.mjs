@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { WorkspaceMcpBridge } from "../../dist/extension/mcp/bridge.js";
-import { mcpInstructions, mcpWorkerOnlyInstructions } from "../../dist/extension/mcp/workers.js";
+import { buildMcpInstructions, mcpInstructions, mcpWorkerOnlyInstructions } from "../../dist/extension/mcp/workers.js";
 
 const exec = promisify(execFile);
 const builtBundle = resolve("lib/antigravity-plugin");
@@ -530,24 +530,20 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
       PBOT_MCP_AGENT_DIR: controlDir,
       PBOT_WORKSPACE_ROOT: workspace,
       PBOT_NATIVE_WORKSPACE_MCP: "1",
-      PBOT_NATIVE_SEARCH: "1",
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const nativeMcp = new McpClient(nativeChild);
   t.after(() => nativeMcp.close());
   const nativeInit = await nativeMcp.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
-  assert.equal(nativeInit.result.instructions, mcpWorkerOnlyInstructions);
+  assert.equal(nativeInit.result.instructions, buildMcpInstructions({ workspaceMcp: false, search: true }));
   const nativeTools = (await nativeMcp.request("tools/list")).result.tools.map(tool => tool.name);
-  assert.deepEqual(nativeTools, ["worker_create", "worker_close", "worker_send", "worker_reply", "worker_result", "worker_discover"]);
+  assert.deepEqual(nativeTools, [...boundTools, "workspace_search", "workspace_thread"]);
   const rejectedNativeCall = await nativeMcp.call("shared_tool_discover", { workspace });
   assert.equal(rejectedNativeCall.isError, true);
-  const rejectedSearch = await nativeMcp.call("workspace_search", { workspace });
-  assert.equal(rejectedSearch.isError, true);
-  assert.ok(rejectedSearch.text.includes("workspace_search"));
-  const rejectedThread = await nativeMcp.call("workspace_thread", { workspace, id: "pi-01-s1" });
-  assert.equal(rejectedThread.isError, true);
-  assert.ok(rejectedThread.text.includes("workspace_thread"));
+  const nativeSearch = await nativeMcp.call("workspace_search", { workspace, scope: "messages" });
+  assert.equal(nativeSearch.isError, false, nativeSearch.text);
+  assert.ok(Array.isArray(nativeSearch.data.conversations.items));
   for (const name of ["shared_tool_discover", "workspace_search"]) {
     const disabled = await nativeMcp.call(name, { workspace: workerOnlyWorkspace });
     assert.equal(disabled.isError, true);

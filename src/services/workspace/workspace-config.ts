@@ -6,10 +6,11 @@ import { acpPermissionPolicies } from "../../model/acp.js";
 import {
   initializedFeatureDefaults,
   searchEngines,
+  searchDefaults,
   workspaceFeatureDefaults,
 } from "../../model/workspace-config.js";
 import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
-import { readJsonFile, writeJsonFile } from "../../storage/atomic-json.js";
+import { readJsonFile, updateJsonFile, writeJsonFile } from "../../storage/atomic-json.js";
 import type {
   ResolvedWorkspaceFeatures,
   ResolvedWorkspaceSearchConfig,
@@ -22,7 +23,7 @@ import type {
 
 const featureKeys = Object.keys(workspaceFeatureDefaults) as WorkspaceFeature[];
 const legacyFeatureKeys = new Set(["history"]);
-const searchKeys = ["engine", "embedding"] as const;
+const searchKeys = ["engine", "embedding", "refreshOnStart"] as const;
 const embeddingKeys = ["url", "model", "apiKey"] as const;
 
 function validEmbeddingUrl(value: unknown): value is string {
@@ -81,10 +82,13 @@ function config(value: unknown): Record<string, unknown> {
   }
   if (value.search !== undefined) {
     if (!object(value.search) || Object.keys(value.search).some(key => !(searchKeys as readonly string[]).includes(key))) {
-      throw new Error("search 必须是 JSON 对象，仅支持 engine、embedding。");
+      throw new Error("search 必须是 JSON 对象，仅支持 engine、embedding、refreshOnStart。");
     }
     if (value.search.engine !== undefined && !isOneOf(value.search.engine, searchEngines)) {
       throw new Error('search.engine 必须是 "auto" 或 "lexical"。');
+    }
+    if (value.search.refreshOnStart !== undefined && typeof value.search.refreshOnStart !== "boolean") {
+      throw new Error("search.refreshOnStart 必须是布尔值。");
     }
     if (value.search.embedding !== undefined) {
       const emb = value.search.embedding;
@@ -136,7 +140,8 @@ export function workspaceSearchConfig(
     : configuration as WorkspaceSearchConfig | undefined;
   const emb = raw?.embedding;
   return {
-    engine: raw?.engine ?? "auto",
+    engine: raw?.engine ?? searchDefaults.engine,
+    refreshOnStart: raw?.refreshOnStart ?? searchDefaults.refreshOnStart,
     ...(emb
       ? {
         embedding: {
@@ -147,6 +152,12 @@ export function workspaceSearchConfig(
       }
       : {}),
   };
+}
+
+export function shouldRefreshSearch(config: WorkspaceConfiguration): boolean {
+  const search = workspaceSearchConfig(config);
+  return config.enabled && workspaceFeatures(config).search && search.refreshOnStart &&
+    search.engine === "auto" && !!search.embedding;
 }
 
 export function workspaceConfigPath(root: string): string {
@@ -220,4 +231,19 @@ export async function initializeWorkspaceConfig(root: string, attempt = 0): Prom
 
 export function workspaceDisabledMessage(configuration: WorkspaceConfiguration): string {
   return configuration.error ?? `Personal Bot 未在此工作区启用。请在工作区根目录运行 pbot init，也可在 Pi 或 dsh 中执行 /pbot init。配置文件位于 ${configuration.path}`;
+}
+
+/** Explicit setup changes only search settings and preserves the user's other fields. */
+export async function saveWorkspaceSearchConfig(root: string, search: WorkspaceSearchConfig, expected?: WorkspaceSearchConfig) {
+  await updateJsonFile(dirname(workspaceConfigPath(root)), "config.json", config, current => {
+    requireThat(current?.enabled === true && workspaceFeatures(current as WorkspaceConfig).search, "工作区搜索未启用。");
+    requireThat(JSON.stringify(current.search) === JSON.stringify(expected), "搜索配置已变化，请重新预览。");
+    return { ...current, search };
+  });
+}
+
+export function publicWorkspaceConfig(configuration: WorkspaceConfiguration): WorkspaceConfiguration {
+  const embedding = configuration.search?.embedding;
+  if (!embedding?.apiKey) return configuration;
+  return { ...configuration, search: { ...configuration.search, embedding: { ...embedding, apiKey: "***" } } };
 }

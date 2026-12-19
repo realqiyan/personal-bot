@@ -10,7 +10,6 @@ import { recordMessageCapture } from "../../dist/services/messages/message-captu
 import { readWorkspaceThread } from "../../dist/services/search/conversation-thread.js";
 import { searchWorkspace } from "../../dist/services/search/workspace-search.js";
 import { searchResultSchema, threadResultSchema } from "../../dist/tools/search/contract.js";
-import { renderSearchMarkdown, renderThreadMarkdown } from "../../dist/tools/search/render.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
 
 const validSearch = schema(searchResultSchema);
@@ -58,7 +57,7 @@ test("a pending re-mention cannot hide intermediate changes, restrictions or rei
     assert.deepEqual(timeline.turns.map(turn => turn.speaker), ["user", undefined, undefined, undefined, "user"]);
     assert.equal(timeline.turns.at(-1).completed, false);
     assert.deepEqual(timeline.gaps, []);
-    for (const input of inputs) assert.ok(renderSearchMarkdown(result).includes(input));
+    for (const input of inputs) assert.ok(JSON.stringify(result).includes(input));
     assert.deepEqual(readWorkspaceThread(root, timeline.read).turns.flatMap(turn => turn.inputs), inputs);
   }
 });
@@ -88,7 +87,6 @@ test("long timelines reserve the latest user hit and cover every skipped turn th
     assert.ok(validThread(page));
     assert.equal(page.turns.length, 50);
     assert.deepEqual(page.next, { ...timeline.read, view: "user_only", fromTurn: 51, limit: 50 });
-    assert.ok(renderThreadMarkdown(page).includes(JSON.stringify(page.next)));
     const last = readWorkspaceThread(root, page.next);
     assert.equal(last.turns[1].inputs[0], "Orion 撤销");
     assert.equal(last.turns.at(-1).turn, 63);

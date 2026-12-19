@@ -1,3 +1,4 @@
+import { refreshOnSessionStart } from "../messages/startup.js";
 import { bundledSkillsRoot, resourceRoot } from "../../common/paths.js";
 import { packageVersion } from "../../common/version.js";
 import { requireThat } from "../../common/validation.js";
@@ -5,7 +6,7 @@ import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
 import type { PluginHostAdapter } from "../../model/plugin-host.js";
 import { recordMessageCapture } from "../../services/messages/message-capture.js";
 import { messageStartupNotices } from "../../services/messages/message-migrate.js";
-import { readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
+import { publicWorkspaceConfig, readWorkspaceConfig, workspaceFeatures } from "../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { initializeWorkspace } from "../../services/workspace/workspace-preparation.js";
 import { discoverManagedWorkspaceSkills, discoverSkills, discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
@@ -19,7 +20,7 @@ export async function pluginCommand(adapter: PluginHostAdapter, args: readonly s
     await initializeWorkspace(root);
   }
   const configuration = await readWorkspaceConfig(root);
-  return { version: packageVersion, workspaceRoot: root, resourceRoot, configuration };
+  return { version: packageVersion, workspaceRoot: root, resourceRoot, configuration: publicWorkspaceConfig(configuration) };
 }
 
 export type ReplayPluginHook = (root: string, input: string) => Promise<number | undefined>;
@@ -75,6 +76,7 @@ export async function pluginHook(adapter: PluginHostAdapter, payload: unknown, r
     } catch (error) { console.warn(`[personal-bot] 消息归档失败：${error}`); }
   }
   if (event.kind === "record-message") return adapter.formatPass(payload);
+  if (event.isSessionStart || event.sessionId) refreshOnSessionStart(root, configuration, adapter.host, event.sessionId);
   const includePrompts = features.prompts && !event.noticesOnly;
   const includeSkills = features.skills && !event.noticesOnly;
   const workspaceSkills = includeSkills ? await discoverManagedWorkspaceSkills(root) : [];

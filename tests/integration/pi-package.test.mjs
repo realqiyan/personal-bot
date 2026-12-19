@@ -7,7 +7,6 @@ import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
 import { MessageFiles } from "../../dist/storage/message-files.js";
-import { schema } from "../../dist/common/schema.js";
 import { resourceRoot } from "../../dist/common/paths.js";
 import { buildSystemPrompt } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
 
@@ -65,7 +64,7 @@ for (const legacy of [undefined, '{"format":"legacy/1","status":"pending"}', "in
     const environment = JSON.parse(started.systemPromptOptions.sections.pbot_environment);
     assert.deepEqual(environment, { host: "pi", workspaceRoot: root, resourceRoot });
     assert.deepEqual(errors, []);
-    assert.ok(session.getAllTools().some(t => t.name === "workspace_search"));
+    assert.ok(session.getAllTools().some(t => t.name === "mcp__pbot__workspace_search"));
     assert.equal(session.getAllTools().some(t => t.name.startsWith("pbot_")), false);
     assert.ok(api.getMcpServers().some(server => server.name === "pbot"));
     assert.ok(loader.getSkills().skills.length > 0);
@@ -76,7 +75,7 @@ for (const legacy of [undefined, '{"format":"legacy/1","status":"pending"}', "in
     await writeFile(join(root, "AGENTS.md"), "User instructions");
     await session.prompt("/pbot init");
     assert.equal(await readFile(join(root, "AGENTS.md"), "utf8"), "User instructions");
-    assert.ok(session.getAllTools().some(t => t.name === "workspace_search"));
+    assert.ok(session.getAllTools().some(t => t.name === "mcp__pbot__workspace_search"));
   });
 }
 
@@ -97,16 +96,15 @@ function scriptValue(result) {
 
 test("real codemode discovers Personal Bot and uses native CLI without initialization", async t => {
   const { session } = await host(t);
+  await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: session.sessionManager.getCwd() });
   const result = await runScript(session, "native-tools", `
-    const names = ALL_TOOLS.filter(tool => tool.name === "workspace_search" || tool.name === "workspace_thread").map(tool => tool.name).sort();
-    const namespace = await describeNamespace("pbot");
+    const names = ALL_TOOLS.filter(tool => tool.name === "mcp__pbot__workspace_search" || tool.name === "mcp__pbot__workspace_thread").map(tool => tool.name).sort();
     const output = await tools.bash({ command: "printf '%s' 42" });
-    const search = await tools.workspace_search({});
-    return { names, namespace: namespace.name, search, output };
+    const search = JSON.parse((await tools.mcp__pbot__workspace_search({})).content[0].text);
+    return { names, search, output };
   `);
   const data = scriptValue(result);
-  assert.deepEqual(data.names, ["workspace_search", "workspace_thread"]);
-  assert.equal(data.namespace, "pbot");
+  assert.deepEqual(data.names, ["mcp__pbot__workspace_search", "mcp__pbot__workspace_thread"]);
   assert.equal(data.search.docs.total, 0);
   assert.equal(data.search.conversations.totalSessions, 0);
   assert.ok(result.details.calls.every(call => call.status === "ok"));
@@ -150,26 +148,48 @@ test("a coordinator can discover worker templates and pick up changes made by th
 
 test("remaining tool declarations and structured outputs match their contracts", async t => {
   const { session } = await host(t);
-  const tools = session.agent.state.tools.filter(t => t.name === "workspace_search" || t.name === "workspace_thread");
-  assert.deepEqual(tools.map(t => t.name).sort(), ["workspace_search", "workspace_thread"]);
+  await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: session.sessionManager.getCwd() });
+  const tools = session.agent.state.tools.filter(t => t.name === "mcp__pbot__workspace_search" || t.name === "mcp__pbot__workspace_thread");
+  assert.deepEqual(tools.map(t => t.name).sort(), ["mcp__pbot__workspace_search", "mcp__pbot__workspace_thread"]);
   for (const tool of JSON.parse(JSON.stringify(convertResponsesTools(tools)))) {
     assert.equal(tool.parameters.type, "object", tool.name);
     for (const keyword of ["anyOf", "oneOf", "allOf"]) assert.equal(tool.parameters[keyword], undefined);
   }
-  const search = tools.find(t => t.name === "workspace_search");
+  const search = tools.find(t => t.name === "mcp__pbot__workspace_search");
   const found = await search.execute("search", {});
-  assert.ok(schema(search.outputSchema)(found.structuredContent));
-  assert.equal(found.structuredContent.docs.total, 0);
-  assert.equal(found.structuredContent.conversations.totalSessions, 0);
-  await assert.rejects(search.execute("bad-scope", { scope: "summary" }));
+  const payload = JSON.parse(found.content[0].text);
+  assert.equal(payload.docs.total, 0);
+  assert.equal(payload.conversations.totalSessions, 0);
+  assert.equal(session.getAllTools().some(t => t.name === "workspace_search"), false);
+  assert.equal((await search.execute("bad-scope", { scope: "summary" })).isError, true);
 });
 
 test("workspace shutdown invalidates previously acquired tools and unregisters MCP server", async t => {
   const { session, api } = await host(t);
-  const search = session.agent.state.tools.find(t => t.name === "workspace_search");
+  await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: session.sessionManager.getCwd() });
+  const search = session.agent.state.tools.find(t => t.name === "mcp__pbot__workspace_search");
   assert.ok(api.getMcpServers().some(server => server.name === "pbot"));
   await session.extensionRunner.emit({ type: "session_shutdown", reason: "reload" });
   await assert.rejects(search.execute("stale", {}));
-  assert.ok(!session.getCallableToolNames().includes("workspace_search"));
+  assert.ok(!session.getCallableToolNames().includes("mcp__pbot__workspace_search"));
   assert.equal(api.getMcpServers().some(server => server.name === "pbot"), false);
+});
+
+test("Pi mounts one pbot server for search or workers and respects the messages gate", async t => {
+  const pi = await host(t, { workspaceEnabled: false });
+  const { root, session } = pi;
+  await mkdir(join(root, ".pbot"));
+  for (const [workers, search, messages] of [[false, true, false], [true, false, true], [false, false, true]]) {
+    await writeFile(join(root, ".pbot/config.json"), JSON.stringify({
+      enabled: true, features: { workers, search, messages, mcp: false },
+    }));
+    await session.reload();
+    await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: root });
+    const names = session.getCallableToolNames();
+    assert.equal(pi.api.getMcpServers().filter(server => server.name === "pbot").length, Number(workers || search));
+    assert.equal(names.includes("mcp__pbot__workspace_search"), search);
+    assert.equal(names.includes("mcp__pbot__workspace_thread"), messages && search);
+    assert.equal(names.includes("mcp__pbot__worker_discover"), workers);
+    assert.ok(!names.includes("workspace_search") && !names.includes("workspace_thread"));
+  }
 });

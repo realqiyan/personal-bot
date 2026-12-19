@@ -153,7 +153,10 @@ export const antigravityAdapter: PluginHostAdapter = {
     if (!supportedEvents.includes(event)) return { kind: "ignore" };
     const cwd = typeof value.cwd === "string" ? value.cwd : "";
     if (event === "SessionStart") {
-      return { kind: "inject-context", role: "coordinator", isSessionStart: true, cwd, raw: value };
+      return {
+        kind: "inject-context", role: "coordinator", isSessionStart: true, cwd, raw: value,
+        ...(typeof value.conversationId === "string" ? { sessionId: value.conversationId } : {}),
+      };
     }
     return { kind: "record-message", cwd, raw: value };
   },

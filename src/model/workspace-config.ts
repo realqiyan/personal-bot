@@ -6,6 +6,13 @@ export type WorkspaceFeature = keyof typeof workspaceFeatureDefaults;
 export type WorkspaceFeatures = Partial<Record<WorkspaceFeature, boolean>>;
 export type ResolvedWorkspaceFeatures = Readonly<Record<WorkspaceFeature, boolean>>;
 
+export const searchDefaults = {
+  engine: "auto",
+  refreshOnStart: false,
+  localUrl: "http://127.0.0.1:11434/v1",
+  localModel: "qwen3-embedding:4b",
+} as const;
+
 export const searchEngines = ["auto", "lexical"] as const;
 export type SearchEnginePreference = typeof searchEngines[number];
 
@@ -20,11 +27,13 @@ export interface WorkspaceEmbeddingConfig {
 
 export interface WorkspaceSearchConfig {
   engine?: SearchEnginePreference;
+  refreshOnStart?: boolean;
   embedding?: WorkspaceEmbeddingConfig;
 }
 
 export interface ResolvedWorkspaceSearchConfig {
   readonly engine: SearchEnginePreference;
+  readonly refreshOnStart: boolean;
   readonly embedding?: Readonly<WorkspaceEmbeddingConfig>;
 }
 

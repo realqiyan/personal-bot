@@ -10,7 +10,7 @@
 | `npm run build:lib` | 清理 `lib`，依次执行 `build:dsh` 和 `build:plugins`，生成发布包所需产物 |
 | `npm run build:cli` | 清理 `lib`，单独构建 `lib/extension/cli.js` |
 | `npm run build:dsh` | 编译 Host，打包所用的 TypeBox 构造函数及许可证，生成 Web 客户端和类型声明 |
-| `npm run build:plugins`（`build:claude` 别名） | 构建 npm 和 Antigravity 共用的 CLI、插件运行时及 MCP/ACP 入口，同步 Git 市场目录，生成自包含的 `lib/antigravity-plugin/` |
+| `npm run build:plugins`（`build:claude` 别名） | 构建 npm 和 Antigravity 共用的 CLI、插件运行时、MCP/ACP 入口和后台索引进程 `lib/extension/search-refresh.js`，同步 Git 市场目录，生成自包含的 `lib/antigravity-plugin/` |
 | `npm run pack:qoder` | 用 Info-ZIP 将 `plugin/` 中的 Qoder 资产打包为桌面应用可导入的 `lib/personal-bot-qoder.zip` |
 
 构建目录与宿主实际加载的入口见[构建与分发](../docs/architecture/distribution.md)。在仓库根目录执行这些命令。

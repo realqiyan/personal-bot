@@ -6,6 +6,8 @@ import {
   inspectWorkspaceSearchIndex,
   syncWorkspaceSearchIndex,
 } from "../../services/search/semantic-index.js";
+import { setupSearch } from "../../services/search/setup.js";
+import { readWorkspaceConfig } from "../../services/workspace/workspace-config.js";
 import { executeSearch, executeThread } from "../../tools/search/actions.js";
 import { searchInput, threadInput } from "../../tools/search/contract.js";
 
@@ -135,6 +137,7 @@ export async function runSearchCommand(
     return syncWorkspaceSearchIndex(root, { includeMessages: workspace.features.messages, rebuild, signal });
   }
   requireThat(workspace.features.search !== false, "当前工作区已停用工作区搜索（features.search: false）。");
+  if (trimmed === "setup") return setupSearch(root, await readWorkspaceConfig(root));
   const rawInput = parseJsonObjectOrQuery(argument);
   return executeSearch(root, searchInput(rawInput), { includeMessages: workspace.features.messages }, signal);
 }

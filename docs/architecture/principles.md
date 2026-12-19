@@ -10,7 +10,7 @@ Personal Bot 不绑定单一宿主，所有能力按两条正交主线组织：
 ## 与宿主原生能力互补，不干扰原生 Subagent
 
 - 同宿主子任务、团队、会话恢复、模型配置、权限与外部 MCP 均由各自宿主负责。
-- **不拦截、不覆盖、不复制宿主原生 subagent 工具**：不注入覆盖性的静态 `general-purpose` agent，不拦截 `invoke_subagent` / `SubagentStart`，也不在 Pi/dsh 中重复维护自有原生子会话或团队调度引擎（Pi/dsh 原生工具仅保留只读的 `workspace_search`、`workspace_thread` 与极简工作区入口）。
+- **不拦截、不覆盖、不复制宿主原生 subagent 工具**：不注入覆盖性的静态 `general-purpose` agent，不拦截 `invoke_subagent` / `SubagentStart`，也不在 Pi/dsh 中重复维护自有原生子会话或团队调度引擎。所有宿主统一从 `pbot` MCP 服务获取只读的 `workspace_search` 和 `workspace_thread`。
 - 跨 Harness 分工偏好（如编码、分析、探索分别使用哪个 Harness）由用户在工作区 `AGENTS.md` 或 `agents/coordinator.md` 中约定，协调者模型按需调用 `worker_*`，不在代码中硬编码工作流引擎。
 
 ## 可扩展、运行时不感知

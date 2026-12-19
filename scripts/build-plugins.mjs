@@ -120,6 +120,7 @@ try {
   const require = createRequire(import.meta.url);
   await bundleNode("src/common/yaml.ts", resolve(runtime, "common/yaml.js"));
   await cp(resolve(dirname(require.resolve("js-yaml/package.json")), "LICENSE"), resolve(runtime, "common/js-yaml.LICENSE"));
+  await bundleNode("src/extension/messages/index-worker.ts", resolve(runtime, "extension/search-refresh.js"));
   await bundleNode("src/mcp.ts", resolve(runtime, "extension/mcp.js"));
   await bundleNode("src/extension/acp/worker.ts", resolve(runtime, "extension/acp-worker.js"));
   await cp(runtime, resolve(root, "lib"), { recursive: true });

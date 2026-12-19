@@ -77,6 +77,8 @@ export interface VectorIndexPaths {
 }
 
 export interface VectorIndexStatus {
+  refreshing: boolean;
+  lastStartupFailure?: string;
   cacheDir: string;
   exists: boolean;
   indexed: boolean;
@@ -428,9 +430,22 @@ export function searchVectorRows(
   return rows.slice(0, options.limit);
 }
 
+/** Only store the failure time. Provider errors can contain private inputs or credentials. */
+export function recordIndexFailure(paths: VectorIndexPaths, failed: boolean): void {
+  const file = "startup-failure.json";
+  if (failed) {
+    ensurePrivateDir(paths.cacheDir);
+    writeJsonFile(paths.cacheDir, file, { at: new Date().toISOString() }, value => value);
+  } else {
+    rmSync(join(paths.cacheDir, file), { force: true });
+  }
+}
+
 export function inspectVectorIndex(realRoot: string): VectorIndexStatus {
   const paths = vectorIndexPaths(realRoot);
   const meta = readVectorIndexMeta(paths, realRoot);
+  const owner = readLockOwner(paths.lockDir);
+  const failure = lstatSync(join(paths.cacheDir, "startup-failure.json"), { throwIfNoEntry: false });
   const vecStat = lstatSync(paths.vectorsFile, { throwIfNoEntry: false });
   const metaStat = lstatSync(paths.metaFile, { throwIfNoEntry: false });
   const vecBytes = vecStat?.isFile() && !vecStat.isSymbolicLink() ? vecStat.size : 0;
@@ -452,6 +467,8 @@ export function inspectVectorIndex(realRoot: string): VectorIndexStatus {
   }
 
   return {
+    refreshing: typeof owner?.pid === "number" && isProcessAlive(owner.pid),
+    ...(failure?.isFile() ? { lastStartupFailure: failure.mtime.toISOString() } : {}),
     cacheDir: paths.cacheDir,
     exists: Boolean(metaStat || vecStat),
     indexed: validVectors,

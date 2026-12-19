@@ -185,6 +185,7 @@ export function showManagement(ctx: Context, parentSessionId: SessionId) {
         ["状态", "已启动"],
         ["工作区", snapshot.workspaceRoot],
         ["配置文件", record(snapshot.configuration).path],
+        ["搜索", object(snapshot.search) ? snapshot.search.summary : "已停用"],
         ["模型", model.model || "尚未选择"],
         ["Provider", model.provider || "—"],
         ["消息", messageStatusText],

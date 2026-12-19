@@ -1,4 +1,4 @@
-import { searchDescription, searchFields, threadDescription, threadFields } from "./descriptions.js";
+import { searchFields, threadFields } from "./descriptions.js";
 import * as Type from "../typebox.js";
 import { messageIdentifierPattern, requireThat } from "../../common/validation.js";
 import { schema } from "../../common/schema.js";
@@ -101,8 +101,6 @@ export const searchResultSchema = Type.Object({
     items: Type.Array(conversationHitSchema),
   }),
 });
-
-export { searchDescription, threadDescription };
 
 export const searchParameters = Type.Object({
   query: nullable(Type.String({ description: searchFields.query })),

@@ -31,11 +31,15 @@ for (const { name, noSkills = false, globalSkills, projectPackages, expected } o
   await writeFile(probe, `import { writeFile } from "node:fs/promises";
 export default function(pi) {
   pi.registerCommand("pbot-probe", { description: "Inspect native resource metadata", handler: async (_args, ctx) => {
+    const deadline = Date.now() + 5000;
+    while (!pi.getAllTools().some(tool => tool.name === "mcp__pbot__workspace_search") && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     const prefix = ${JSON.stringify(resolve("resources/skills") + "/")};
     const skills = pi.getCommands().filter(command => command.source === "skill" && command.sourceInfo.path.startsWith(prefix));
     await writeFile(${JSON.stringify(output)}, JSON.stringify({
       skills: skills.map(command => command.name).sort(),
-      tools: pi.getAllTools().filter(tool => tool.name === "workspace_search").map(tool => tool.name).sort(),
+      tools: pi.getAllTools().filter(tool => tool.name === "mcp__pbot__workspace_search").map(tool => tool.name).sort(),
       assistantMessages: ctx.sessionManager.getEntries().filter(entry => entry.type === "message" && entry.message.role === "assistant").length,
     }));
     ctx.shutdown();
@@ -55,6 +59,6 @@ export default function(pi) {
   assert.equal(code, 0, diagnostic);
   const observed = JSON.parse(await readFile(output, "utf8"));
   assert.deepEqual(observed.skills, expected);
-  assert.deepEqual(observed.tools, ["workspace_search"]);
+  assert.deepEqual(observed.tools, ["mcp__pbot__workspace_search"]);
   assert.equal(observed.assistantMessages, 0);
 });

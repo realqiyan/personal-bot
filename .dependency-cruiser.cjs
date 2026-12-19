@@ -1,7 +1,7 @@
 const host = "(?:^|/)node_modules/(?:@earendil-works/pi-(?:coding-agent|ai|tui|mcp)|@deepseek-ai/(?:cordis|dsh[^/]*)|@anthropic-ai/claude-agent-sdk|react|typebox)(?:/|$)";
 
 // Host entrypoints and the separately loaded CLI, ACP processes and Web client.
-const entrypoints = "^src/(?:(?:pbot|dsh|claude|plugin|mcp)|extension/(?:cli/index|acp/worker|hosts/pi/acp-member|hosts/dsh/acp-entry)|ui/dsh/index)\\.ts$";
+const entrypoints = "^src/(?:(?:pbot|dsh|claude|plugin|mcp)|extension/(?:cli/index|messages/index-worker|acp/worker|hosts/pi/acp-member|hosts/dsh/acp-entry)|ui/dsh/index)\\.ts$";
 
 module.exports = {
   forbidden: [

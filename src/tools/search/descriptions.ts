@@ -1,6 +1,6 @@
 import { searchGroupLimits, threadLimits } from "../../model/search.js";
 
-/** Shared by native tools and the dependency-free stdio bridge. */
+/** Shared by command validation and the stdio bridge. */
 export function searchDescription(includeMessages: boolean): string {
   if (!includeMessages) return "当前只查工作区文档。省略关键词可浏览近期文档，按路径查看原文。";
   return "有关键词时默认查文档和历史对话，无关键词时默认浏览最近会话。文档按路径查看，对话命中附同分支上下文。时间筛选只影响对话。";

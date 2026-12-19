@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } fr
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageVersion } from "../../dist/common/version.js";
-import { McpWorkerRuntime, parseWorkerCommand } from "../../dist/extension/mcp/workers.js";
+import { McpWorkerRuntime, nativePbotServer, parseWorkerCommand } from "../../dist/extension/mcp/workers.js";
 import { AgentFiles } from "../../dist/storage/agent-files.js";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
@@ -119,7 +119,7 @@ test("discovery leaves owned records alone and worker lifecycle only uses the ne
 
   const runtime = new McpWorkerRuntime(undefined, owner, "pi");
   t.after(() => runtime.close());
-  assert.equal(runtime.nativeServer(root).env.PBOT_MCP_AGENT_DIR, newDirectory);
+  assert.equal(nativePbotServer(root, "pi", owner).env.PBOT_MCP_AGENT_DIR, newDirectory);
   const listed = await runtime.callTool("worker_discover", { target: "workers", workspace: root }, undefined, root);
   assert.deepEqual(listed.workers.map(worker => worker.workerId), ["current"]);
   await assert.rejects(runtime.callTool("worker_send", { workerId: "previous", message: "resume" }, undefined, root), { code: "ENOENT" });

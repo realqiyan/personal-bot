@@ -2,7 +2,8 @@ import { mkdir, stat } from "node:fs/promises";
 import { requireThat } from "../../../common/validation.js";
 import { packageVersion } from "../../../common/version.js";
 import { minimumCliRelease } from "../../../integrations/installation/cli-update.js";
-import { readWorkspaceConfig } from "../../../services/workspace/workspace-config.js";
+import { searchStatus } from "../../../services/search/setup.js";
+import { publicWorkspaceConfig, readWorkspaceConfig, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import { printJson, requireNoExtraArgs, resolveCliWorkspace } from "../args.js";
 import type { CliCommand } from "../types.js";
@@ -18,7 +19,8 @@ async function reportWorkspaceStatus(root: string, compact: boolean, checkReleas
     workspaceRoot: root,
     version: packageVersion,
     minimumCliVersion: required ?? null,
-    configuration,
+    configuration: publicWorkspaceConfig(configuration),
+    ...(configuration.enabled && workspaceFeatures(configuration).search ? { search: searchStatus(root) } : {}),
   }, compact);
   return configuration.error ? 1 : 0;
 }

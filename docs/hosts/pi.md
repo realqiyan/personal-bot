@@ -1,6 +1,6 @@
 # Pi 使用指南
 
-Personal Bot 以 Pi 扩展形式接入 [Pi](https://pi.dev)，提供共享工作区资料、专业技能、工作区外写保护、`workspace_search` 工作区文档与消息归档分组检索及 `workspace_thread` 对话分支回读，并通过 Pi 原生 `registerMcpServer` 自动挂载统一的跨 Harness 调度 MCP 服务（`worker_*`）。会话、模型、认证与外部 MCP 均由 Pi 管理。
+Personal Bot 通过 [Pi](https://pi.dev) 扩展加载工作区资料、技能和工作区外写保护。扩展挂载一个名为 `pbot` 的 MCP 服务，提供工作区搜索、对话回读和跨宿主委派。
 
 ## 安装与启用
 
@@ -29,9 +29,10 @@ pi
 | `/pbot worker [命令] [JSON]` | 直接调用跨 Harness worker 工具（支持简写 `/pbot worker overview`、`/pbot worker status`、`/pbot worker backends`、`/pbot worker models [backend]`、`/pbot worker close <id>`，或工具名加 JSON 如 `/pbot worker create {"backend":"codex"}`） |
 | `/reload` | Pi 原生命令，重载扩展、资源与 `.pbot/config.json` |
 
-已启用工作区向模型暴露：
-- **MCP 工具 `worker_*`**（`worker_create` / `worker_close` / `worker_send` / `worker_reply` / `worker_result` / `worker_discover`，在 `features.workers` 开启时通过 `pbot` MCP 服务自动注册，直连共享 `lib/extension/mcp.js`）：用于调度其他 ACP Harness，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
-- **原生工具 `workspace_search` 与 `workspace_thread`**：统一分组检索工作区文档与跨宿主消息归档 YAML（本地词法检索 + 可选内置语义向量融合），并按真实分支回读历史对话，详见[搜索与消息归档](../guides/messages.md)。
+### 查看 MCP 工具
+
+- 在 `/mcp` 中打开 `pbot` 查看工具。启用搜索时可以使用 `mcp__pbot__workspace_search`。同时启用消息归档时还有 `mcp__pbot__workspace_thread`。查看 `/pbot status` 可了解当前检索模式，在聊天中用 `/pbot search setup` 预览配置。[配置语义检索](../guides/messages.md#可选语义检索)
+- 开启委派后，同一个服务还提供 `mcp__pbot__worker_*`。关闭委派仍可使用搜索。[跨 Harness 专家调度](../guides/cross-harness-workers.md)
 
 未启用或配置损坏时，Personal Bot 保持完全静默，不弹出启动通知、不注入提示词、不注册技能与工具，也不挂载 MCP 服务；需要核对状态时手动执行 `/pbot status` 或 `pbot status`。
 

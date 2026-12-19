@@ -1,6 +1,6 @@
 # 工作区搜索与对话消息
 
-工作区启用后，Pi、dsh、Claude Code、Antigravity、Codex 和 Qoder CLI 将主会话问答保存在 `.pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml`。`workspace_search` 可查文档和历史对话，`workspace_thread` 可沿单条分支回读。
+工作区启用后，Pi、dsh、Claude Code、Antigravity、Codex 和 Qoder CLI 将主会话问答保存在 `.pbot/messages/<yyyy>/<mm>/<host>-<dd>-<sessionId>.yaml`。各宿主通过 `pbot` MCP 服务提供 `workspace_search` 和 `workspace_thread`。在 Pi 的 `/mcp` 中查看 `pbot`，工具名带有 `mcp__pbot__` 前缀。
 
 `features.messages: false` 停用消息采集和对话检索，仍可查文档。`features.search: false` 停用搜索和回读，消息采集由 `features.messages` 独立控制。[工作区配置](workspace-configuration.md)
 
@@ -31,7 +31,7 @@ pbot search "出口节点" --scope docs --path projects/ --json
 pbot search "invalid_grant" --scope messages --host dsh --exact --json
 ```
 
-搜索字面词 `index` 时用 `pbot search --exact index`。单独执行 `pbot search index` 会创建或更新语义索引。
+搜索字面词 `index` 或 `setup` 时用 `pbot search --exact index` 或 `pbot search --exact setup`。
 
 | `workspace_search` 参数 | 说明 |
 | --- | --- |
@@ -72,9 +72,25 @@ Pi 与 dsh 聊天框可使用 `/pbot search`、`/pbot message search` 和 `/pbot
 
 ## 可选语义检索
 
-本地词法检索即可使用上下文和分支回读。需要查找同义表达时，在工作区[配置 `search.embedding`](workspace-configuration.md#工作区搜索配置search)，执行 `pbot search index` 构建仓外索引。索引过程会将待嵌入的文档和对话片段发送给配置的服务。使用语义检索时，查询也会发给该服务。
+新对话写入归档后即可按原文搜索。需要查找同义表达时，可以配置嵌入服务。终端执行 `pbot status` 或在 Pi、dsh 中执行 `/pbot status` 查看当前模式。
 
-新增或修改的资料立即参与词法检索，再次运行 `pbot search index` 更新向量。使用 `--status` 查看状态、`--rebuild` 重建、`--clear` 清理缓存。
+在工作区根目录按以下步骤启用本机 Ollama。
+
+1. 用 `ollama list` 查看模型。运行 `pbot search setup` 预览建议配置。首次默认使用本机 `qwen3-embedding:4b`，可以用 `--model` 指定已安装的其他模型。预览不联网、不写文件。
+2. 核对服务地址和数据范围。建库会发送工作区文档片段，开启消息归档时还会发送历史对话片段。语义检索会发送查询文本。资料含有私人信息时，请选用可信的本机服务。
+3. 运行 `pbot search setup --apply`。如果预览时指定了其他选项，请保留它们。命令用固定测试文本试连，成功后保存设置。只想手动更新时加 `--manual`。
+4. 下次启动会话时后台建立或更新索引。要立即索引全部资料，可运行 `pbot search index`。用 `pbot search index --status` 查看状态。
+
+| 常见操作 | 终端命令 |
+| --- | --- |
+| 预览轻量模型 | `pbot search setup --model qwen3-embedding:0.6b` |
+| 手动更新 | `pbot search index` |
+| 全量重建 | `pbot search index --rebuild` |
+| 清理索引缓存 | `pbot search index --clear`。开启启动刷新时，下次会话会重新建库 |
+
+启动刷新在后台运行。宿主提供会话 ID 时跳过当前对话，等另一场会话启动时再更新它的向量。已修改的文件在刷新前仍可按原文检索。并发启动时已有刷新任务会继续执行。状态中的 `refreshing` 表示正在更新，`lastStartupFailure` 表示最近一次未解决的启动刷新失败。遇到失败可直接运行手动更新命令查看具体原因。
+
+[其他服务和手工设置](workspace-configuration.md#工作区搜索配置search)
 
 ## 检查状态与迁移旧归档
 

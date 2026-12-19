@@ -7,9 +7,10 @@ export const mcpWorkerToolNames = [
   "worker_discover",
 ] as const;
 export type McpWorkerToolName = typeof mcpWorkerToolNames[number];
-export function isMcpWorkerTool(name: string): boolean {
-  const bare = name.startsWith("mcp__pbot__") ? name.slice("mcp__pbot__".length) : name;
-  return bare === "pbot_worker" || (mcpWorkerToolNames as readonly string[]).includes(bare);
+export function isCoordinatorTool(name: string): boolean {
+  const bare = name.replace(/^mcp__pbot__/, "");
+  return bare === "workspace_search" || bare === "workspace_thread" ||
+    bare === "pbot_worker" || (mcpWorkerToolNames as readonly string[]).includes(bare);
 }
 
 export type AcpBackend = string;

@@ -37,7 +37,7 @@ Search 用简单、通用的检索机制，帮助模型在有限的上下文中�
 
 ## 检索与分支回读
 
-[搜索门面](../../src/services/search/workspace-search.ts)校验范围、时间窗与上限，通过 `SearchSourceAdapter` 并行查询文档和对话。Pi 与 dsh 使用[原生契约](../../src/tools/search/contract.ts)及 [Markdown 渲染](../../src/tools/search/render.ts)，MCP 与 CLI 返回 JSON。两种工具的[核验指引](../../src/tools/search/descriptions.ts)由原生宿主和 MCP 共用。[使用指南](../guides/messages.md)列出字段和命令。
+[搜索门面](../../src/services/search/workspace-search.ts)校验范围、时间窗与上限，通过 `SearchSourceAdapter` 并行查询文档和对话。所有宿主通过 `pbot` MCP 服务调用[搜索与回读工具](../../src/extension/mcp/tool-contract.ts)，Pi、dsh 与其他宿主使用相同的 JSON 结果。CLI 和聊天命令直接调用同一组服务。[使用指南](../guides/messages.md)列出字段和命令。
 
 ### 共享时间视图
 
@@ -56,6 +56,14 @@ Search 用简单、通用的检索机制，帮助模型在有限的上下文中�
 [会话排序与上下文选取](../../src/services/search/conversation-evidence.ts)兼顾相关性与近期用户发言。会话相关性取最高命中分。默认每三个位置先选一场最近的用户命中，其余按相关性补齐，共同去重。只有单次用户输入独立达到匹配门槛，才能按该输入的时间进入用户队列。精确搜索按命中时间选取。每页按命中时间倒序展示。没有关键词时按最近活动时间浏览。
 
 每场会话优先选取最近的用户命中、最高分命中和最早命中，最多三个锚点。每条入选分支保留锚点和末轮，向前后补相邻轮次，最多展示八轮。摘要以用户原话为主，区分命中和上下文。`speaker` 标明哪些字段含有查询词，纯向量命中标为 `semantic`。`gaps` 覆盖该分支全部省略区间，`omittedMatches` 统计未展示的命中。`read` 默认从摘要中最早展示的轮次开始回读问答，模型可用 `fromTurn` 跳到其他位置，或用 `user_only` 扫读用户输入。
+
+### 会话启动与刷新
+
+Pi 的 `session_start`、dsh 根会话打开和插件宿主的 `SessionStart` 进入[启动入口](../../src/extension/messages/startup.ts)。新会话和带会话 ID 的恢复事件可触发刷新，压缩上下文、检索请求、CLI 状态查询和独立 MCP 握手均不触发刷新。启动条件集中在 `shouldRefreshSearch`。只有工作区和搜索均启用、引擎为 `auto`、已配置嵌入服务并显式开启 `refreshOnStart` 时才启动后台任务。
+
+[独立进程](../../src/extension/messages/index-worker.ts)以工作区为当前目录，关闭标准输入输出，重新读取配置和功能开关。宿主无需等待它完成。同一工作区复用手动建库的排他锁，已有任务时本次直接退出。停用消息时只索引文档。能取得当前会话 ID 时，按宿主和原生会话 ID 跳过当前归档的变更。原索引中的旧分片保留原文件时间和大小，供下次同步复用，查询时仍排除已过期的分片。
+
+没有文件变化时保留索引文件和 `indexedAt`。服务请求失败时保留已有索引，只在仓外缓存记录失败时间。后续成功刷新清除失败标记。`pbot search index --status` 提供活动状态、失败时间和下一步操作。
 
 ### 文档与向量索引
 

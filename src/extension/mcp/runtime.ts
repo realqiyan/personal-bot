@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
+import { packageRoot } from "../../common/paths.js";
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { pluginMcpWorkspaceRoot } from "../../integrations/hosts/plugin-registry.js";
 import type { WorkspaceConfiguration } from "../../model/workspace-config.js";
-import { readWorkspaceConfig, requireWorkspaceWorkers, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, readWorkspaceSearchConfigSync, requireWorkspaceWorkers, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
 import { WorkspaceMcpBridge } from "./bridge.js";
 import { callWorkspaceSearchTool, callWorkspaceThreadTool } from "./search.js";
 import { buildSearchMcpTools, buildWorkspaceMcpTools, mcpToolFeature, parseMcpToolCall, stringArgument, type McpToolFeature } from "./tool-contract.js";
-import { WorkerSessions } from "./worker-sessions.js";
+import { defaultWorkerDirectory, WorkerSessions } from "./worker-sessions.js";
 
 export { defaultWorkerDirectory, inputClosed, workerToolTimeoutSeconds } from "./worker-sessions.js";
 
@@ -32,13 +34,42 @@ export const mcpWorkerOnlyInstructions = buildMcpInstructions({ workspaceMcp: fa
 
 export const mcpInstructions = buildMcpInstructions({ workspaceMcp: true, search: true });
 
+/** Mount pbot independently of the shared MCP servers already provided by the host. */
+export function nativePbotServer(root: string, host: string, sessionId: string, search = true) {
+  const entry = join(packageRoot, "lib/extension/mcp.js");
+  if (!existsSync(entry)) return undefined;
+  // Some native transports pass a restricted environment. Share the same cache
+  // and only the credentials explicitly referenced by this workspace.
+  const env: Record<string, string> = {};
+  if (search) {
+    const key = readWorkspaceSearchConfigSync(root).embedding?.apiKey ?? "";
+    const names = ["PBOT_SEARCH_CACHE_DIR", "XDG_CACHE_HOME"];
+    for (const match of key.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) names.push(match[1]!);
+    for (const name of names) {
+      const value = process.env[name];
+      if (value) env[name] = value;
+    }
+  }
+  return {
+    command: process.execPath,
+    args: [entry],
+    env: {
+      ...env,
+      PBOT_HOST: host,
+      PBOT_WORKSPACE_ROOT: root,
+      PBOT_MCP_AGENT_DIR: defaultWorkerDirectory(root),
+      PBOT_MCP_SESSION_ID: sessionId,
+      PBOT_NATIVE_WORKSPACE_MCP: "1",
+    },
+  };
+}
+
 export class McpWorkerRuntime {
   readonly #workers: WorkerSessions;
   readonly #bridge = new WorkspaceMcpBridge();
   readonly #lifetime = new AbortController();
   readonly #workspaceRoot = pluginMcpWorkspaceRoot();
   readonly #nativeWorkspaceMcp: boolean;
-  readonly #nativeSearch: boolean;
   #closing: Promise<void> | undefined;
 
   constructor(
@@ -46,25 +77,15 @@ export class McpWorkerRuntime {
     sessionId = process.env.PBOT_MCP_SESSION_ID || ("mcp-" + randomUUID()),
     defaultBackend = process.env.PBOT_HOST || undefined,
     nativeWorkspaceMcp = /^(1|true)$/i.test(process.env.PBOT_NATIVE_WORKSPACE_MCP ?? ""),
-    nativeSearch = /^(1|true)$/i.test(process.env.PBOT_NATIVE_SEARCH ?? process.env.PBOT_NATIVE_HISTORY ?? ""),
   ) {
-    const mountedDirectory = nativeWorkspaceMcp || nativeSearch ? process.env.PBOT_MCP_AGENT_DIR : undefined;
+    const mountedDirectory = nativeWorkspaceMcp ? process.env.PBOT_MCP_AGENT_DIR : undefined;
     this.#workers = new WorkerSessions(directory ?? mountedDirectory, sessionId, defaultBackend?.trim() || undefined,
       this.#lifetime.signal, directory === undefined && Boolean(mountedDirectory && process.env.PBOT_MCP_SESSION_ID));
     this.#nativeWorkspaceMcp = nativeWorkspaceMcp;
-    this.#nativeSearch = nativeSearch;
-  }
-
-  nativeServer(root: string) {
-    return this.#workers.nativeServer(root);
   }
 
   get nativeWorkspaceMcp(): boolean {
     return this.#nativeWorkspaceMcp;
-  }
-
-  get nativeSearch(): boolean {
-    return this.#nativeSearch;
   }
 
   get needsClientRoots(): boolean {
@@ -92,7 +113,7 @@ export class McpWorkerRuntime {
       commands: configuration?.enabled ? configuration.acp : undefined,
       workers: features.workers,
       workspaceMcp: features.mcp && !this.#nativeWorkspaceMcp,
-      search: features.search && !this.#nativeSearch,
+      search: features.search,
       messages: features.messages,
     };
   }
@@ -170,12 +191,10 @@ export class McpWorkerRuntime {
         return this.#bridge.call(root, server, tool, toolArgs, signal);
       }
       case "workspace_search": {
-        requireThat(!this.#nativeSearch, `请在工作区 ${root} 使用宿主提供的 workspace_search 搜索。`);
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
         return callWorkspaceSearchTool(root, rawArgs, includeMessages, searchSignal);
       }
       case "workspace_thread": {
-        requireThat(!this.#nativeSearch, `请在工作区 ${root} 使用宿主提供的 workspace_thread 回读对话。`);
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
         return callWorkspaceThreadTool(root, rawArgs, includeMessages, searchSignal);
       }

@@ -15,7 +15,7 @@ test("E2E: an unconfigured workspace stays inactive until native init starts it"
   await writeFile(join(workspace.root, "AGENTS.md"), original);
   const pi = await workspace.start();
   const before = await pi.inspect();
-  assert.equal(before.tools.includes("workspace_search"), false);
+  assert.equal(before.tools.includes("mcp__pbot__workspace_search"), false);
   assert.deepEqual(before.skills, []);
   await pi.command("/pbot status");
   const status = () => JSON.parse(pi.records.findLast(record => record.type === "extension_ui_request" && record.method === "notify").message);
@@ -26,7 +26,7 @@ test("E2E: an unconfigured workspace stays inactive until native init starts it"
   assert.equal(status().state, "running");
   assert.equal(status().enabled, true);
   const after = await pi.inspect();
-  assert.ok(after.tools.includes("workspace_search"));
+  assert.ok(after.tools.includes("mcp__pbot__workspace_search"));
   assert.ok(after.skills.includes("provider-connections"));
   assert.deepEqual(await readJson(join(workspace.root, ".pbot/config.json")), {
     enabled: true,
@@ -41,7 +41,7 @@ test("E2E: startup preserves history and leaves native Bash available", { timeou
   const workspace = await rpcWorkspace(t);
   let pi = await workspace.start();
   const resources = await pi.inspect();
-  assert.ok(resources.tools.includes("workspace_search"));
+  assert.ok(resources.tools.includes("mcp__pbot__workspace_search"));
   assert.equal(resources.tools.some(name => name.startsWith("pbot_")), false);
   assert.ok(resources.skills.length > 0);
   assert.deepEqual(await readdir(workspace.root), [".pbot"]);
