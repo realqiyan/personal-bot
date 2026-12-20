@@ -1,6 +1,6 @@
 ---
 name: project-maintenance
-description: 续做、更新或归档单个项目时，维护项目正文、任务定义与入口登记。
+description: 续做、整理或归档项目或长期事务时，维护正文事实、结论、任务定义与入口。
 disable-model-invocation: true
 ---
 
