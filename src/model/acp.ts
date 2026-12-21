@@ -7,11 +7,6 @@ export const mcpWorkerToolNames = [
   "worker_discover",
 ] as const;
 export type McpWorkerToolName = typeof mcpWorkerToolNames[number];
-export function isCoordinatorTool(name: string): boolean {
-  const bare = name.replace(/^mcp__pbot__/, "");
-  return bare === "workspace_search" || bare === "workspace_thread" ||
-    bare === "pbot_worker" || (mcpWorkerToolNames as readonly string[]).includes(bare);
-}
 
 export type AcpBackend = string;
 export interface AcpCommand {
@@ -101,11 +96,6 @@ export interface AcpStartOptions {
   provider?: string;
   model?: string;
   thinking?: string;
-  tools?: string[];
-  noExtensions?: boolean;
-  noSkills?: boolean;
-  noPromptTemplates?: boolean;
-  noContextFiles?: boolean;
 }
 
 export interface AcpLaunchContext {
@@ -146,7 +136,6 @@ export interface AcpHarnessAdapter {
   filterStartOptions?(options: AcpStartOptions): AcpStartOptions;
   validateStartOptions?(options: AcpStartOptions): void;
   prepareLaunch?(context: AcpLaunchContext): Promise<AcpPreparedLaunch> | AcpPreparedLaunch;
-  prepareSummaryEnv?(env: NodeJS.ProcessEnv, packageRoot: string): NodeJS.ProcessEnv;
   parseModelValue?(value: string): { provider?: string; model: string };
   formatModelQuery?(model: string, provider?: string): string | undefined;
   parseCustomNotification?(params: unknown, sessionId: string): { resolvedModel?: string } | undefined;

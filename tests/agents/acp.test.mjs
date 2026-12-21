@@ -74,9 +74,9 @@ test("ACP attachments preserve source files, binary links and image bytes withou
 
 test("ACP harness registry is dynamically extensible without changing runtime code", async t => {
   const { root } = await fixture(t);
-  assert.deepEqual(filterAcpStartOptions("dsh", { noExtensions: true, noSkills: true, provider: "p", model: "m" }),
+  assert.deepEqual(filterAcpStartOptions("dsh", { provider: "p", model: "m" }),
     { provider: "p", model: "m" });
-  assert.deepEqual(filterAcpStartOptions("claude", { provider: "p", model: "m", tools: ["read"], noSkills: true, noExtensions: true }),
+  assert.deepEqual(filterAcpStartOptions("claude", { provider: "p", model: "m" }),
     { model: "m" });
   assert.throws(() => acpLaunch("claude", { claude: { command: process.execPath, args: [] } }, { provider: "pi-provider" }));
   const ref = acpLaunch("pi", { pi: { command: process.execPath, args: ["--version"] } }, {});

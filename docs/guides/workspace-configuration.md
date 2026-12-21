@@ -86,7 +86,7 @@ pbot update [--workspace <目录>]
 
 仅使用委派时，将 `prompts`、`skills`、`mcp`、`messages`、`search` 设为 `false` 并保留 `workers` 的默认值。为兼容严格校验开关的旧客户端，`init` 仅在配置中已有 `workers` 时写回此项。显式使用新开关的工作区需要支持它的客户端。
 
-已绑定宿主的 MCP 调用受主工作区与目标工作区的开关共同约束。委派到普通目录时使用主工作区的设置。独立 MCP 可通过 `workspace` 指定工作区。Pi 和 dsh 的工作区外写入确认随工作区启用。
+已绑定宿主的 MCP 调用受主工作区与目标工作区的开关共同约束。委派到普通目录时使用主工作区的设置。独立 MCP 可通过 `workspace` 指定工作区。
 
 ## 统一工作区 MCP 配置（`.pbot/mcp.json`）
 

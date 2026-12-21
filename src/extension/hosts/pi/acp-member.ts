@@ -3,17 +3,15 @@ import { stat } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isCoordinatorTool, type AcpInput } from "../../../model/acp.js";
+import type { AcpInput } from "../../../model/acp.js";
 import { acpMember } from "../../acp/member.js";
-import { agentFileTools } from "../../../integrations/hosts/pi/agent-tools.js";
 import { toPiMcpConfig } from "../../../integrations/hosts/pi/mcp.js";
-import { authorizeMutation } from "../../../services/workspace/workspace-files.js";
 import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import { requireThat } from "../../../common/validation.js";
 
 /** Member resources and authoritative final answers; ACP owns input delivery. */
 export default async function piAcpMember(pi: ExtensionAPI) {
-  const member = await acpMember(), lifetime = new AbortController();
+  const member = await acpMember();
   const registeredMcp: string[] = [];
   let input: AcpInput | undefined, startLeaf: string | null = null;
   const checkSession = (ctx: ExtensionContext) => {
@@ -26,7 +24,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
     await loadNativeWorkspaceServers(member.d.workspace, server => { workspaceMcpServers.push(server); });
   }
   pi.on("resources_discover", async () => {
-    if (!member.features.skills || member.d.options.noSkills) return {};
+    if (!member.features.skills) return {};
     const skillPaths: string[] = [];
     for (const dir of [join(member.d.workspace, ".pbot/skills"), join(member.d.workspace, ".agents/skills")]) {
       try { if ((await stat(dir)).isDirectory()) skillPaths.push(dir); }
@@ -36,15 +34,10 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   });
   pi.on("session_start", (_event, ctx) => {
     checkSession(ctx);
-    const active = pi.getActiveTools();
-    for (const tool of agentFileTools(member.d.workspace, lifetime.signal, async (path, change, signal) => {
-      member.check(); await authorizeMutation(member.d.workspace, path, change, async () => false, signal); member.check();
-    })) pi.registerTool(tool);
     for (const server of workspaceMcpServers) {
       pi.registerMcpServer(server.name, toPiMcpConfig(server));
       registeredMcp.push(server.name);
     }
-    pi.setActiveTools(active.filter(name => !isCoordinatorTool(name)));
     pi.setSessionName(member.id.slice(0, 8));
     startLeaf = ctx.sessionManager.getLeafId();
   });
@@ -58,11 +51,6 @@ export default async function piAcpMember(pi: ExtensionAPI) {
       Object.assign(event.systemPromptOptions.sections, { pbot_workspace: context.workspace, pbot_child: context.role, pbot_environment: context.environment });
     } catch (error) { ctx.abort(); throw error; }
   });
-  pi.on("tool_call", event => {
-    member.check();
-    if (isCoordinatorTool(event.toolName)) return { block: true, reason: "专家不提供协调管理工具。" };
-    return;
-  });
   pi.on("agent_settled", (event, ctx) => {
     if (!input) return;
     const branch = ctx.sessionManager.getBranch(), at = startLeaf === null ? -1 : branch.findIndex(entry => entry.id === startLeaf);
@@ -75,6 +63,5 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   pi.on("session_before_fork", () => ({ cancel: true }));
   pi.on("session_shutdown", () => {
     for (const name of registeredMcp.splice(0)) pi.unregisterMcpServer(name);
-    lifetime.abort();
   });
 }

@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AcpHarnessAdapter } from "../../../model/acp.js";
-import { defaultPrepareLaunch, filterStandardAcpOptions, validateStandardAcpOptions } from "./generic.js";
+import { defaultPrepareLaunch } from "./generic.js";
 
 export const dshAcpHarness: AcpHarnessAdapter = {
   id: "dsh",
@@ -15,8 +15,6 @@ export const dshAcpHarness: AcpHarnessAdapter = {
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
   nativeWorkspaceMcp: true,
-  filterStartOptions: filterStandardAcpOptions,
-  validateStartOptions: options => validateStandardAcpOptions("dsh", options),
   async prepareLaunch(context) {
     const base = defaultPrepareLaunch(context);
     const patch = join(context.directory, "acp-dsh-patch.json");

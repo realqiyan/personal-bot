@@ -3,14 +3,6 @@ import type { AcpHarnessAdapter } from "../../../model/acp.js";
 import { acpExecutable } from "../executable.js";
 import { defaultPrepareLaunch } from "./generic.js";
 
-function managedPiEnv(env: NodeJS.ProcessEnv, packageRoot: string) {
-  return {
-    ...env,
-    PBOT_ACP_PI_COMMAND: env.PI_ACP_PI_COMMAND || acpExecutable("pi", "pi"),
-    PI_ACP_PI_COMMAND: join(packageRoot, "bin/pbot-pi-acp.mjs"),
-  };
-}
-
 export const piAcpHarness: AcpHarnessAdapter = {
   id: "pi",
   label: "Pi",
@@ -22,13 +14,16 @@ export const piAcpHarness: AcpHarnessAdapter = {
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
   nativeWorkspaceMcp: true,
-  filterStartOptions: options => ({ ...options }),
   prepareLaunch(context) {
     const base = defaultPrepareLaunch(context);
-    return { ...base, env: managedPiEnv(base.env, context.packageRoot) };
-  },
-  prepareSummaryEnv(env, packageRoot) {
-    return { ...managedPiEnv(env, packageRoot), PBOT_SUMMARY_WORKER: "1", PI_OFFLINE: "1" };
+    return {
+      ...base,
+      env: {
+        ...base.env,
+        PBOT_ACP_PI_COMMAND: base.env.PI_ACP_PI_COMMAND || acpExecutable("pi", "pi"),
+        PI_ACP_PI_COMMAND: join(context.packageRoot, "bin/pbot-pi-acp.mjs"),
+      },
+    };
   },
   parseModelValue(value) {
     const separator = value.indexOf("/");

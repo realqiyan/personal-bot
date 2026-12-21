@@ -66,4 +66,4 @@ dsh plugin --profile pbot add /absolute/path/to/personal-bot-<version>.tgz
 - 工作区页和 `/pbot status` 显示检索模式。聊天中用 `/pbot search setup` 预览语义检索配置。[搜索与消息归档](../guides/messages.md)
 - 启用 `features.mcp` 时，dsh 直接挂载 `.pbot/mcp.json` 中的共享服务。
 
-主会话通过原生 `write`/`edit`/`apply_patch` 修改工作区外文件时触发一次原生批准。Web 工作台只读查询通过原生 Typert Remote（`snapshot`、`messages`）完成，不启动额外 HTTP 服务。
+Web 工作台只读查询通过原生 Typert Remote（`snapshot`、`messages`）完成，不启动额外 HTTP 服务。

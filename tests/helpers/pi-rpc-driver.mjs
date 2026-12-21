@@ -6,7 +6,6 @@ import {
 } from "@earendil-works/pi-coding-agent";
 
 // Real SDK/RPC host. IPC submits explicit tool inputs, not generated model responses.
-// Confirmations still travel through Pi's native stdin/stdout RPC UI protocol.
 const [root, agentDir, packagePath] = process.argv.slice(2);
 const runtime = await createAgentSessionRuntime(async ({ cwd, sessionManager, sessionStartEvent }) => {
   const modelRuntime = await ModelRuntime.create({

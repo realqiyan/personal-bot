@@ -1,5 +1,4 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Confirmations } from "./ui/pi/confirmation.js";
 import { Lifecycle, WorkspaceInstance } from "./extension/hosts/pi/lifecycle.js";
 import { registerCommand } from "./extension/hosts/pi/command.js";
 import { registerEvents } from "./extension/hosts/pi/events.js";
@@ -14,7 +13,6 @@ const mcpServerName = "pbot";
 export default function pbot(pi: ExtensionAPI) {
   // The explicitly loaded child entry owns the child; normal discovery never grants main privileges.
   if (process.env.PBOT_SUBAGENT_RUN_ID) return;
-  const confirmations = new Confirmations();
   const registeredMcpServers: string[] = [];
 
   const lifecycle = new Lifecycle(
@@ -49,7 +47,7 @@ export default function pbot(pi: ExtensionAPI) {
       }
     },
   );
-  registerCommand(pi, lifecycle, confirmations);
-  registerEvents(pi, lifecycle, confirmations);
+  registerCommand(pi, lifecycle);
+  registerEvents(pi, lifecycle);
   registerMessageEvents(pi, lifecycle);
 }

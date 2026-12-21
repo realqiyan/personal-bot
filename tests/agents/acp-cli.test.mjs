@@ -82,7 +82,7 @@ test("Codex leaves the bundled choice to its adapter and persists a selected CLI
   assert.equal(acpLaunch("custom", { custom: { command: process.execPath } }, {}).env, undefined);
 });
 
-test("Pi probes, managed sessions and summaries share the workspace CLI, including its PATH", async t => {
+test("Pi probes and managed sessions share the workspace CLI, including its PATH", async t => {
   const root = await fixture(t);
   const adapter = { command: process.execPath };
   const config = { pi: adapter };
@@ -96,14 +96,9 @@ test("Pi probes, managed sessions and summaries share the workspace CLI, includi
   const harness = getAcpHarness("pi");
   const packageRoot = process.cwd();
   const prepared = harness.prepareLaunch({ reference, packageRoot, env: process.env });
-  const summary = harness.prepareSummaryEnv({ ...process.env, ...reference.env }, packageRoot);
   assert.equal(reference.env.PI_ACP_PI_COMMAND, expected);
-  for (const env of [prepared.env, summary]) {
-    assert.equal(env.PBOT_ACP_PI_COMMAND, expected);
-    assert.equal(env.PI_ACP_PI_COMMAND, join(packageRoot, "bin/pbot-pi-acp.mjs"));
-  }
-  assert.equal(summary.PBOT_SUMMARY_WORKER, "1");
-  assert.equal(summary.PI_OFFLINE, "1");
+  assert.equal(prepared.env.PBOT_ACP_PI_COMMAND, expected);
+  assert.equal(prepared.env.PI_ACP_PI_COMMAND, join(packageRoot, "bin/pbot-pi-acp.mjs"));
 });
 
 test("a plain execution directory cannot supply relative CLI paths from its owner's configuration", async t => {

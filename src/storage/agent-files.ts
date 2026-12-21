@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonical, object } from "../common/json.js";
@@ -20,6 +20,61 @@ import { acpConfig, acpInteraction, acpReference } from "./acp-files.js";
 
 const text = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const staleControlLockMs = 30_000;
+const controlWaitMs = 2_000;
+const controlRetryDelayMs = 25;
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function readLockOwner(lock: string): { pid?: unknown; startedAt?: unknown; token?: unknown } | undefined {
+  try {
+    const raw = readFileSync(join(lock, "owner.json"), "utf8");
+    const parsed = JSON.parse(raw) as unknown;
+    return object(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function tryReclaimStaleLock(lock: string): boolean {
+  const info = lstatSync(lock, { throwIfNoEntry: false });
+  if (!info) return true;
+  if (!info.isDirectory() || info.isSymbolicLink()) return false;
+  const ageMs = Date.now() - info.mtimeMs;
+  const owner = readLockOwner(lock);
+  let stale = false;
+  if (owner) {
+    if (typeof owner.pid === "number") {
+      if (isProcessAlive(owner.pid)) return false;
+      stale = true;
+    } else if (typeof owner.startedAt === "number") {
+      stale = Date.now() - owner.startedAt > staleControlLockMs;
+    } else {
+      stale = ageMs > staleControlLockMs;
+    }
+  } else {
+    // owner.json may not be written yet by a concurrent acquirer; rely on ageMs.
+    stale = ageMs > staleControlLockMs;
+  }
+  if (!stale) return false;
+  const reclaimed = `${lock}.stale-${randomUUID().slice(0, 8)}`;
+  try {
+    renameSync(lock, reclaimed);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+  try { rmSync(reclaimed, { recursive: true, force: true }); } catch { /* Best-effort cleanup. */ }
+  return true;
+}
 
 export function workerRecord(v: unknown): AgentWorkerRecord {
   requireThat(object(v) && text(v.agentId) && text(v.release) && text(v.workspace) && text(v.parentSessionId) &&
@@ -255,17 +310,45 @@ export class AgentFiles {
       ...(saved?.capabilities ? { capabilities: saved.capabilities } : {}),
     };
   }
-  /** Short controller edits are serialized; an abandoned lock fails closed. */
+  /** Short controller edits are serialized; stale locks from dead processes are reclaimed automatically. */
   control<T>(work: () => T): T {
     this.check();
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     const path = join(this.root, ".control");
-    try { mkdirSync(path, { mode: 0o700 }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      throw Object.assign(new Error("子会话控制正在进行；稍后重试。崩溃遗留的 .control 需停止相关执行实例后手动移除。"), { code: "PBOT_CONTROL_BUSY" });
+    const token = randomUUID();
+    const deadline = Date.now() + controlWaitMs;
+    let reclaimedOnce = false;
+    for (;;) {
+      try {
+        mkdirSync(path, { mode: 0o700 });
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if ((!reclaimedOnce || Date.now() < deadline) && tryReclaimStaleLock(path)) {
+          reclaimedOnce = true;
+          continue;
+        }
+        const owner = readLockOwner(path);
+        if (owner?.pid === process.pid || Date.now() >= deadline) {
+          throw Object.assign(
+            new Error("子会话控制正在进行；稍后重试。若确认相关进程已停止，可手动移除残留锁目录：" + path),
+            { code: "PBOT_CONTROL_BUSY" },
+          );
+        }
+        Atomics.wait(sleepBuffer, 0, 0, Math.min(controlRetryDelayMs, Math.max(1, deadline - Date.now())));
+      }
     }
-    try { return work(); } finally { rmSync(path, { recursive: true }); }
+    try {
+      try {
+        writeFileSync(join(path, "owner.json"), JSON.stringify({ pid: process.pid, startedAt: Date.now(), token }), { mode: 0o600 });
+      } catch { /* Lock directory already grants mutual exclusion. */ }
+      return work();
+    } finally {
+      const owner = readLockOwner(path);
+      if (!owner || owner.token === token) {
+        rmSync(path, { recursive: true, force: true });
+      }
+    }
   }
   enqueue(id: string, text: string, delivery: AgentMessage["delivery"], files: string[] = [], requestId: string = randomUUID()) {
     fileId(requestId);

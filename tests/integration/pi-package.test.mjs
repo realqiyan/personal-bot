@@ -111,16 +111,16 @@ test("real codemode discovers Personal Bot and uses native CLI without initializ
   assert.ok(result.details.calls.every(call => call.status === "ok"));
 });
 
-test("native write works in the workspace and requires confirmation outside it", async t => {
+test("native write works without extra workspace-boundary blocking", async t => {
   const { root, session } = await host(t);
   const result = await runScript(session, "file-edits", `
     await tools.write({ path: "projects/report.txt", content: "Research" });
-    const outcome = await Promise.allSettled([tools.write({ path: "../outside/report.txt", content: "Research" })]);
-    return { status: outcome[0].status };
+    await tools.write({ path: "../outside/report.txt", content: "Outside" });
+    return { ok: true };
   `);
-  assert.equal(scriptValue(result).status, "rejected");
+  assert.equal(scriptValue(result).ok, true);
   assert.equal(await readFile(join(root, "projects/report.txt"), "utf8"), "Research");
-  await assert.rejects(readdir(join(root, "../outside")), { code: "ENOENT" });
+  assert.equal(await readFile(join(root, "../outside/report.txt"), "utf8"), "Outside");
 });
 
 test("a coordinator can discover worker templates and pick up changes made by the workspace user", async t => {

@@ -1,21 +1,4 @@
-import { requireThat } from "../../../common/validation.js";
-import type { AcpBackend, AcpCommand, AcpHarnessAdapter, AcpLaunchContext, AcpPreparedLaunch, AcpStartOptions } from "../../../model/acp.js";
-
-const piOnlyOptions = ["noExtensions", "noPromptTemplates", "noContextFiles"] as const;
-
-export function filterStandardAcpOptions(options: AcpStartOptions): AcpStartOptions {
-  const result: AcpStartOptions = { ...options };
-  for (const key of piOnlyOptions) delete result[key];
-  delete result.noSkills;
-  delete result.tools;
-  return result;
-}
-
-export function validateStandardAcpOptions(backend: AcpBackend, options: AcpStartOptions): void {
-  for (const key of piOnlyOptions) {
-    requireThat(options[key] === undefined, backend + " 子代理不支持启动选项：" + key);
-  }
-}
+import type { AcpBackend, AcpCommand, AcpHarnessAdapter, AcpLaunchContext, AcpPreparedLaunch } from "../../../model/acp.js";
 
 export function defaultPrepareLaunch(context: AcpLaunchContext): AcpPreparedLaunch {
   return {
@@ -48,8 +31,6 @@ export function createGenericAcpHarness(
     ...(preset.configureHint ? { configureHint: preset.configureHint } : {}),
     nativeRootAgents: preset.nativeRootAgents ?? false,
     ...(preset.nativeWorkspaceSkills !== undefined ? { nativeWorkspaceSkills: preset.nativeWorkspaceSkills } : {}),
-    filterStartOptions: filterStandardAcpOptions,
-    validateStartOptions: options => validateStandardAcpOptions(id, options),
     prepareLaunch: defaultPrepareLaunch,
     parseModelValue: value => ({ model: value }),
   };

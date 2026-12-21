@@ -1,19 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile, access, symlink } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
-import { createAgentSession, SessionManager, SettingsManager, ModelRuntime, DefaultResourceLoader } from "@earendil-works/pi-coding-agent";
-import { convertResponsesTools } from "@earendil-works/pi-ai/api/openai-responses-shared";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { host } from "../helpers/pi-host.mjs";
-import { agentFileTools } from "../../dist/integrations/hosts/pi/agent-tools.js";
 import { WorkspaceInstance } from "../../dist/extension/hosts/pi/lifecycle.js";
 import { McpWorkerRuntime } from "../../dist/extension/mcp/workers.js";
-import { Confirmations } from "../../dist/ui/pi/confirmation.js";
 
 async function fixture(t) {
-  const { root, session } = await host(t);
-  const confirmations = new Confirmations(), ctx = session.extensionRunner.createToolContext("local", undefined);
+  const { root } = await host(t);
   const workers = new McpWorkerRuntime(join(root, "worker-state"), "test-session");
   const instance = new WorkspaceInstance(
     root,
@@ -21,38 +15,8 @@ async function fixture(t) {
     workers,
   );
   t.after(() => instance.close());
-  return { root, ctx, confirmations, instance };
+  return { root, instance };
 }
-
-test("native agent file tools allow workspace documents and reject outside writes before mkdir", async t => {
-  const f = await fixture(t), cancel = f.instance.signal();
-  const fileTools = agentFileTools(f.root, cancel, (path, change, signal) => f.instance.authorizeFile(path, change,
-    value => f.confirmations.ask(f.ctx, "Outside write", value, signal), signal));
-  const runtime = await ModelRuntime.create({ authPath: join(f.root, "auth.json"), modelsPath: join(f.root, "models.json") });
-  const loader = new DefaultResourceLoader({ cwd: f.root, agentDir: join(f.root, "agent"), settingsManager: SettingsManager.inMemory(), noExtensions: true, noSkills: true });
-  await loader.reload();
-  const { session } = await createAgentSession({ cwd: f.root, model: f.ctx.model, modelRuntime: runtime,
-    sessionManager: SessionManager.inMemory(f.root), settingsManager: SettingsManager.inMemory(),
-    resourceLoader: loader, customTools: fileTools,
-    tools: ["read", "bash", "write", "edit", "grep", "find", "ls"] });
-  t.after(() => session.dispose());
-  assert.deepEqual(session.getActiveToolNames().sort(), ["bash", "edit", "find", "grep", "ls", "read", "write"]);
-  for (const tool of JSON.parse(JSON.stringify(convertResponsesTools(session.agent.state.tools)))) {
-    assert.equal(tool.parameters.type, "object", tool.name);
-    for (const keyword of ["anyOf", "oneOf", "allOf"]) assert.equal(tool.parameters[keyword], undefined, tool.name);
-  }
-  const write = session.agent.state.tools.find(tool => tool.name === "write");
-  const edit = session.agent.state.tools.find(tool => tool.name === "edit");
-  await write.execute("artifact", { path: "projects/report.txt", content: "old" });
-  await edit.execute("update", { path: "projects/report.txt", edits: [{ oldText: "old", newText: "new" }] });
-  assert.equal(await readFile(join(f.root, "projects/report.txt"), "utf8"), "new");
-  const outside = join(f.root, "../not-authorized/file.txt");
-  await symlink(join(f.root, "../not-authorized"), join(f.root, "outside-alias"));
-  for (const path of [outside, pathToFileURL(outside).href, "@" + outside, "outside-alias/file.txt"]) {
-    await assert.rejects(write.execute("outside", { path, content: "outside" }));
-  }
-  await assert.rejects(access(join(f.root, "../not-authorized")));
-});
 
 test("workspace close invalidates access without changing user documents", async t => {
   const f = await fixture(t);

@@ -17,7 +17,7 @@ import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 function messageText(message) { return message.content.filter(block => block.type === "text").map(block => block.text).join("\n"); }
 
-async function fixture(t, backend, noSkills) {
+async function fixture(t, backend) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-acp-member-"))), id = randomUUID(), generation = randomUUID();
   const native = randomUUID(), role = randomUUID(), metadata = randomUUID(), method = randomUUID();
   await mkdir(join(root, ".pbot")); await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
@@ -28,7 +28,7 @@ async function fixture(t, backend, noSkills) {
   await mkdir(join(root, ".agents/skills/local-check"), { recursive: true });
   await writeFile(join(root, ".agents/skills/local-check/SKILL.md"), `---\nname: local-check\ndescription: ${metadata}\n---\n${method}\n`);
   const files = new AgentFiles(join(root, "control"));
-  files.create({ agentId: id, release: packageVersion, workspace: root, parentSessionId: "parent", options: { noSkills } },
+  files.create({ agentId: id, release: packageVersion, workspace: root, parentSessionId: "parent", options: {} },
     { generation, sequence: 0, stop: false, startedAt: 1 },
     { host: "acp", backend, command: process.execPath, args: [], sessionId: null });
   const request = files.enqueue(id, "Local inspection", "steer");
@@ -42,10 +42,10 @@ async function fixture(t, backend, noSkills) {
   return { root, id, generation, files, request, native, role, metadata, method, duty };
 }
 
-for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes native resources (noSkills=${noSkills})`, async t => {
-  const { root, files, id, request, native, role, metadata, method, duty } = await fixture(t, "pi", noSkills), agentDir = join(root, "pi"); await mkdir(agentDir);
+test("Pi ACP member loads and refreshes native resources", async t => {
+  const { root, files, id, request, native, role, metadata, method, duty } = await fixture(t, "pi"), agentDir = join(root, "pi"); await mkdir(agentDir);
   const settingsManager = SettingsManager.inMemory();
-  const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, noExtensions: true, noSkills,
+  const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, noExtensions: true,
     extensionFactories: [piMember] });
   await loader.reload(); assert.deepEqual(loader.getExtensions().errors, []);
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
@@ -61,9 +61,9 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
     assert.equal(session.systemPrompt.includes(duty), false);
     assert.equal(Object.hasOwn(sections, "pbot_team"), false);
     assert.equal(session.systemPrompt.includes(method), false);
-    assert.equal(session.systemPrompt.includes(metadata), !noSkills);
+    assert.equal(session.systemPrompt.includes(metadata), true);
     const paths = loader.getSkills().skills.map(skill => skill.filePath);
-    assert.equal(paths.includes(join(root, ".agents/skills/local-check/SKILL.md")), !noSkills);
+    assert.equal(paths.includes(join(root, ".agents/skills/local-check/SKILL.md")), true);
     assert.equal(paths.some(path => path.endsWith("tool-connections/SKILL.md")), false);
     for (const message of first) session.sessionManager.appendMessage(message);
     session.agent.state.messages = session.sessionManager.buildSessionContext().messages;
@@ -72,15 +72,6 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
     await prepare();
     assert.equal(session.systemPrompt.split(updated).length - 1, 1);
     assert.equal(session.systemPrompt.includes(role), false);
-    assert.deepEqual(session.getActiveToolNames().filter(name => name.startsWith("pbot_")), []);
-    for (const blocked of ["worker_create", "worker_send", "mcp__pbot__worker_discover", "pbot_worker", "workspace_search", "mcp__pbot__workspace_search", "mcp__pbot__workspace_thread"]) {
-      const denied = await session.extensionRunner.emitToolCall({ type: "tool_call", toolCallId: "recursive-" + blocked, toolName: blocked, input: {} });
-      assert.equal(denied.block, true, blocked);
-    }
-    for (const allowed of ["shared_tool_discover", "shared_tool_call", "mcp__pbot__shared_tool_call", "mcp__sqlite__query"]) {
-      const passed = await session.extensionRunner.emitToolCall({ type: "tool_call", toolCallId: "allowed-" + allowed, toolName: allowed, input: {} });
-      assert.equal(passed?.block, undefined, allowed);
-    }
     await session.extensionRunner.emit({ type: "agent_settled", aborted: false });
     const answer = files.read(id, "acp-answer.json", acpAnswer);
     assert.equal(answer.requestId, request.requestId); assert.equal(answer.state, "failed"); assert.equal(answer.answer, "");
@@ -91,8 +82,8 @@ for (const noSkills of [false, true]) test(`Pi ACP member loads and refreshes na
   } finally { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); session.dispose(); }
 });
 
-for (const noSkills of [false, true]) test(`dsh ACP member loads and refreshes native resources (noSkills=${noSkills})`, async t => {
-  const { root, files, id, request, native, role, method, duty } = await fixture(t, "dsh", noSkills);
+test("dsh ACP member loads and refreshes native resources", async t => {
+  const { root, files, id, request, native, role, method, duty } = await fixture(t, "dsh");
   const host = await dshHost(join(root, "sessions"), { presets: true });
   try {
     await host.ctx.plugin(dshMember);
@@ -100,8 +91,8 @@ for (const noSkills of [false, true]) test(`dsh ACP member loads and refreshes n
       setup: async scope => { await host.ctx.agentPresets.mount(scope, "pbot-test-standard"); } });
     const child = handle.agent;
     const names = host.ctx.tools.getAll(child).map(tool => tool.name);
-    assert.ok(names.includes("read")); assert.ok(names.includes("write")); assert.equal(names.includes("subagent_fork"), false);
-    assert.equal(names.includes("skill"), !noSkills);
+    assert.ok(names.includes("read")); assert.ok(names.includes("write"));
+    assert.equal(names.includes("skill"), true);
     child.followup(createUserMessage({ content: [{ type: "text", text: "Local inspection" }], source: { kind: "user" } }));
     await child.whenIdle();
     const events = child.session.snapshotEvents();
@@ -114,14 +105,12 @@ for (const noSkills of [false, true]) test(`dsh ACP member loads and refreshes n
     const instructions = events.filter(event => event.type === "user/message" && event.data.source.kind === "agent-instructions");
     assert.equal(instructions.length, 1); assert.equal(messageText(instructions[0].data).split(native).length - 1, 1);
     const catalogs = events.filter(event => event.type === "user/message" && event.data.source.kind === "skill-catalog");
-    assert.equal(catalogs.length, noSkills ? 0 : 1);
-    if (!noSkills) {
-      const entries = catalogs[0].data.source.entries;
-      assert.equal(entries.filter(entry => entry.name === "local-check").length, 1);
-      assert.equal(entries.filter(entry => entry.name === "tool-connections").length, 1);
-      const skill = await host.ctx.skills.get("local-check", { scope: child, cwd: root });
-      assert.equal(skill.path, join(root, ".agents/skills/local-check/SKILL.md"));
-    }
+    assert.equal(catalogs.length, 1);
+    const entries = catalogs[0].data.source.entries;
+    assert.equal(entries.filter(entry => entry.name === "local-check").length, 1);
+    assert.equal(entries.filter(entry => entry.name === "tool-connections").length, 1);
+    const skill = await host.ctx.skills.get("local-check", { scope: child, cwd: root });
+    assert.equal(skill.path, join(root, ".agents/skills/local-check/SKILL.md"));
     assert.equal(events.filter(event => event.type === "user/message").some(event => messageText(event.data).includes(method)), false);
     assert.equal(events.some(event => event.type === "assistant/message"), false);
     const answer = files.read(id, "acp-answer.json", acpAnswer);

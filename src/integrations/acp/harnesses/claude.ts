@@ -5,7 +5,7 @@ import { requireThat } from "../../../common/validation.js";
 import type { AcpHarnessAdapter } from "../../../model/acp.js";
 import { claudeOptions } from "../claude-settings.js";
 import { adapterRequire, findAcpExecutable } from "../executable.js";
-import { defaultPrepareLaunch, filterStandardAcpOptions, validateStandardAcpOptions } from "./generic.js";
+import { defaultPrepareLaunch } from "./generic.js";
 
 export const claudeAcpHarness: AcpHarnessAdapter = {
   id: "claude",
@@ -29,13 +29,11 @@ export const claudeAcpHarness: AcpHarnessAdapter = {
   nativeWorkspaceSkills: false,
   customNotificationMethod: "_claude/sdkMessage",
   filterStartOptions(options) {
-    const filtered = filterStandardAcpOptions(options);
+    const filtered = { ...options };
     delete filtered.provider;
     return filtered;
   },
   validateStartOptions(options) {
-    validateStandardAcpOptions("claude", options);
-    requireThat(options.noSkills === undefined && options.tools === undefined, "Claude 子代理的技能和工具通过 Claude 原生配置选择。");
     requireThat(options.provider === undefined, "Claude 子代理使用原生提供方配置；请仅指定目标 model。");
   },
   async prepareLaunch(context) {
@@ -46,7 +44,7 @@ export const claudeAcpHarness: AcpHarnessAdapter = {
       ...(claude.thinking ? { defaultThinking: claude.thinking } : {}),
       sessionMeta: {
         claudeCode: {
-          options: { ...claude.options, disallowedTools: ["Agent", "Task"] },
+          options: claude.options,
           emitRawSDKMessages: [{ type: "system", subtype: "init" }],
         },
       },

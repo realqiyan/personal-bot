@@ -4,7 +4,6 @@ import { publicWorkspaceConfig, workspaceDisabledMessage } from "../../../servic
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { packageVersion } from "../../../common/version.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
-import type { Confirmations } from "../../../ui/pi/confirmation.js";
 import type { Lifecycle } from "./lifecycle.js";
 import { runMessageCommand, runSearchCommand } from "../../messages/command.js";
 import { runWorkerCommand } from "../../mcp/workers.js";
@@ -18,7 +17,7 @@ function formatMessageStatusLine(root: string, recording: boolean): string[] {
   ];
 }
 
-export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirmations: Confirmations) {
+export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle) {
   pi.registerCommand("pbot", {
     description: "初始化或检查工作区，搜索文档与消息、迁移归档、管理委派的助手。",
     getArgumentCompletions: prefix => {
@@ -28,7 +27,6 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle, confirma
     },
     handler: async (args, ctx) => {
       const [, command, argument = ""] = args.trim().match(/^(\S+)(?:\s+([\s\S]*))?$/) ?? [];
-      confirmations.resume();
       if (command === "init" && !argument) {
         await ctx.waitForIdle();
         const start = !lifecycle.active;

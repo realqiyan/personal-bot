@@ -1,7 +1,6 @@
 import { refreshOnSessionStart } from "../../messages/startup.js";
 import { realpath } from "node:fs/promises";
 import { requireThat } from "../../../common/validation.js";
-import { authorizeMutation } from "../../../services/workspace/workspace-files.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
 import type { McpWorkerRuntime } from "../../mcp/runtime.js";
@@ -25,12 +24,6 @@ export class WorkspaceInstance {
   signal(signal?: AbortSignal) {
     this.check();
     return AbortSignal.any([this.#controller.signal, this.#work.signal, ...(signal ? [signal] : [])]);
-  }
-
-  async authorizeFile(path: string, change: unknown, confirm: (value: unknown) => Promise<boolean>, signal: AbortSignal) {
-    this.check();
-    await authorizeMutation(this.root, path, change, confirm, signal);
-    this.check();
   }
 
   cancelWork() {

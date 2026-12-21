@@ -1,6 +1,6 @@
 # Pi 使用指南
 
-Personal Bot 通过 [Pi](https://pi.dev) 扩展加载工作区资料、技能和工作区外写保护。扩展挂载一个名为 `pbot` 的 MCP 服务，提供工作区搜索、对话回读和跨宿主委派。
+Personal Bot 通过 [Pi](https://pi.dev) 扩展加载工作区资料和技能。扩展挂载一个名为 `pbot` 的 MCP 服务，提供工作区搜索、对话回读和跨宿主委派。
 
 ## 安装与启用
 
@@ -40,4 +40,3 @@ pi
 
 - 工作区共享 MCP 统一写入 `.pbot/mcp.json`（`pbot mcp add|remove|list`），Pi 启用 `features.mcp`（默认）时自动通过 `pi.registerMcpServer` 直接原生挂载（不再重复暴露 `shared_tool_*` 桥接工具）；全局工具、需交互式 OAuth 或宿主私有的 MCP 仍可用 `pi mcp add [--local] <server> ...`（写入 `~/.pi/agent/mcp.json` 或 `.pi/mcp.json`）并与之单点归属、互不重复注册，用 `/mcp` 查看状态。
 - Personal Bot 管理的工作区技能放在 `.pbot/skills/<name>/SKILL.md`（随 `features.skills` 开关生效）；包内技能遵守 Pi 原生 `--no-skills`、包级过滤及 `.pbot/config.json` 的 `features.skills`。用户维护的 `.agents/skills/` 由 Pi 原生发现。
-- 修改工作区外文件时，Pi 通过安全确认队列提示人工确认。

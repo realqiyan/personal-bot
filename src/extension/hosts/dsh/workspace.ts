@@ -5,7 +5,6 @@ import type { Context } from "@deepseek-ai/cordis";
 import * as McpClient from "@deepseek-ai/dsh-mcp-client";
 import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
 import { dshAgentServices, dshResources, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
-import { registerDshFileEvents } from "./files.js";
 import { registerDshMessageEvents } from "./messages.js";
 import { requireThat } from "../../../common/validation.js";
 import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
@@ -47,7 +46,6 @@ export class DshWorkspace {
         if (this.features.prompts) {
           await dshResources(ctx, this.agent, this.root, "coordinator", this.check, null, this.features.workers ? readWorkerTemplates : undefined);
         }
-        registerDshFileEvents(ctx, this.agent, this.root, false, this.check);
         if (this.features.messages) registerDshMessageEvents(ctx, this.agent, this.root);
         if (this.features.search) {
           for (const notice of messageStartupNotices(this.root)) this.ctx.logger.info(notice);
