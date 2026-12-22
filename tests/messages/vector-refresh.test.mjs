@@ -223,6 +223,19 @@ test("removing document extensions purges old rows without requiring the embeddi
   assert.equal(report.embeddedChunks, 0);
 });
 
+test("narrowing include or exclude purges old doc rows without requiring the embedding service", async t => {
+  for (const patch of [{ include: [] }, { exclude: ["guide.md"] }]) {
+    const { root, meta } = await fixture(t);
+    await writeFile(join(root, ".pbot/config.json"), JSON.stringify({
+      enabled: true, search: { ...patch, embedding: { url: meta.embedUrl, model: meta.embedModel } },
+    }));
+    const report = await syncWorkspaceSearchIndex(root);
+    assert.equal(report.removedFiles, 1);
+    assert.equal(report.totalChunks, 0);
+    assert.equal(report.embeddedChunks, 0);
+  }
+});
+
 test("an oversized legacy heading stays searchable while new embedding inputs need a refresh", async t => {
   const { root, paths, meta, matrix } = await fixture(t, 4, 3);
   const title = "A".repeat(800_000);

@@ -160,21 +160,27 @@ pbot 先读取 `acp.<后端>.env` 中的路径变量，再读取宿主环境中�
 
 在终端运行 `pbot search setup` 预览设置，或在 Pi、dsh 聊天框输入 `/pbot search setup`。在终端加 `--apply` 后，CLI 试连并仅更新当前工作区的 `search` 字段。省略 `search` 即可使用本地词法检索和分支回读。[启用步骤与索引管理](messages.md#可选语义检索)
 
-### 选择文档类型
+### 选择文档范围与类型
 
-`search.extensions` 同时控制文档浏览、关键词搜索和语义索引。默认扩展名为 `md`、`markdown`、`mdx`、`txt`、`rst`、`adoc`、`asciidoc`、`org`。数组完整替换默认列表，忽略大小写，前导点可省略。空数组只保留对话来源。修改后新范围立即用于查询，下次刷新同步索引。`pbot search setup --apply` 保留此项。
+`search.extensions`、`search.include` 和 `search.exclude` 同时控制文档浏览、关键词搜索和语义索引。修改后新范围立即用于查询，下次刷新同步索引。`pbot search setup --apply` 保留这些字段。
 
-例如，只搜索 Markdown、JavaScript 和 JSON 文件时，将下列字段合并到现有配置。
+- `search.extensions`：默认扩展名为 `md`、`markdown`、`mdx`、`txt`、`rst`、`adoc`、`asciidoc`、`org`。数组完整替换默认列表，忽略大小写，前导点可省略。空数组只保留对话来源。
+- `search.include`：可选的工作区相对路径白名单。省略时扫描整个工作区；设置后仅扫描匹配的目录或文件。空数组关闭文档来源。
+- `search.exclude`：工作区相对路径黑名单，默认为 `["scratch"]`，数组完整替换该默认列表。同时配置 `include` 和 `exclude` 时，`exclude` 优先于 `include`。需要包含 `scratch/` 时可设为 `[]`。
+
+例如，仅索引 `projects/` 和 `knowledge/` 下的 Markdown 与文本文件，并排除 `projects/archive` 时，将下列字段合并到现有配置。
 
 ```json
 {
   "search": {
-    "extensions": ["md", "js", "json"]
+    "extensions": ["md", "txt"],
+    "include": ["projects", "knowledge"],
+    "exclude": ["scratch", "projects/archive"]
   }
 }
 ```
 
-扫描范围是工作区内不超过 1 MiB 的 UTF-8 文本。跳过隐藏文件和目录、符号链接，以及名为 `node_modules`、`venv`、`__pycache__`、`dist`、`build`、`lib`、`coverage` 的目录。两种扫描方式都忽略 `.gitignore` 和 `.rgignore` 规则。启用远程嵌入前，请核对所选类型是否包含私密资料。`.pbot/messages/` 中的归档由对话搜索独立读取。
+扫描范围是工作区内不超过 1 MiB 的 UTF-8 文本。隐藏文件和目录、符号链接，以及名为 `node_modules`、`venv`、`__pycache__`、`dist`、`build`、`lib`、`coverage` 的目录始终跳过，不受 `search.exclude` 影响。两种扫描方式都忽略 `.gitignore` 和 `.rgignore` 规则。启用远程嵌入前，请核对所选范围是否包含私密资料。`.pbot/messages/` 中的归档由对话搜索独立读取。
 
 ### 嵌入服务
 

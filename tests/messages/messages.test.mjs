@@ -105,6 +105,8 @@ test("migrate converts legacy .pbot/history/raw JSON into .pbot/messages/<yyyy>/
   assert.equal(defaults.engine, "auto");
   assert.equal(defaults.refreshOnStart, false);
   assert.ok(defaults.extensions.includes("md"));
+  assert.equal(defaults.include, undefined);
+  assert.deepEqual(defaults.exclude, ["scratch"]);
 
   await mkdir(join(root, ".pbot/history/raw/2026/10"), { recursive: true });
   await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, search: { engine: "invalid" } }));

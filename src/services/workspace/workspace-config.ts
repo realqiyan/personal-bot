@@ -24,8 +24,17 @@ import type {
 
 const featureKeys = Object.keys(workspaceFeatureDefaults) as WorkspaceFeature[];
 const legacyFeatureKeys = new Set(["history"]);
-const searchKeys = ["engine", "embedding", "refreshOnStart", "extensions"] as const;
+const searchKeys = ["engine", "embedding", "refreshOnStart", "extensions", "include", "exclude"] as const;
 const embeddingKeys = ["url", "model", "apiKey"] as const;
+
+function normalizeSearchPath(entry: unknown): string | undefined {
+  if (typeof entry !== "string" || /[\0\r\n\\]/.test(entry)) return undefined;
+  const trimmed = entry.trim();
+  if (!trimmed || trimmed.startsWith("/") || /^[A-Za-z]:/.test(trimmed)) return undefined;
+  const parts = trimmed.split("/").filter(part => part && part !== ".");
+  if (!parts.length || parts.some(part => part === "..")) return undefined;
+  return parts.join("/");
+}
 
 function normalizeFeatures(raw: Record<string, unknown>): WorkspaceFeatures {
   const normalized: WorkspaceFeatures = {};
@@ -81,7 +90,7 @@ function config(value: unknown): Record<string, unknown> {
       throw new Error("请删除 search.qmdIndex，将 search.engine 的 rg 改为 lexical、qmd 改为 auto。语义检索需另配 search.embedding。");
     }
     if (!object(value.search) || Object.keys(value.search).some(key => !(searchKeys as readonly string[]).includes(key))) {
-      throw new Error("search 必须是 JSON 对象，仅支持 engine、embedding、refreshOnStart、extensions。");
+      throw new Error("search 必须是 JSON 对象，仅支持 engine、embedding、refreshOnStart、extensions、include、exclude。");
     }
     if (value.search.engine !== undefined && !isOneOf(value.search.engine, searchEngines)) {
       throw new Error('search.engine 必须是 "auto" 或 "lexical"。');
@@ -90,6 +99,12 @@ function config(value: unknown): Record<string, unknown> {
     if (extensions !== undefined && (!Array.isArray(extensions) ||
       !extensions.every(ext => typeof ext === "string" && /^\.?[a-z0-9][a-z0-9_+-]*$/i.test(ext)))) {
       throw new Error("search.extensions 必须是文件扩展名数组，例如 [\"md\", \"txt\", \"js\"]。");
+    }
+    for (const key of ["include", "exclude"] as const) {
+      const paths = value.search[key];
+      if (paths !== undefined && (!Array.isArray(paths) || !paths.every(entry => normalizeSearchPath(entry) !== undefined))) {
+        throw new Error(`search.${key} 必须是工作区相对路径数组，例如 ["docs", "projects/notes"]。`);
+      }
     }
     if (value.search.refreshOnStart !== undefined && typeof value.search.refreshOnStart !== "boolean") {
       throw new Error("search.refreshOnStart 必须是布尔值。");
@@ -143,11 +158,17 @@ export function workspaceSearchConfig(
     ? configuration.search
     : configuration as WorkspaceSearchConfig | undefined;
   const emb = raw?.embedding;
+  const include = raw?.include ? [...new Set(raw.include.map(entry => normalizeSearchPath(entry)!))] : undefined;
+  const exclude = raw?.exclude
+    ? [...new Set(raw.exclude.map(entry => normalizeSearchPath(entry)!))]
+    : searchDefaults.exclude;
   return {
     engine: raw?.engine ?? searchDefaults.engine,
     extensions: raw?.extensions
       ? [...new Set(raw.extensions.map(ext => ext.replace(/^\./, "").toLowerCase()))]
       : searchDefaults.extensions,
+    ...(include !== undefined ? { include } : {}),
+    exclude,
     refreshOnStart: raw?.refreshOnStart ?? searchDefaults.refreshOnStart,
     ...(emb
       ? {

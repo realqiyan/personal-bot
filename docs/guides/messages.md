@@ -20,7 +20,7 @@
 
 ## 搜索工作区文档与对话
 
-文档默认包括 Markdown、纯文本、reStructuredText、AsciiDoc 和 Org 文件。可在[工作区搜索配置](workspace-configuration.md#工作区搜索配置search)里用 `search.extensions` 覆盖文件类型。
+文档默认包括 Markdown、纯文本、reStructuredText、AsciiDoc 和 Org 文件，并默认排除 `scratch/`。可在[工作区搜索配置](workspace-configuration.md#工作区搜索配置search)里用 `search.extensions`、`search.include` 和 `search.exclude` 调整类型与路径范围。
 
 在工作区根目录运行以下命令，或用 `--workspace <目录>` 指定工作区。
 

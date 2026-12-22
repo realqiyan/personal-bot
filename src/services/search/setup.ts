@@ -15,7 +15,7 @@ export interface SearchSetupOptions {
 export async function setupSearch(root: string, config: WorkspaceConfiguration, options: SearchSetupOptions = {}) {
   const features = workspaceFeatures(config);
   requireThat(config.enabled && features.search, "请先启用工作区搜索。");
-  const { embedding: current, extensions } = workspaceSearchConfig(config);
+  const { embedding: current, extensions, include, exclude } = workspaceSearchConfig(config);
   const url = (options.url ?? current?.url ?? searchDefaults.localUrl).trim();
   const model = (options.model ?? current?.model ?? searchDefaults.localModel).trim();
   requireThat(validEmbeddingUrl(url), "--url 需要不含凭据、查询参数和片段的 HTTP 或 HTTPS 地址。");
@@ -34,6 +34,10 @@ export async function setupSearch(root: string, config: WorkspaceConfiguration, 
     }
     await saveWorkspaceSearchConfig(root, { ...config.search, engine: "auto", embedding, refreshOnStart }, config.search);
   }
+  const hasDocs = extensions.length > 0 && include?.length !== 0;
+  const docScope = hasDocs
+    ? `工作区文本（${extensions.join("、")}${include ? "；仅限 " + include.join("、") : ""}${exclude.length ? "；排除 " + exclude.join("、") : ""}，包括被 Git 忽略的文件）和`
+    : "";
   return {
     applied: !!options.apply,
     workspace: root,
@@ -41,7 +45,9 @@ export async function setupSearch(root: string, config: WorkspaceConfiguration, 
     credentials: options.keyEnv ? "环境变量 " + options.keyEnv : apiKey ? "保留当前服务的密钥配置" : undefined,
     refreshOnStart,
     extensions,
-    data: `建索引会将${extensions.length ? "工作区文本（" + extensions.join("、") + "，包括被 Git 忽略的文件）和" : ""}已有对话片段发给上述服务，语义检索会发送查询。`,
+    ...(include !== undefined ? { include } : {}),
+    exclude,
+    data: `建索引会将${docScope}已有对话片段发给上述服务，语义检索会发送查询。`,
     nextStep: options.apply
       ? refreshOnStart ? "下次启动会话时后台刷新。立即建索引可运行 pbot search index。" : "运行 pbot search index 手动建索引。"
       : "确认服务和模型后，在终端运行 pbot search setup --apply（保留原选项）试连并保存。只手动更新可加 --manual。",

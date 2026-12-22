@@ -803,7 +803,7 @@ export async function prepareWorkspaceVectorQuery(
 
   const searchConfig = readWorkspaceSearchConfigSync(realRoot);
   if (!searchConfig.enabled || searchConfig.engine === "lexical" || !searchConfig.embedding) return undefined;
-  if (!options.wantMessages && !searchConfig.extensions.length) return undefined;
+  if (!options.wantMessages && (!searchConfig.extensions.length || searchConfig.include?.length === 0)) return undefined;
 
   const paths = vectorIndexPaths(realRoot);
   const index = readVectorIndex(paths, realRoot);
@@ -852,7 +852,7 @@ export async function prepareWorkspaceVectorQuery(
   const { excludeDocs, excludeMessages } = collectStaleFileKeys(
     realRoot,
     index.meta,
-    options.wantDocs ? documentScope(realRoot, options.pathPrefix, searchConfig.extensions) : undefined,
+    options.wantDocs ? documentScope(realRoot, options.pathPrefix, searchConfig) : undefined,
     options.wantMessages,
   );
 

@@ -9,6 +9,7 @@ export type ResolvedWorkspaceFeatures = Readonly<Record<WorkspaceFeature, boolea
 export const searchDefaults = {
   engine: "auto",
   extensions: ["md", "markdown", "mdx", "txt", "rst", "adoc", "asciidoc", "org"],
+  exclude: ["scratch"],
   refreshOnStart: false,
   localUrl: "http://127.0.0.1:11434/v1",
   localModel: "qwen3-embedding:4b",
@@ -29,6 +30,8 @@ export interface WorkspaceEmbeddingConfig {
 export interface WorkspaceSearchConfig {
   engine?: SearchEnginePreference;
   extensions?: string[];
+  include?: string[];
+  exclude?: string[];
   refreshOnStart?: boolean;
   embedding?: WorkspaceEmbeddingConfig;
 }
@@ -36,6 +39,8 @@ export interface WorkspaceSearchConfig {
 export interface ResolvedWorkspaceSearchConfig {
   readonly engine: SearchEnginePreference;
   readonly extensions: readonly string[];
+  readonly include?: readonly string[];
+  readonly exclude: readonly string[];
   readonly refreshOnStart: boolean;
   readonly embedding?: Readonly<WorkspaceEmbeddingConfig>;
 }
