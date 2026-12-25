@@ -2,6 +2,13 @@
 
 Personal Bot provides a harness-agnostic workspace/context layer (Pi, dsh, Claude Code, Antigravity, Codex, Qoder CLI, and extensible hook-based plugin hosts) and a unified stdio MCP server (`pbot mcp` / `lib/extension/mcp.js`) for cross-harness ACP v1 delegation, shared workspace MCP tools, and unified workspace search (`.pbot/messages/` and workspace documents).
 
+## Core principles and scope
+
+- **KISS / DRY / YAGNI**: Choose the simplest readable solution that solves the problem correctly and optimize only with evidence. Centralize duplicate implementations of the same rule in the owning module, without merging logic that changes for different reasons. Implement only current requirements; introduce abstractions or adapters only when a real extension or replacement need exists.
+- Change code only for explicit requirements, existing contracts or demonstrated issues. Reject patch-style fixes; use the smallest sufficient solution. Keep small changes within the existing structure, remove dead code within the change scope, and when replacing internal interfaces migrate all callers and tests together and remove obsolete entry points.
+- Verify synthetic counterexamples against real call paths, interface contracts or representative data so their premises hold in the target environment. When reviewing or investigating issues, state the trigger, reachability, expected behavior, actual behavior and impact, distinguishing new regressions from pre-existing issues.
+- Normalize external data at existing boundaries or new external integrations so core logic accepts only the agreed format. Fail fast on missing required fields or contract violations; do not guess fallback values or add redundant compatibility paths.
+
 ## Architecture & Layout
 
 Top-level layers are strictly unidirectional and enforced by `dependency-cruiser`. Read [docs/architecture/principles.md](docs/architecture/principles.md), [docs/architecture/design.md](docs/architecture/design.md), and [docs/architecture/extensibility.md](docs/architecture/extensibility.md) as well as the relevant module design before changing module boundaries, host registries, or the MCP/ACP bridge. Update the owning module design with its behavior and the overview when dependencies change.
@@ -31,9 +38,8 @@ Top-level layers are strictly unidirectional and enforced by `dependency-cruiser
 ## Style, Tests & Docs
 
 - TypeScript ESM, 2-space indentation, double quotes, semicolons, `.js` suffixes in relative imports, `import type` for type-only imports, strict compiler checks.
-- Tests use `node:test` and `node:assert/strict` with real local files, processes, and host SDKs—no mocks, stubs, fake models, personal credentials, or assertions on prose wording in prompts or docs.
-- Base tests and verification on observed behavior, documented contracts, or explicit requirements. Before constructing a regression case, verify that the triggering condition can occur in a supported workflow. Do not invent failure scenarios or treat a hand-crafted input alone as evidence of a real bug.
-- Update relevant sections of `AGENTS.md`, `README*.md`, `docs/`, or `scripts/README.md` when design decisions, module boundaries, build steps, or usage change.
+- Tests use `node:test` and `node:assert/strict` with real local files, processes, and host SDKs—no mocks, stubs, fake models, personal credentials, or real external side effects. Test observable behavior and concrete risks; do not test the wording or layout of prompts, docs, skills, or UI labels. During refactors, verify new code against the existing test suite first and do not weaken existing tests to mask behavior changes.
+- Update affected docs (`AGENTS.md`, `docs/`, `scripts/README.md`) in place with code changes, removing obsolete text and keeping links valid. Do not add patch docs, phase plans, acceptance logs, test-count ledgers or troubleshooting diaries. Keep `README*.md` focused on product positioning, setup and a minimal example; do not update user docs for internal details or changes unless needed.
 
 ## Verification & Commits
 
