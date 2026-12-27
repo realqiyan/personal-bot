@@ -12,9 +12,9 @@
 | 消息事件 | `before_agent_start` 记录用户输入（图片以占位符表示），通过原生条目和父路径关联切树后的前驱，`agent_settled` 从当前路径补录排队输入、最后的助手文本和完成状态 | `session/event` 从根会话接收用户消息、助手消息和回合结果。原生 `session/flush` 及实例卸载等待已提交的归档写入结束 |
 | 释放 | 切换或结束会话时取消在途操作。关闭实例时撤销工具及 MCP 注册，重载且工作区仍允许委派时保留 worker | 根 Agent 或插件作用域销毁时终止实例、释放挂载和所属 worker。旧实例上的查询被拒绝 |
 
-Pi 与 dsh 在 `features.workers` 或 `features.search` 开启时挂载一个 `pbot` stdio 服务。工具发现和调用由服务按各自开关控制。宿主仅直接挂载 `features.mcp` 启用的其他共享服务。宿主把主工作区、控制目录和会话 ID 传给 `pbot`，因此聊天命令与 MCP 工具管理同一批 worker。由该服务处理的协议和所有权见 [MCP 服务与工具桥接](mcp.md)及 [ACP worker](acp.md)。
+Pi 与 dsh 在委派、搜索或共享工具任一功能开启时挂载一个 `pbot` stdio 服务。Pi 使用 `direct`，dsh 通过 `@deepseek-ai/dsh-mcp-client` 挂载。两个入口向服务传递主工作区、控制目录和会话 ID，因此聊天命令与 MCP 工具管理同一批 worker。共享服务统一由[桥接层](mcp.md)按需连接。
 
-Pi 和 dsh 的 ACP 成员由专用 `acp-member` 入口加载。常规宿主入口识别到 `PBOT_SUBAGENT_RUN_ID` 后退出。成员从 worker 的控制记录取得上下文和请求，只把本次请求的结果交还 worker。
+Pi 和 dsh 的 ACP 成员由专用 `acp-member` 入口加载。常规宿主入口识别到 `PBOT_SUBAGENT_RUN_ID` 后退出。成员从 worker 的控制记录取得上下文和请求，只把本次请求的结果交还 worker。成员的 `pbot` 挂载只提供执行工作区的共享工具。[ACP 成员挂载](acp.md#受派助手的共享工具)
 
 ## Hook 插件宿主
 

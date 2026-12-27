@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, createMcpExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { AgentFiles, status } from "../../dist/storage/agent-files.js";
 import { acpAnswer } from "../../dist/storage/acp-files.js";
@@ -44,9 +44,13 @@ async function fixture(t, backend) {
 
 test("Pi ACP member loads and refreshes native resources", async t => {
   const { root, files, id, request, native, role, metadata, method, duty } = await fixture(t, "pi"), agentDir = join(root, "pi"); await mkdir(agentDir);
+  await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: {
+    visible: { url: "${PBOT_TEST_ABSENT_URL}", workerTools: ["read"] },
+    hidden: { command: process.execPath, workerTools: [] },
+  } }));
   const settingsManager = SettingsManager.inMemory();
   const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, noExtensions: true,
-    extensionFactories: [piMember] });
+    extensionFactories: [createMcpExtension(), piMember] });
   await loader.reload(); assert.deepEqual(loader.getExtensions().errors, []);
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
   const { session } = await createAgentSession({ cwd: root, agentDir, settingsManager, resourceLoader: loader, modelRuntime,
@@ -55,6 +59,10 @@ test("Pi ACP member loads and refreshes native resources", async t => {
     const errors = []; await session.bindExtensions({ mode: "json", onError: error => errors.push(error) });
     const prepare = () => session._prepareRun({ messageType: "user", prompt: "Local inspection" });
     const first = await prepare(), sections = session._runSystemPromptOptions.sections;
+    const tools = session.agent.state.tools.filter(tool => tool.name.startsWith("mcp__"));
+    assert.deepEqual(tools.map(tool => tool.name).sort(), ["mcp__pbot__shared_tool_call", "mcp__pbot__shared_tool_discover"]);
+    const catalog = await tools.find(tool => tool.name.endsWith("_discover")).execute("list", {});
+    assert.deepEqual(JSON.parse(catalog.content[0].text).servers.map(item => item.name), ["visible"]);
     const environment = JSON.parse(sections.pbot_environment);
     assert.deepEqual(environment, { host: "pi", workspaceRoot: root, resourceRoot });
     for (const marker of [native, role]) assert.equal(session.systemPrompt.split(marker).length - 1, 1);

@@ -114,7 +114,8 @@ export async function handleMcpRequest(
           id,
           result: {
             ...(object(result) && result.isError === true ? { isError: true } : {}),
-            content: [{ type: "text", text: message.params.name === "workspace_search" ? jsonRows(result) : JSON.stringify(result, null, 2) }],
+            content: [{ type: "text", text: message.params.name === "workspace_search" || message.params.name === "shared_tool_discover"
+              ? jsonRows(result) : JSON.stringify(result, null, 2) }],
           },
         };
       } catch (error) {

@@ -131,7 +131,8 @@ export interface AcpHarnessAdapter {
   readonly requireSystemPrompt?: boolean;
   readonly nativeRootAgents?: boolean;
   readonly nativeWorkspaceSkills?: boolean;
-  readonly nativeWorkspaceMcp?: boolean;
+  /** The member extension mounts pbot when the harness does not forward ACP mcpServers. */
+  readonly mountsPbotMcp?: boolean;
   readonly customNotificationMethod?: string;
   filterStartOptions?(options: AcpStartOptions): AcpStartOptions;
   validateStartOptions?(options: AcpStartOptions): void;

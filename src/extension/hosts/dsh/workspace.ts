@@ -7,14 +7,13 @@ import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
 import { dshAgentServices, dshResources, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
 import { registerDshMessageEvents } from "./messages.js";
 import { requireThat } from "../../../common/validation.js";
-import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
 import { readWorkspaceConfig, workspaceDisabledMessage, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
-import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import type { ResolvedWorkspaceFeatures, WorkspaceConfiguration } from "../../../model/workspace-config.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import { messageStartupNotices } from "../../../services/messages/message-migrate.js";
-import { McpWorkerRuntime, defaultWorkerDirectory, nativePbotServer, workerToolTimeoutSeconds } from "../../mcp/runtime.js";
+import { McpWorkerRuntime } from "../../mcp/runtime.js";
+import { defaultWorkerDirectory, nativePbotServer, workerToolTimeoutSeconds } from "../../mcp/mount.js";
 
 export const dshDependencies = dshAgentServices();
 
@@ -50,7 +49,8 @@ export class DshWorkspace {
         if (this.features.search) {
           for (const notice of messageStartupNotices(this.root)) this.ctx.logger.info(notice);
         }
-        const server = (this.features.workers || this.features.search) && nativePbotServer(this.root, "dsh", this.agent.id, this.features.search);
+        const server = await nativePbotServer(this.root, "dsh", this.agent.id, this.features);
+        this.check();
         if (server) {
           await ctx.plugin(McpClient, McpClient.Config({
             transport: "stdio",
@@ -66,11 +66,6 @@ export class DshWorkspace {
             toolCallTimeoutMs: workerToolTimeoutSeconds * 1000,
             failOnStartupError: false,
           }));
-        }
-        if (this.features.mcp) {
-          await loadNativeWorkspaceServers(this.root, async server => {
-            await ctx.plugin(McpClient, toDshMcpConfig(server));
-          }, { check: this.check, warn: message => this.ctx.logger.warn(message) });
         }
       },
     });

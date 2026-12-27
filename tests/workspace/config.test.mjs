@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initializeWorkspaceConfig, readWorkspaceConfig, workspaceConfigPath, workspaceFeatures } from "../../dist/services/workspace/workspace-config.js";
-import { readWorkspaceMcpConfig, resolveWorkspaceMcpServers, upsertWorkspaceMcpServer } from "../../dist/services/workspace/workspace-mcp.js";
+import { readWorkspaceMcpConfig, resolveWorkspaceMcpServer, upsertWorkspaceMcpServer } from "../../dist/services/workspace/workspace-mcp.js";
 import { discoverWorkspaceSkills } from "../../dist/services/workspace/workspace-skills.js";
 
 async function directory(t) {
@@ -136,10 +136,10 @@ test("workspace MCP config validates reserved names, env templates, and skills d
   await assert.rejects(upsertWorkspaceMcpServer(root, "both", { command: "node", url: "https://example.test/mcp" }));
   await upsertWorkspaceMcpServer(root, "demo", { command: "node", args: ["a.js"], env: { KEY: "${REQUIRED_KEY}" } });
   const cfg = await readWorkspaceMcpConfig(root);
-  assert.throws(() => resolveWorkspaceMcpServers(root, cfg, {}), /REQUIRED_KEY/);
-  const resolved = resolveWorkspaceMcpServers(root, cfg, { REQUIRED_KEY: "ok" });
-  assert.equal(resolved[0].transport, "stdio");
-  assert.equal(resolved[0].env.KEY, "ok");
+  assert.throws(() => resolveWorkspaceMcpServer(root, "demo", cfg.servers.demo, {}), /REQUIRED_KEY/);
+  const resolved = resolveWorkspaceMcpServer(root, "demo", cfg.servers.demo, { REQUIRED_KEY: "ok" });
+  assert.equal(resolved.transport, "stdio");
+  assert.equal(resolved.env.KEY, "ok");
 
   await mkdir(join(root, ".agents/skills/alpha"), { recursive: true });
   await mkdir(join(root, ".agents/skills/beta"), { recursive: true });
@@ -152,6 +152,18 @@ test("workspace MCP config validates reserved names, env templates, and skills d
     { name: "alpha", description: "Multi-line description", path: ".agents/skills/alpha/SKILL.md" },
     { name: "beta", description: "Single line", path: ".agents/skills/beta/SKILL.md" },
   ]);
+});
+
+test("a server update preserves worker restrictions and rejects invalid tool lists", async t => {
+  const root = await directory(t);
+  for (const workerTools of [null, "read", ["  "], [1], {}]) {
+    await assert.rejects(upsertWorkspaceMcpServer(root, "docs", { command: "node", workerTools }), /workerTools/);
+  }
+  for (const workerTools of [[], ["read"]]) {
+    await upsertWorkspaceMcpServer(root, "docs", { command: "node", workerTools });
+    await upsertWorkspaceMcpServer(root, "docs", { url: "https://example.test/mcp" });
+    assert.deepEqual((await readWorkspaceMcpConfig(root)).servers.docs.workerTools, workerTools);
+  }
 });
 
 test("concurrent CLI edits preserve every independent workspace MCP server", async t => {

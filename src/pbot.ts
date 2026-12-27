@@ -3,17 +3,16 @@ import { Lifecycle, WorkspaceInstance } from "./extension/hosts/pi/lifecycle.js"
 import { registerCommand } from "./extension/hosts/pi/command.js";
 import { registerEvents } from "./extension/hosts/pi/events.js";
 import { registerMessageEvents } from "./extension/hosts/pi/messages.js";
-import { McpWorkerRuntime, defaultWorkerDirectory, buildMcpInstructions, nativePbotServer, workerToolTimeoutSeconds } from "./extension/mcp/runtime.js";
+import { registerPbotServer } from "./extension/hosts/pi/mcp.js";
+import { McpWorkerRuntime } from "./extension/mcp/runtime.js";
+import { buildMcpInstructions } from "./extension/mcp/tool-contract.js";
+import { defaultWorkerDirectory, nativePbotServer } from "./extension/mcp/mount.js";
 import { workspaceFeatures } from "./services/workspace/workspace-config.js";
-import { loadNativeWorkspaceServers } from "./extension/hosts/workspace-mcp.js";
-import { toPiMcpConfig } from "./integrations/hosts/pi/mcp.js";
-
-const mcpServerName = "pbot";
 
 export default function pbot(pi: ExtensionAPI) {
   // The explicitly loaded child entry owns the child; normal discovery never grants main privileges.
   if (process.env.PBOT_SUBAGENT_RUN_ID) return;
-  const registeredMcpServers: string[] = [];
+  let unregister: (() => void) | undefined;
 
   const lifecycle = new Lifecycle(
     (root, sessionId, configuration) => {
@@ -22,29 +21,13 @@ export default function pbot(pi: ExtensionAPI) {
       return new WorkspaceInstance(root, sessionId, workers, features);
     },
     async instance => {
-      const { workers, search } = instance.features;
-      const server = (workers || search) && nativePbotServer(instance.root, "pi", instance.sessionId, search);
-      if (server) {
-        pi.registerMcpServer(mcpServerName, {
-          type: "stdio",
-          ...server,
-          exposure: "direct",
-          timeout: workerToolTimeoutSeconds,
-          description: buildMcpInstructions({ workers, search, workspaceMcp: false }),
-        });
-        registeredMcpServers.push(mcpServerName);
-      }
-      if (instance.features.mcp) {
-        await loadNativeWorkspaceServers(instance.root, server => {
-          pi.registerMcpServer(server.name, toPiMcpConfig(server));
-          registeredMcpServers.push(server.name);
-        }, { check: () => instance.check() });
-      }
+      const server = await nativePbotServer(instance.root, "pi", instance.sessionId, instance.features);
+      instance.check();
+      if (server) unregister = registerPbotServer(pi, server, buildMcpInstructions(instance.features));
     },
     () => {
-      for (const name of registeredMcpServers.splice(0)) {
-        pi.unregisterMcpServer(name);
-      }
+      unregister?.();
+      unregister = undefined;
     },
   );
   registerCommand(pi, lifecycle);

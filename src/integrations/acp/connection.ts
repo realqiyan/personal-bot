@@ -4,11 +4,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AcpHarnessAdapter, AcpModelSelection, AcpSessionReference } from "../../model/acp.js";
 import type { AgentOptions } from "../../model/agent.js";
+import type { PbotServer } from "../../model/workspace-mcp.js";
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { packageVersion } from "../../common/version.js";
 import { acpChoices, acpModelSelection, acpModelValue, acpThinkingValue } from "./model-selection.js";
-import { filterAcpMcpServers } from "./mcp.js";
 import { resolveAcpHarness } from "./registry.js";
 
 export function acpFailure(error: unknown): unknown {
@@ -28,7 +28,7 @@ export interface OpenAcpOptions {
   readonly systemPrompt?: string;
   readonly sessionMeta?: Record<string, unknown>;
   readonly defaultThinking?: string;
-  readonly mcpServers?: readonly acp.McpServer[];
+  readonly mcpServer?: PbotServer;
 }
 
 /** One ACP v1 connection. The worker owns its process group and business state; harness hooks stay in AcpHarnessAdapter. */
@@ -132,12 +132,13 @@ export async function openAcp(
       load: advertised?.loadSession === true,
       close: Boolean(advertised?.sessionCapabilities?.close),
     };
-    const mcpServers = openOptions.mcpServers?.length
-      ? filterAcpMcpServers(openOptions.mcpServers, advertised?.mcpCapabilities)
-      : [];
+    const { mcpServer } = openOptions;
     const setup = {
       cwd,
-      mcpServers,
+      mcpServers: mcpServer ? [{
+        name: "pbot", command: mcpServer.command, args: mcpServer.args,
+        env: Object.entries(mcpServer.env).map(([name, value]) => ({ name, value })),
+      }] : [],
       ...(openOptions.sessionMeta ? { _meta: openOptions.sessionMeta } : {}),
       ...(openOptions.systemPrompt && advertised?.sessionCapabilities?.systemPrompt ? {
         systemPrompt: { mode: "append" as const, content: [{ type: "text" as const, text: openOptions.systemPrompt }] },

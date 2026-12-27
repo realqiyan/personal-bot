@@ -133,7 +133,7 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
   }
 });
 
-test("dsh mounts .pbot/mcp.json natively without duplicate shared_tool_* bridge tools and honors worker-only features toggles", async () => {
+test("dsh reaches workspace servers only through pbot and independently gates all three tool groups", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-dsh-mcp-features-")));
   const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME, DSH_HOME: process.env.DSH_HOME };
   Object.assign(process.env, { HOME: join(root, "user"), XDG_DATA_HOME: join(root, "user/data"), DSH_HOME: join(root, "home") });
@@ -143,6 +143,9 @@ test("dsh mounts .pbot/mcp.json natively without duplicate shared_tool_* bridge 
     const fullWs = join(root, "full");
     const workerOnlyWs = join(root, "worker-only");
     const stdioBin = join(root, "mini-mcp.mjs");
+    const key = "PBOT_DSH_TEST_" + randomUUID().replaceAll("-", "");
+    process.env[key] = stdioBin;
+    t.after(() => { delete process.env[key]; });
     await Promise.all([
       mkdir(join(fullWs, ".pbot"), { recursive: true }),
       mkdir(join(workerOnlyWs, ".pbot"), { recursive: true }),
@@ -169,7 +172,7 @@ process.stdin.on("data", c => {
     ]);
     await writeFile(workspaceConfigPath(fullWs), JSON.stringify({ enabled: true }));
     await writeFile(join(fullWs, ".pbot/mcp.json"), JSON.stringify({
-      mcpServers: { mini: { command: process.execPath, args: [stdioBin] } },
+      mcpServers: { mini: { command: process.execPath, args: ["${" + key + "}"] } },
     }));
     await writeFile(workspaceConfigPath(workerOnlyWs), JSON.stringify({
       enabled: true,
@@ -191,12 +194,16 @@ process.stdin.on("data", c => {
     const fullHandle = await create(fullWs);
     const workerOnlyHandle = await create(workerOnlyWs);
 
-    // Full workspace: `.pbot/mcp.json` is mounted natively ONLY; `shared_tool_*` bridge tools are suppressed to avoid duplication.
     const fullTools = host.ctx.tools.getAll(fullHandle.agent).map(tool => tool.name);
-    assert.ok(fullTools.includes("mcp__mini__ping_tool"));
-    assert.equal(fullTools.includes("mcp__pbot__shared_tool_discover"), false);
-    assert.equal(fullTools.includes("mcp__pbot__shared_tool_call"), false);
+    assert.equal(fullTools.includes("mcp__mini__ping_tool"), false);
+    assert.ok(fullTools.includes("mcp__pbot__shared_tool_discover"));
+    assert.ok(fullTools.includes("mcp__pbot__shared_tool_call"));
     assert.ok(fullTools.includes("mcp__pbot__worker_create"));
+    const { results: [{ result }] } = await host.ctx.tools.execute({
+      agent: fullHandle.agent, signal, calls: [{ type: "tool-call", id: randomUUID(), name: "mcp__pbot__shared_tool_call",
+        arguments: JSON.stringify({ server: "mini", tool: "ping_tool" }) }],
+    });
+    assert.ok(JSON.stringify(result).includes("pong"), JSON.stringify(result));
 
     // Worker-only workspace: NO prompts, NO pbot skills, NO native mini MCP, NO shared_tool_*; ONLY worker_* stays active.
     const workerOnlyTools = host.ctx.tools.getAll(workerOnlyHandle.agent).map(tool => tool.name);
@@ -217,7 +224,8 @@ process.stdin.on("data", c => {
     await writeWorkerTemplates(fullWs, { reviewer: { description: duty, create: { backend: "dsh" } } });
     const noWorkers = await create(fullWs);
     const otherTools = host.ctx.tools.getAll(noWorkers.agent).map(tool => tool.name);
-    assert.ok(otherTools.includes("mcp__mini__ping_tool"));
+    assert.equal(otherTools.includes("mcp__mini__ping_tool"), false);
+    assert.ok(otherTools.includes("mcp__pbot__shared_tool_call"));
     assert.ok(otherTools.includes("mcp__pbot__workspace_search"));
     assert.equal(otherTools.some(name => name.startsWith("mcp__pbot__worker_")), false);
     const prompt = await host.ctx.systemPrompt.assemble(assembleContextFor(noWorkers.agent, signal));
@@ -226,6 +234,12 @@ process.stdin.on("data", c => {
     await assert.rejects(host.ctx.commands.execute(noWorkers.agent, "/pbot worker status", [], signal),
       error => error.message.includes(fullWs));
     await noWorkers.dispose();
+
+    await writeFile(workspaceConfigPath(fullWs), '{"enabled":true,"features":{"workers":false,"search":false}}');
+    const sharedOnly = await create(fullWs);
+    assert.deepEqual(host.ctx.tools.getAll(sharedOnly.agent).map(tool => tool.name).filter(name => name.startsWith("mcp__")).sort(),
+      ["mcp__pbot__shared_tool_call", "mcp__pbot__shared_tool_discover"]);
+    await sharedOnly.dispose();
 
     await extension.dispose();
     await fullHandle.dispose();

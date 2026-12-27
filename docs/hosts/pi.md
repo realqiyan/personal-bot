@@ -1,6 +1,6 @@
 # Pi 使用指南
 
-Personal Bot 通过 [Pi](https://pi.dev) 扩展加载工作区资料和技能。扩展挂载一个名为 `pbot` 的 MCP 服务，提供工作区搜索、对话回读和跨宿主委派。
+Personal Bot 通过 [Pi](https://pi.dev) 扩展加载工作区资料和技能。扩展挂载一个名为 `pbot` 的 MCP 服务，提供跨宿主委派、文档与对话检索、共享工具调用。
 
 ## 安装与启用
 
@@ -38,6 +38,6 @@ pi
 
 ## 原生 MCP、统一 MCP 与技能
 
-- 主会话的 `pbot` 服务以 `direct` 提供搜索和委派工具。启用 `features.mcp` 后，Pi 主会话和 Pi ACP 成员原生挂载 `.pbot/mcp.json` 中的共享服务，沿用 Pi 默认的 `codemode`。模型从服务摘要了解用途，在 `codemode` 中用 `await api("服务名")` 查看工具，再用 `tools` 调用。Pi 由宿主负责发现和调用，`pbot` 隐藏 `shared_tool_discover` 和 `shared_tool_call`。
-- 用 `pbot mcp add|remove|list` 管理共享服务。全局工具、需交互式 OAuth 或宿主私有的服务用 `pi mcp add [--local] <server> ...` 管理。每个服务只配置一处。修改后执行 `/reload`，用 `/mcp` 查看连接状态和暴露方式。
+- Pi 以 `direct` 挂载一个 `pbot` 服务。启用 `features.mcp` 后，用 `mcp__pbot__shared_tool_discover` 浏览工作区服务、筛选工具和读取单个工具的参数，用 `mcp__pbot__shared_tool_call` 调用。Pi ACP 成员通过同一入口访问执行工作区允许的共享工具。[调用示例](../guides/capabilities.md)
+- 用 `pbot mcp add|remove|list` 管理共享服务。全局工具、需交互式 OAuth 或宿主私有的服务用 `pi mcp add [--local] <server> ...` 管理。每个服务只配置一处。Pi 原生 MCP 的暴露方式沿用宿主设置。
 - Personal Bot 管理的工作区技能放在 `.pbot/skills/<name>/SKILL.md`（随 `features.skills` 开关生效）；包内技能遵守 Pi 原生 `--no-skills`、包级过滤及 `.pbot/config.json` 的 `features.skills`。用户维护的 `.agents/skills/` 由 Pi 原生发现。

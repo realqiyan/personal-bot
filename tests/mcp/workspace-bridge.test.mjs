@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { WorkspaceMcpBridge } from "../../dist/extension/mcp/bridge.js";
-import { buildMcpInstructions, mcpInstructions, mcpWorkerOnlyInstructions } from "../../dist/extension/mcp/workers.js";
+import { mcpInstructions, mcpWorkerOnlyInstructions } from "../../dist/extension/mcp/workers.js";
 
 const exec = promisify(execFile);
 const builtBundle = resolve("lib/antigravity-plugin");
@@ -80,6 +80,7 @@ process.stdin.on("data", chunk => {
                 tag,
                 msg: msg.params.arguments?.msg ?? "",
                 secret: process.env.DOWNSTREAM_SECRET ?? "",
+                siblingTokenPresent: Object.hasOwn(process.env, "TEST_HTTP_TOKEN"),
                 cwd: process.cwd(),
               }),
             }],
@@ -277,10 +278,10 @@ test("the HTTP bridge opens a new session after a 404 and leaves replay to the c
   await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: { http: { url: http.url } } }));
   const bridge = new WorkspaceMcpBridge();
   try {
-    assert.equal((await bridge.discover(root, "http")).tools.length, 2);
+    assert.equal((await bridge.discover(root, { server: "http" })).tools.length, 2);
     http.expireSession();
     await assert.rejects(bridge.call(root, "http", "http_json"), /HTTP 404/);
-    const [listing, reply] = await Promise.all([bridge.discover(root, "http"), bridge.call(root, "http", "http_sse")]);
+    const [listing, reply] = await Promise.all([bridge.discover(root, { server: "http" }), bridge.call(root, "http", "http_sse")]);
     assert.equal(listing.tools.length, 2);
     assert.equal(JSON.parse(reply.content[0].text).session, "http-sess-43");
     assert.deepEqual(http.expiredRequests, ["tools/call"]);
@@ -395,12 +396,33 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.equal(listedServers.data.servers.find(item => item.name === "local-stdio").transport, "stdio");
   assert.equal(listedServers.data.servers.find(item => item.name === "local-http").transport, "http");
   assert.equal(listedServers.data.servers.find(item => item.name === "disabled").enabled, false);
+  assert.deepEqual(Object.keys(listedServers.data.servers[0]).sort(), ["description", "enabled", "name", "transport"]);
+  assert.equal(listedServers.text.includes(httpServer.url), false);
+  assert.equal(httpServer.initialized(), 0);
 
-  // 2. Discover stdio server tools (follows pagination, no filtering).
+  // 2. Filter and page tool summaries across downstream pages. Only a named tool returns its schema.
   const stdioTools = await mcp.call("shared_tool_discover", { workspace, server: "local-stdio" });
   assert.equal(stdioTools.isError, false, stdioTools.text);
   assert.deepEqual(stdioTools.data.tools.map(item => item.name), ["echo_env", "fail_tool"]);
   assert.equal(stdioTools.data.instructions, "LOCAL_STDIO_USAGE");
+  assert.ok(stdioTools.data.tools.every(tool => !Object.hasOwn(tool, "inputSchema")));
+  const discover = args => mcp.call("shared_tool_discover", { workspace, server: "local-stdio", ...args });
+  const first = (await discover({ limit: 1 })).data;
+  assert.deepEqual(first.tools, [stdioTools.data.tools[0]]);
+  assert.equal(first.nextOffset, 1);
+  const second = (await discover({ offset: first.nextOffset, limit: 1 })).data;
+  assert.deepEqual(second.tools, [stdioTools.data.tools[1]]);
+  assert.equal(second.nextOffset, undefined);
+  for (const query of ["FAIL_", "ISERROR"]) {
+    assert.deepEqual((await discover({ query, limit: 1 })).data.tools, second.tools);
+  }
+  assert.deepEqual((await discover({ query: "missing" })).data.tools, []);
+  assert.deepEqual((await discover({ tool: "fail_tool" })).data.tool.inputSchema, { type: "object" });
+  assert.deepEqual((await discover({ tool: "echo_env" })).data.tool.inputSchema.properties.msg, { type: "string" });
+  for (const args of [{ tool: "missing" }, { tool: "echo_env", query: "echo" }, { query: "  " }, { offset: -1 }, { limit: 0 }, { limit: 51 }]) {
+    assert.equal((await discover(args)).isError, true);
+  }
+  assert.equal((await mcp.call("shared_tool_discover", { workspace, tool: "echo_env" })).isError, true);
 
   // 3. Call stdio tool with env expansion and relative cwd.
   const stdioResult = await mcp.call("shared_tool_call", {
@@ -412,7 +434,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.equal(stdioResult.isError, false, stdioResult.text);
   assert.equal(stdioResult.data.isError, false);
   const stdioEcho = JSON.parse(stdioResult.data.content[0].text);
-  assert.deepEqual(stdioEcho, { tag: "v1", msg: "hello-stdio", secret: "stdio-secret-123", cwd: subdir });
+  assert.deepEqual(stdioEcho, { tag: "v1", msg: "hello-stdio", secret: "stdio-secret-123", siblingTokenPresent: false, cwd: subdir });
 
   const stdioFail = await mcp.call("shared_tool_call", { workspace, server: "local-stdio", tool: "fail_tool" });
   assert.equal(stdioFail.isError, true);
@@ -465,17 +487,20 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const updatedTools = await mcp.call("shared_tool_discover", { workspace, server: "local-stdio" });
   assert.equal(Object.hasOwn(updatedTools.data, "instructions"), false);
 
-  // 6. ACP workers receive workspace MCP servers via ACP v1 session/new mcpServers + S1 skills index.
+  // 6. The same single stdio entry supports both kinds of downstream on any ACP peer.
   const workerWithHttp = await mcp.call("worker_create", { workspace, backend: "echo-http" });
   assert.equal(workerWithHttp.isError, false, workerWithHttp.text);
   const replyHttp = await mcp.call("worker_send", { workerId: workerWithHttp.data.workerId, message: "inspect" });
   assert.equal(replyHttp.isError, false, replyHttp.text);
   const parsedHttp = JSON.parse(replyHttp.data.report);
-  assert.deepEqual(parsedHttp.mcpServers.map(item => item.name), ["local-stdio", "local-http"]);
+  assert.deepEqual(parsedHttp.mcpServers.map(item => item.name), ["pbot"]);
   assert.equal(parsedHttp.mcpServers[0].command, process.execPath);
-  assert.deepEqual(parsedHttp.mcpServers[0].env, [{ name: "DOWNSTREAM_SECRET", value: "stdio-secret-123" }]);
-  assert.equal(parsedHttp.mcpServers[1].type, "http");
-  assert.deepEqual(parsedHttp.mcpServers[1].headers, [{ name: "Authorization", value: "Bearer http-token-456" }]);
+  assert.deepEqual(parsedHttp.mcpServers[0].args, [join(pluginDir, "lib/extension/mcp.js")]);
+  const workerEnv = server => Object.fromEntries(server.env.map(({ name, value }) => [name, value]));
+  assert.deepEqual(workerEnv(parsedHttp.mcpServers[0]), {
+    PBOT_WORKSPACE_ROOT: workspace, PBOT_SUBAGENT_RUN_ID: workerWithHttp.data.workerId,
+    TEST_STDIO_SECRET: "stdio-secret-123", TEST_HTTP_TOKEN: "http-token-456",
+  });
   assert.equal(parsedHttp.systemPrompt.split(rootInstructions).length - 1, 1);
   assert.ok(parsedHttp.systemPrompt.includes("cross-skill"));
   assert.ok(parsedHttp.systemPrompt.includes(".agents/skills/cross-skill/SKILL.md"));
@@ -487,7 +512,21 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const replyStdio = await mcp.call("worker_send", { workerId: workerStdioOnly.data.workerId, message: "inspect" });
   assert.equal(replyStdio.isError, false, replyStdio.text);
   const parsedStdio = JSON.parse(replyStdio.data.report);
-  assert.deepEqual(parsedStdio.mcpServers.map(item => item.name), ["local-stdio"]);
+  assert.deepEqual(parsedStdio.mcpServers.map(item => item.name), ["pbot"]);
+  const [server] = parsedStdio.mcpServers;
+  const member = new McpClient(spawn(server.command, server.args, {
+    cwd: workspace, env: { PATH: process.env.PATH, ...workerEnv(server) }, stdio: ["pipe", "pipe", "pipe"],
+  }));
+  t.after(() => member.close());
+  const memberTools = (await member.request("tools/list")).result.tools;
+  assert.deepEqual(memberTools.map(tool => tool.name), ["shared_tool_discover", "shared_tool_call"]);
+  assert.ok(memberTools.every(tool => !Object.hasOwn(tool.inputSchema.properties, "workspace")));
+  const echo = await member.call("shared_tool_call", { server: "local-stdio", tool: "echo_env" });
+  assert.equal(JSON.parse(echo.data.content[0].text).secret, "stdio-secret-123");
+  assert.equal(JSON.parse(echo.data.content[0].text).siblingTokenPresent, false);
+  const http = await member.call("shared_tool_call", { server: "local-http", tool: "http_json" });
+  assert.equal(JSON.parse(http.data.content[0].text).auth, "Bearer http-token-456");
+  await member.close();
   assert.ok(parsedStdio.systemPrompt.length > 0);
   assert.equal(parsedStdio.systemPrompt.includes(rootInstructions), false);
   await mcp.call("worker_close", { workerId: workerStdioOnly.data.workerId });
@@ -521,7 +560,7 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   const boundTools = (await bound.request("tools/list")).result.tools.map(tool => tool.name);
   assert.deepEqual(boundTools, ["worker_create", "worker_close", "worker_send", "worker_reply", "worker_result", "worker_discover"]);
 
-  // Native-mount host (PBOT_NATIVE_WORKSPACE_MCP=1, e.g. Pi/dsh) omits shared_tool_* and rejects bridge calls even when features.mcp is true.
+  // A host-owned session uses the same bridge and feature checks as the plugin mount.
   const nativeChild = spawn(process.execPath, [join(pluginDir, "lib/extension/mcp.js")], {
     cwd: pluginDir,
     env: {
@@ -529,18 +568,17 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
       HOME: join(root, "home"),
       PBOT_MCP_AGENT_DIR: controlDir,
       PBOT_WORKSPACE_ROOT: workspace,
-      PBOT_NATIVE_WORKSPACE_MCP: "1",
+      PBOT_MCP_SESSION_ID: "native",
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const nativeMcp = new McpClient(nativeChild);
   t.after(() => nativeMcp.close());
   const nativeInit = await nativeMcp.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1.0.0" } });
-  assert.equal(nativeInit.result.instructions, buildMcpInstructions({ workspaceMcp: false, search: true }));
+  assert.equal(nativeInit.result.instructions, mcpInstructions);
   const nativeTools = (await nativeMcp.request("tools/list")).result.tools.map(tool => tool.name);
-  assert.deepEqual(nativeTools, [...boundTools, "workspace_search", "workspace_thread"]);
-  const rejectedNativeCall = await nativeMcp.call("shared_tool_discover", { workspace });
-  assert.equal(rejectedNativeCall.isError, true);
+  assert.deepEqual(nativeTools, [...boundTools, "shared_tool_discover", "shared_tool_call", "workspace_search", "workspace_thread"]);
+  assert.equal((await nativeMcp.call("shared_tool_discover", { workspace })).isError, false);
   const nativeSearch = await nativeMcp.call("workspace_search", { workspace, scope: "messages" });
   assert.equal(nativeSearch.isError, false, nativeSearch.text);
   assert.ok(Array.isArray(nativeSearch.data.conversations.items));
@@ -578,6 +616,79 @@ test("workspace MCP bridge serves stdio and Streamable HTTP servers, hot-reloads
   assert.equal(removedCli.removed, true);
   const storedFile = JSON.parse(await readFile(join(cliWorkspace, ".pbot/mcp.json"), "utf8"));
   assert.deepEqual(Object.keys(storedFile.mcpServers), ["demo-http"]);
+});
+
+test("a large service catalog is bounded, searchable and browsable without resolving server credentials", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-mcp-catalog-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, ".pbot"));
+  await writeFile(join(root, ".pbot/config.json"), '{"enabled":true}');
+  const names = Array.from({ length: 71 }, (_, index) => "docs-" + index);
+  const mcpServers = Object.fromEntries(names.map(name => [name, {
+    url: "${UNSET_URL}", description: "资料查询 ".repeat(300) + (name === "docs-70" ? "历史归档" : ""),
+  }]));
+  await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers }));
+  const client = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+    cwd: root, env: { PBOT_WORKSPACE_ROOT: root }, stdio: ["pipe", "pipe", "pipe"],
+  }));
+  t.after(() => client.close());
+  const seen = [];
+  let offset;
+  do {
+    const { data } = await client.call("shared_tool_discover", { offset });
+    assert.equal(data.servers.length, Math.min(20, names.length - seen.length));
+    assert.ok(data.servers.every(server => server.description.length <= 160));
+    seen.push(...data.servers.map(server => server.name));
+    offset = data.nextOffset;
+    if (offset !== undefined) assert.equal(offset, seen.length);
+  } while (offset !== undefined);
+  assert.deepEqual(seen, names);
+  const match = await client.call("shared_tool_discover", { query: "历史归档" });
+  assert.deepEqual(match.data.servers.map(server => server.name), ["docs-70"]);
+  assert.equal((await client.call("shared_tool_discover", { server: "docs-70" })).isError, true);
+});
+
+test("ACP mounts enforce the execution root and the current tool list even on a direct call", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-worker-mcp-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const calls = [];
+  const http = await startHttpMcpServer(t, undefined, async name => { calls.push(name); });
+  const other = join(root, "other");
+  for (const path of [root, other]) {
+    await mkdir(join(path, ".pbot"), { recursive: true });
+    await writeFile(join(path, ".pbot/config.json"), '{"enabled":true}');
+  }
+  const configure = workerTools => writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: {
+    local: { url: http.url, workerTools }, hidden: { url: http.url, workerTools: [] },
+  } }));
+  await configure(["http_json"]);
+  await writeFile(join(other, ".pbot/mcp.json"), JSON.stringify({ mcpServers: { local: { url: http.url } } }));
+  const client = new McpClient(spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+    cwd: other, env: { PBOT_WORKSPACE_ROOT: root, PBOT_SUBAGENT_RUN_ID: "member", CLAUDE_PROJECT_DIR: other },
+    stdio: ["pipe", "pipe", "pipe"],
+  }));
+  t.after(() => client.close());
+  const discover = args => client.call("shared_tool_discover", args);
+  const call = args => client.call("shared_tool_call", { server: "local", tool: "http_sse", ...args });
+  assert.equal((await call({})).isError, true);
+  assert.equal((await call({ workspace: other })).isError, true);
+  assert.equal((await call({ server: "hidden" })).isError, true);
+  assert.equal((await discover({ server: "local", tool: "http_sse" })).isError, true);
+  assert.equal((await discover({ server: "hidden" })).isError, true);
+  assert.deepEqual((await discover({})).data.servers.map(item => item.name), ["local"]);
+  assert.equal((await client.call("workspace_search")).isError, true);
+  assert.equal((await client.call("worker_discover")).isError, true);
+  assert.equal(http.initialized(), 0);
+  assert.deepEqual((await discover({ server: "local" })).data.tools.map(item => item.name), ["http_json"]);
+  assert.equal((await call({ tool: "http_json" })).isError, false);
+  await configure(["http_sse"]);
+  assert.equal((await call({ tool: "http_json" })).isError, true);
+  assert.equal((await call({})).isError, false);
+  assert.deepEqual(calls, ["http_json", "http_sse"]);
+  await configure([]);
+  assert.deepEqual((await discover({})).data.servers, []);
+  assert.equal((await call({})).isError, true);
+  assert.equal(http.isDeleted(), true);
 });
 
 test("cancelling one bridged call reaches the downstream server and preserves the shared connection", { timeout: 8000 }, async t => {

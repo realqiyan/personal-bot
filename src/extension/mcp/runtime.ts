@@ -1,90 +1,36 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
-import { packageRoot } from "../../common/paths.js";
-import { object } from "../../common/json.js";
+import { isAbsolute } from "node:path";
 import { requireThat } from "../../common/validation.js";
 import { pluginMcpWorkspaceRoot } from "../../integrations/hosts/plugin-registry.js";
 import type { WorkspaceConfiguration } from "../../model/workspace-config.js";
-import { readWorkspaceConfig, readWorkspaceSearchConfigSync, requireWorkspaceWorkers, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
+import { readWorkspaceConfig, requireWorkspaceWorkers, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
 import { WorkspaceMcpBridge } from "./bridge.js";
-import { callWorkspaceSearchTool, callWorkspaceThreadTool } from "./search.js";
-import { buildSearchMcpTools, buildWorkspaceMcpTools, mcpToolFeature, parseMcpToolCall, stringArgument, type McpToolFeature } from "./tool-contract.js";
-import { defaultWorkerDirectory, WorkerSessions } from "./worker-sessions.js";
+import { buildSearchMcpTools, callWorkspaceSearchTool, callWorkspaceThreadTool } from "./search.js";
+import { buildWorkspaceMcpTools, callSharedTool } from "./shared-tools.js";
+import { stringArgument } from "./tool-arguments.js";
+import { buildMcpInstructions, parseMcpToolCall, type McpToolFeature } from "./tool-contract.js";
+import { WorkerSessions } from "./worker-sessions.js";
 
-export { defaultWorkerDirectory, inputClosed, workerToolTimeoutSeconds } from "./worker-sessions.js";
-
-const workerCapabilityInstruction =
-  "跨宿主任务或点名工作区成员时委派给助手；常规任务优先自行处理或用原生子代理。";
-
-const workspaceMcpCapabilityInstruction = "调用工作区共享 MCP 服务。";
-
-const searchCapabilityInstruction = "查证过往工作时检索工作区文档和历史对话。";
-
-export function buildMcpInstructions(options: { workers?: boolean; workspaceMcp: boolean; search: boolean }): string {
-  const parts = options.workers === false ? [] : [workerCapabilityInstruction];
-  if (options.workspaceMcp) parts.push(workspaceMcpCapabilityInstruction);
-  if (options.search) parts.push(searchCapabilityInstruction);
-  return parts.join("\n");
-}
-
-export const mcpWorkerOnlyInstructions = buildMcpInstructions({ workspaceMcp: false, search: false });
-
-export const mcpInstructions = buildMcpInstructions({ workspaceMcp: true, search: true });
-
-/** Mount pbot independently of the shared MCP servers already provided by the host. */
-export function nativePbotServer(root: string, host: string, sessionId: string, search = true) {
-  const entry = join(packageRoot, "lib/extension/mcp.js");
-  if (!existsSync(entry)) return undefined;
-  // Some native transports pass a restricted environment. Share the same cache
-  // and only the credentials explicitly referenced by this workspace.
-  const env: Record<string, string> = {};
-  if (search) {
-    const key = readWorkspaceSearchConfigSync(root).embedding?.apiKey ?? "";
-    const names = ["PBOT_SEARCH_CACHE_DIR", "XDG_CACHE_HOME"];
-    for (const match of key.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) names.push(match[1]!);
-    for (const name of names) {
-      const value = process.env[name];
-      if (value) env[name] = value;
-    }
-  }
-  return {
-    command: process.execPath,
-    args: [entry],
-    env: {
-      ...env,
-      PBOT_HOST: host,
-      PBOT_WORKSPACE_ROOT: root,
-      PBOT_MCP_AGENT_DIR: defaultWorkerDirectory(root),
-      PBOT_MCP_SESSION_ID: sessionId,
-      PBOT_NATIVE_WORKSPACE_MCP: "1",
-    },
-  };
-}
+export { inputClosed } from "./worker-sessions.js";
 
 export class McpWorkerRuntime {
   readonly #workers: WorkerSessions;
-  readonly #bridge = new WorkspaceMcpBridge();
+  readonly #worker = Boolean(process.env.PBOT_SUBAGENT_RUN_ID);
+  readonly #bridge = new WorkspaceMcpBridge(this.#worker);
   readonly #lifetime = new AbortController();
-  readonly #workspaceRoot = pluginMcpWorkspaceRoot();
-  readonly #nativeWorkspaceMcp: boolean;
+  readonly #workspaceRoot = this.#worker ? process.env.PBOT_WORKSPACE_ROOT : pluginMcpWorkspaceRoot();
   #closing: Promise<void> | undefined;
 
   constructor(
     directory?: string,
     sessionId = process.env.PBOT_MCP_SESSION_ID || ("mcp-" + randomUUID()),
     defaultBackend = process.env.PBOT_HOST || undefined,
-    nativeWorkspaceMcp = /^(1|true)$/i.test(process.env.PBOT_NATIVE_WORKSPACE_MCP ?? ""),
   ) {
-    const mountedDirectory = nativeWorkspaceMcp ? process.env.PBOT_MCP_AGENT_DIR : undefined;
+    requireThat(!this.#worker || this.#workspaceRoot, "ACP 助手需要绑定执行工作区。");
+    const mountedDirectory = process.env.PBOT_MCP_SESSION_ID ? process.env.PBOT_MCP_AGENT_DIR : undefined;
     this.#workers = new WorkerSessions(directory ?? mountedDirectory, sessionId, defaultBackend?.trim() || undefined,
-      this.#lifetime.signal, directory === undefined && Boolean(mountedDirectory && process.env.PBOT_MCP_SESSION_ID));
-    this.#nativeWorkspaceMcp = nativeWorkspaceMcp;
-  }
-
-  get nativeWorkspaceMcp(): boolean {
-    return this.#nativeWorkspaceMcp;
+      this.#lifetime.signal, directory === undefined && Boolean(mountedDirectory));
   }
 
   get needsClientRoots(): boolean {
@@ -110,9 +56,9 @@ export class McpWorkerRuntime {
     return {
       workspaceBound,
       commands: configuration?.enabled ? configuration.acp : undefined,
-      workers: features.workers,
-      workspaceMcp: features.mcp && !this.#nativeWorkspaceMcp,
-      search: features.search,
+      workers: features.workers && !this.#worker,
+      mcp: features.mcp,
+      search: features.search && !this.#worker,
     };
   }
 
@@ -121,10 +67,10 @@ export class McpWorkerRuntime {
   }
 
   async toolDefinitions(defaultWorkspace?: string) {
-    const { commands, workers, workspaceMcp, search, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
+    const { commands, workers, mcp, search, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
     return [
       ...this.#workers.toolDefinitions(commands, workspaceBound, workers, defaultWorkspace ?? this.#workspaceRoot ?? undefined),
-      ...(workspaceMcp ? buildWorkspaceMcpTools(workspaceBound) : []),
+      ...(mcp ? buildWorkspaceMcpTools(workspaceBound, this.#worker) : []),
       ...(search ? buildSearchMcpTools(workspaceBound) : []),
     ];
   }
@@ -144,8 +90,11 @@ export class McpWorkerRuntime {
   }
 
   async callTool(toolName: string, input: unknown, signal?: AbortSignal, defaultWorkspace?: string): Promise<unknown> {
-    const { name, args: rawArgs } = parseMcpToolCall(toolName, input);
-    const feature = mcpToolFeature(name);
+    const { name, feature, args: rawArgs } = parseMcpToolCall(toolName, input);
+    if (this.#worker) {
+      requireThat(feature === "mcp", "ACP 助手仅可调用共享 MCP 工具。");
+      requireThat(rawArgs.workspace === undefined, "ACP 助手仅可使用执行工作区。");
+    }
     this.#lifetime.signal.throwIfAborted();
     const bound = defaultWorkspace ?? this.#workspaceRoot;
     requireThat(bound !== null, "宿主尚未提供可绑定的工作区。");
@@ -177,15 +126,8 @@ export class McpWorkerRuntime {
 
     switch (name) {
       case "shared_tool_discover":
-      case "shared_tool_call": {
-        requireThat(!this.#nativeWorkspaceMcp, `请在工作区 ${root} 直接使用宿主提供的共享 MCP 工具。`);
-        if (name === "shared_tool_discover") return this.#bridge.discover(root, stringArgument(rawArgs, "server"), signal);
-        const server = stringArgument(rawArgs, "server", true);
-        const tool = stringArgument(rawArgs, "tool", true);
-        const toolArgs = rawArgs.arguments === undefined ? {} : rawArgs.arguments;
-        requireThat(object(toolArgs), "参数 arguments 必须是 JSON 对象。");
-        return this.#bridge.call(root, server, tool, toolArgs, signal);
-      }
+      case "shared_tool_call":
+        return callSharedTool(this.#bridge, root, name, rawArgs, signal);
       case "workspace_search": {
         const searchSignal = signal ? AbortSignal.any([signal, this.#lifetime.signal]) : this.#lifetime.signal;
         return callWorkspaceSearchTool(root, rawArgs, searchSignal);

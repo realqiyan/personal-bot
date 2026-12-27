@@ -4,12 +4,20 @@
 
 在工作区运行 `pbot mcp list` 查看共享服务。使用 `pbot mcp add` 和 `pbot mcp remove` 更新清单。配置保存在 `.pbot/mcp.json`，凭据可以通过 `${ENV_VAR}` 从启动进程的环境读取。[配置示例与功能开关](workspace-configuration.md)
 
-- **Pi** 原生挂载共享服务，默认通过 `codemode` 的 `api("服务名")` 发现工具，用 `tools` 调用。主会话的 `pbot` 搜索和委派工具保持 `direct`。[Pi 工具入口](../hosts/pi.md#原生-mcp统一-mcp-与技能)
-- **dsh** 原生挂载共享服务，可直接调用对应工具。
-- **插件宿主和其他 MCP 客户端** 调用 `shared_tool_discover` 列出服务，再传入 `server` 读取服务说明和工具参数。将所选的 `server`、`tool` 和 `arguments` 交给 `shared_tool_call`。工具失败时检查返回的 `isError` 与内容。HTTP 会话过期后，下次调用会重新连接；重试前先确认前次操作的结果。
-- **ACP worker** 从执行工作区取得启用的服务。通用 ACP 程序按声明的传输能力接收服务描述，Pi 和 dsh 的受管成员使用原生挂载。
+各宿主通过同一个 `pbot` 服务访问工作区共享工具。已知服务、工具和参数时，可以直接调用 `shared_tool_call`。需要查用法时，按下表选择查询范围。示例假设工作区有一个名为 `docs` 的文档服务。
 
-宿主专用或需要交互式认证的服务可直接在宿主的 MCP 配置中管理。将同一服务配置在一个位置即可。外部系统的接入方法见 [tool-connections](../../resources/skills/tool-connections/SKILL.md)。
+| 需要 | 调用示例 | 结果 |
+| --- | --- | --- |
+| 查看工作区服务 | `shared_tool_discover({})` | `servers` 列出服务名、传输方式、启用状态和简介 |
+| 查找工具 | `shared_tool_discover({server: "docs", query: "文档"})` | `tools` 列出匹配的工具名和简介 |
+| 确认单个工具的参数 | `shared_tool_discover({server: "docs", tool: "read"})` | `tool.inputSchema` 给出完整参数定义 |
+| 调用工具 | `shared_tool_call({server: "docs", tool: "read", arguments: {id: "42"}})` | 下游工具的内容、可选结构化结果和 `isError` |
+
+列表支持 `query`，按名称或完整说明做不区分大小写的子串匹配。每页默认 20 条，`limit` 最多 50 条。返回 `nextOffset` 时保留原查询条件，将它作为 `offset` 传入。指定 `tool` 时只需 `server` 和精确工具名。
+
+受派助手只能访问执行工作区允许的共享工具。配置范围见 [workerTools](workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson)。如果 HTTP 会话过期，下次调用会重新连接。重试写入操作前先确认上一次的执行结果。
+
+需要宿主交互式登录、原生资源或逐工具审批的服务，使用宿主自己的 MCP 配置。
 
 ## 任务、资料与权限
 

@@ -14,7 +14,6 @@ export const dshAcpHarness: AcpHarnessAdapter = {
   eagerSessionId: true,
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
-  nativeWorkspaceMcp: true,
   async prepareLaunch(context) {
     const base = defaultPrepareLaunch(context);
     const patch = join(context.directory, "acp-dsh-patch.json");

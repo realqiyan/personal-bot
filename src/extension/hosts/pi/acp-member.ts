@@ -1,28 +1,27 @@
-import type { ResolvedWorkspaceMcpServer } from "../../../model/workspace-mcp.js";
 import { stat } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { AcpInput } from "../../../model/acp.js";
 import { acpMember } from "../../acp/member.js";
-import { toPiMcpConfig } from "../../../integrations/hosts/pi/mcp.js";
-import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
+import { workerPbotServer } from "../../mcp/mount.js";
+import { sharedToolsSummary } from "../../mcp/shared-tools.js";
+import { registerPbotServer } from "./mcp.js";
 import { requireThat } from "../../../common/validation.js";
 
 /** Member resources and authoritative final answers; ACP owns input delivery. */
 export default async function piAcpMember(pi: ExtensionAPI) {
   const member = await acpMember();
-  const registeredMcp: string[] = [];
+  let unregister: (() => void) | undefined;
   let input: AcpInput | undefined, startLeaf: string | null = null;
   const checkSession = (ctx: ExtensionContext) => {
     const reference = member.files.reference(member.id);
     requireThat(reference.host === "acp" && reference.backend === "pi" && realpathSync(ctx.cwd) === member.d.workspace &&
       (reference.sessionId === null || reference.sessionId === ctx.sessionManager.getSessionId()), "Pi ACP 会话身份或工作目录不匹配。");
   };
-  const workspaceMcpServers: ResolvedWorkspaceMcpServer[] = [];
-  if (member.features.mcp && process.env.PBOT_ACP_VALIDATE !== "1") {
-    await loadNativeWorkspaceServers(member.d.workspace, server => { workspaceMcpServers.push(server); });
-  }
+  const server = member.features.mcp && process.env.PBOT_ACP_VALIDATE !== "1"
+    ? await workerPbotServer(member.d.workspace, member.id, process.env)
+    : undefined;
   pi.on("resources_discover", async () => {
     if (!member.features.skills) return {};
     const skillPaths: string[] = [];
@@ -34,10 +33,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   });
   pi.on("session_start", (_event, ctx) => {
     checkSession(ctx);
-    for (const server of workspaceMcpServers) {
-      pi.registerMcpServer(server.name, toPiMcpConfig(server));
-      registeredMcp.push(server.name);
-    }
+    if (server) unregister = registerPbotServer(pi, server, sharedToolsSummary);
     pi.setSessionName(member.id.slice(0, 8));
     startLeaf = ctx.sessionManager.getLeafId();
   });
@@ -62,6 +58,6 @@ export default async function piAcpMember(pi: ExtensionAPI) {
   pi.on("session_before_switch", () => ({ cancel: true }));
   pi.on("session_before_fork", () => ({ cancel: true }));
   pi.on("session_shutdown", () => {
-    for (const name of registeredMcp.splice(0)) pi.unregisterMcpServer(name);
+    unregister?.();
   });
 }

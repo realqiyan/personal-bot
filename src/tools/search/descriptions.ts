@@ -2,7 +2,7 @@ import { searchGroupLimits, threadLimits } from "../../model/search.js";
 
 /** Shared by command validation and the stdio bridge. */
 export const searchDescription =
-  "检索工作区文档和历史对话；无 query 时按时间浏览最近对话（scope=docs 浏览文档）。时间筛选只影响对话。";
+  "续做项目、查证以往决定时检索工作区文档和跨宿主历史对话。省略 query 浏览最近对话（scope=docs 浏览文档）。时间筛选只影响对话。用 workspace_thread 补读原文。";
 
 export const threadDescription =
   "回读一条对话分支。直接传入 workspace_search 返回的 read 对象，续读传上页的 next。";

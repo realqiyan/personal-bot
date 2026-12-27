@@ -13,7 +13,7 @@ export const piAcpHarness: AcpHarnessAdapter = {
   exactAnswer: true,
   nativeRootAgents: true,
   nativeWorkspaceSkills: true,
-  nativeWorkspaceMcp: true,
+  mountsPbotMcp: true,
   prepareLaunch(context) {
     const base = defaultPrepareLaunch(context);
     return {

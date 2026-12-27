@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { mcpWorkerToolNames } from "../../dist/model/acp.js";
+import { workspaceFeatures } from "../../dist/services/workspace/workspace-config.js";
 import { McpWorkerRuntime, nativePbotServer, parseWorkerCommand, runWorkerCommand } from "../../dist/extension/mcp/workers.js";
 import { McpClient } from "../helpers/mcp-client.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
@@ -234,7 +235,7 @@ test("a native chat command and its stdio mount resolve each other's workers in 
   const config = join(target, ".pbot/config.json");
   await writeFile(config, JSON.stringify({ enabled: true, features: { prompts: false }, acp: { local: { command: process.execPath, args: [program] } } }));
   const native = new McpWorkerRuntime(control, "native-session", "pi");
-  const mount = nativePbotServer(root, "pi", "native-session");
+  const mount = await nativePbotServer(root, "pi", "native-session", workspaceFeatures());
   const mcp = new McpClient(spawn(mount.command, mount.args, {
     cwd: root, env: { PATH: process.env.PATH, ...mount.env }, stdio: ["pipe", "pipe", "pipe"],
   }));
@@ -386,7 +387,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(tools.worker_discover.annotations.openWorldHint, true);
 
   assert.deepEqual(tools.shared_tool_discover.inputSchema.required, []);
-  assert.deepEqual(Object.keys(tools.shared_tool_discover.inputSchema.properties), ["server", "workspace"]);
+  assert.deepEqual(Object.keys(tools.shared_tool_discover.inputSchema.properties), ["server", "query", "tool", "offset", "limit", "workspace"]);
   assert.equal(tools.shared_tool_discover.annotations.readOnlyHint, true);
 
   assert.deepEqual(tools.shared_tool_call.inputSchema.required, ["server", "tool"]);

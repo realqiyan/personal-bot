@@ -6,24 +6,30 @@
 
 固定挂载使用宿主适配器提供的根目录或 `PBOT_WORKSPACE_ROOT`。依赖客户端提供根目录的挂载，在客户端声明 roots 能力并完成初始化后，每次列出或调用工具都会请求 `roots/list`。只有唯一的本地文件 URI 可以绑定。根目录变更通知会使未完成的根查询失效，并通知客户端重新发现工具。独立客户端可通过 `pbot mcp --standalone` 开启显式选择工作区的模式。
 
-[运行时](../../src/extension/mcp/runtime.ts) 在固定或动态绑定的根读取启用状态与功能开关。无法绑定或工作区未启用时返回空工具列表。独立模式公布可选工具，每次执行时校验选定的工作区。绑定模式下显式指定其他工作区时，协调者工作区和实际控制工作区均须允许该功能。Pi 和 dsh 设置 `PBOT_NATIVE_WORKSPACE_MCP`，仅隐藏由宿主直接挂载的共享服务桥接工具。搜索和委派工具由 `pbot` 统一提供，互相独立。[工作区配置](../guides/workspace-configuration.md)
+[运行时](../../src/extension/mcp/runtime.ts) 在绑定的根读取启用状态与功能开关。无法绑定或工作区未启用时返回空工具列表。独立模式公布可选工具，每次执行时校验选定的工作区。主会话显式指定其他工作区时，协调者工作区和实际控制工作区均须允许该功能。[工作区配置](../guides/workspace-configuration.md)
 
-| 工具 | 消费方与数据归属 |
-| --- | --- |
-| `worker_*` | `WorkerSessions` 将调用交给 `AgentService`，按控制工作区和协调者会话查找实例。Pi/dsh 将会话 ID 和控制目录同时传给聊天命令及 MCP 挂载。实例和任务输出由 worker 模块持久化。[worker 操作](../guides/cross-harness-workers.md) |
-| `shared_tool_discover`、`shared_tool_call` | 桥接层读取工作区所有的 `.pbot/mcp.json`，连接指定服务。下游工具的数据和副作用归下游服务。 |
-| `workspace_search`、`workspace_thread` | 统一搜索门面并行调度工作区文档检索（词法 + 可选内置向量 RRF 融合，默认附更新日期）与跨宿主消息归档检索（同分支上下文、省略区间及回读参数），与 CLI 共用分组预览和 `full` 完整结果。`workspace_thread` 随 `features.search` 启用，按真实分支时间线回读单场对话。[搜索与消息归档](../guides/messages.md) |
+[工具契约](../../src/extension/mcp/tool-contract.ts) 汇总三组能力，用各组的工具定义检查调用字段。`initialize` 的 `instructions` 在一行中概括当前启用的能力和工具名。[Codex 0.180.0 的延迟加载摘要](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/context/world_state/tools.rs#L30-L154) 只取服务说明首行，每个命名空间最多 250 个字符，所有命名空间共用 4 KiB。工具自身也说明适用场景和关键参数，供直接声明工具的宿主使用。
 
-[工具契约](../../src/extension/mcp/tool-contract.ts) 定义发现时公布的参数和运行时接受的字段。绑定模式下，主工作区与目标工作区都启用搜索时才可检索或回读对话。语义查询可访问外部嵌入服务，分支回读只访问本地归档。显式选择工作区时，搜索与回读的 `read` 和 `next` 携带解析后的 `workspace`，续读仍执行工作区开关校验。调用层将业务结果编码为 MCP 的文本内容；工具参数、配置、执行错误以及下游工具报告的失败通过 `isError: true` 返回。JSON 解析、无效 JSON-RPC 请求和不支持的协议方法通过 JSON-RPC 错误返回。
+| 能力和开关 | 对外工具 | 职责 |
+| --- | --- | --- |
+| [Worker](../../src/extension/mcp/worker-tools.ts) · `workers` | `worker_*` | `WorkerSessions` 将调用交给 `AgentService`，按控制工作区和协调者会话查找实例。Pi/dsh 将会话 ID 和控制目录同时传给聊天命令及 MCP 挂载。[worker 操作](../guides/cross-harness-workers.md) |
+| [Tools](../../src/extension/mcp/shared-tools.ts) · `mcp` | `shared_tool_discover`、`shared_tool_call` | 分层查询工作区共享服务，按服务名、工具名和参数调用。下游工具的数据和副作用归下游服务。 |
+| [Search](../../src/extension/mcp/search.ts) · `search` | `workspace_search`、`workspace_thread` | 统一检索工作区文档和跨宿主消息归档，与 CLI 共用分组预览和 `full` 完整结果。按真实分支时间线回读单场对话。[搜索与消息归档](../guides/messages.md) |
+
+`tools/list` 根据当前工作区与调用身份返回各组的工具定义。语义查询可访问外部嵌入服务，分支回读只访问本地归档。显式选择工作区时，搜索与回读的 `read` 和 `next` 携带解析后的 `workspace`，续读仍执行工作区开关校验。工具参数、配置、执行错误以及下游工具报告的失败通过 `isError: true` 返回。JSON 解析、无效 JSON-RPC 请求和不支持的协议方法通过 JSON-RPC 错误返回。
 
 ## 下游服务与连接归属
 
-[桥接层](../../src/extension/mcp/bridge.ts) 负责创建和释放连接。列服务只读取清单。指定服务名后，桥接层按配置展开环境变量，完成握手并读取各页工具和服务说明。调用结果包含服务名、工具名、`content`、`isError` 以及下游提供的 `structuredContent`。
+[桥接层](../../src/extension/mcp/bridge.ts) 持有下游连接。列服务时只读 `.pbot/mcp.json`，展示服务名、简介、传输方式与状态。指定服务后才展开环境变量、握手并发起请求。已知用法的调用直接发送 `tools/call`，返回服务名、工具名、`content`、`isError` 以及下游提供的 `structuredContent`。
 
-- **stdio** 按服务配置启动子进程，以独立序号匹配响应，处理下游 ping。子进程退出时结束所有挂起的调用。
+[工具目录](../../src/extension/mcp/catalog.ts) 逐页读取下游 `tools/list`，按权限和关键词筛选后分页。列表只返回名称和简介，读到下一条匹配项即可返回 `nextOffset`。精确查询找到指定工具便返回其完整定义。服务配置和工具定义分别在读取配置与下游响应时校验。[调用契约](../guides/capabilities.md#工作区共享-mcp-工具)
+
+受派助手的挂载仅提供 Tools，执行入口拒绝其他组和显式 `workspace`。桥接层每次读取服务项的 `workerTools`，在连接前检查指定工具的权限，列工具时也应用同一白名单。受限列表省略可能提及其他工具的下游服务指令。[ACP 成员挂载](acp.md#受派助手的共享工具)
+
+- **stdio** 以基础系统环境和该服务显式声明的 `env` 启动子进程，避免共享挂载中的其他服务凭据随环境传入。以独立序号匹配响应，处理下游 ping。子进程退出时结束所有挂起的调用。
 - **Streamable HTTP** 通过 POST 发送 JSON-RPC，读取 JSON 或 SSE 事件。在请求流中处理下游 ping，并在收到匹配的结果后结束该次读取。服务发放的会话 ID 随后续请求发送。会话返回 404 后，本次调用报告失败，下次调用建立新会话。对有副作用的工具是否重试由调用方决定。
-- 相同工作区、服务名和解析后配置共享握手与连接。并发调用各自持有连接至完成。配置变更时，新调用建立新连接，旧调用在原连接上完成。发现操作回收已删除或停用的服务。
+- 相同工作区、服务名和解析后配置共享握手与连接。并发调用各自持有连接至完成。配置变化时，新调用建立新连接，旧调用在原连接上完成。发现和调用都会回收已删除、停用或当前身份无法访问的服务。
 - 请求取消结束相应的下游等待。worker 已收到的消息由 worker 生命周期管理。正常输入结束时，stdio 服务允许有限时长的调用完成，并结束默认的无期限 worker 等待。输入中断或服务关闭时回收下游 stdio 子进程，并尝试以 HTTP DELETE 关闭下游 HTTP 会话。
 - 独立 stdio 服务退出时清理自己会话的 worker。Pi/dsh 的 stdio 挂载借用宿主会话，挂载断开后实例可供宿主继续使用。原生主会话最终退出时负责回收所属 worker。[ACP 实例所有权](acp.md#实例所有权和持久化)
 
-Pi 和 dsh 的主会话与受管 ACP 成员由宿主原生挂载共享服务。Pi 的两个入口共用 [MCP 配置转换](../../src/integrations/hosts/pi/mcp.ts)，HTTP 和 stdio 均沿用 Pi 默认的 `codemode`。主会话单独以 `direct` 注册 `pbot`。其他 ACP worker 按对端支持的传输接收 `mcpServers`。[共享工具的使用入口](../guides/capabilities.md)
+宿主原生配置的 MCP 独立于工作区共享清单。Pi、dsh 的主会话和各插件宿主通过同一组 `shared_tool_*` 入口访问工作区工具。[宿主接入](extensibility.md)

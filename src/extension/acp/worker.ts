@@ -8,11 +8,10 @@ import { AgentRun } from "../../services/agents/agent-run.js";
 import { openAcp } from "../../integrations/acp/connection.js";
 import { withAcpCli } from "../../integrations/acp/cli.js";
 import { acpContent } from "../../integrations/acp/input.js";
-import { toAcpMcpServers } from "../../integrations/acp/mcp.js";
+import { workerPbotServer } from "../mcp/mount.js";
 import { resolveAcpHarness } from "../../integrations/acp/registry.js";
 import { loadWorkspaceContext } from "../../integrations/agent-resources.js";
 import { readWorkspaceConfig, requireWorkspaceWorkers, workspaceFeatures } from "../../services/workspace/workspace-config.js";
-import { readWorkspaceMcpConfig, resolveWorkspaceMcpServers } from "../../services/workspace/workspace-mcp.js";
 import { discoverManagedWorkspaceSkills, discoverWorkspaceSkills } from "../../services/workspace/workspace-skills.js";
 import { object } from "../../common/json.js";
 import { resourceRoot } from "../../common/paths.js";
@@ -112,6 +111,7 @@ async function runWorker(args: string[]) {
     const baseEnv: NodeJS.ProcessEnv = {
       ...process.env,
       PBOT_SUBAGENT_RUN_ID: id!,
+      PBOT_WORKSPACE_ROOT: d.workspace,
       PBOT_SUBAGENT_DIR: directory!,
       PBOT_SUBAGENT_GENERATION: generation!,
       ...(validating ? { PBOT_ACP_VALIDATE: "1" } : {}),
@@ -140,14 +140,9 @@ async function runWorker(args: string[]) {
       }
     }
 
-    let mcpServers: ReturnType<typeof toAcpMcpServers> | undefined;
-    if (features.mcp && !harness.nativeWorkspaceMcp && !validating) {
-      const mcpConfig = await readWorkspaceMcpConfig(d.workspace);
-      if (mcpConfig.present) {
-        const resolved = resolveWorkspaceMcpServers(d.workspace, mcpConfig, prepared.env);
-        if (resolved.length) mcpServers = toAcpMcpServers(resolved);
-      }
-    }
+    const mcpServer = features.mcp && !harness.mountsPbotMcp && !validating
+      ? await workerPbotServer(d.workspace, id!, prepared.env)
+      : undefined;
 
     // Only publish selection after requested model/thinking options are applied so callers can detect startup readiness.
     let configured = false;
@@ -201,7 +196,7 @@ async function runWorker(args: string[]) {
       ...(prompt ? { systemPrompt: prompt } : {}),
       ...(prepared.sessionMeta ? { sessionMeta: prepared.sessionMeta } : {}),
       ...(prepared.defaultThinking ? { defaultThinking: prepared.defaultThinking } : {}),
-      ...(mcpServers ? { mcpServers } : {}),
+      ...(mcpServer ? { mcpServer } : {}),
     });
 
     try {

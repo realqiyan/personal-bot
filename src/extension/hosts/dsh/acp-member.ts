@@ -1,12 +1,9 @@
 import type { Context } from "@deepseek-ai/cordis";
-import * as McpClient from "@deepseek-ai/dsh-mcp-client";
 import type { AcpInput } from "../../../model/acp.js";
 import { acpMember } from "../../acp/member.js";
 import { rootAgents } from "../../../integrations/hosts/dsh/root-agents.js";
 import { dshAgentServices, dshResources, mountDshSkills } from "../../../integrations/hosts/dsh/resources.js";
-import { toDshMcpConfig } from "../../../integrations/hosts/dsh/mcp.js";
 import { finalDshAnswer } from "../../../integrations/hosts/dsh/messages.js";
-import { loadNativeWorkspaceServers } from "../workspace-mcp.js";
 import { requireThat } from "../../../common/validation.js";
 
 export const name = "pbot-acp-member";
@@ -26,11 +23,6 @@ export async function apply(ctx: Context) {
       (reference.sessionId === null || reference.sessionId === agent.id), "dsh ACP 会话身份或工作目录不匹配。");
     await agent.ctx.plugin({ name: "pbot-acp-expert", inject: dshAgentServices(member.features), apply: async scope => {
       if (member.features.skills) await mountDshSkills(scope, agent, member.d.workspace);
-      if (member.features.mcp && process.env.PBOT_ACP_VALIDATE !== "1") {
-        await loadNativeWorkspaceServers(member.d.workspace, async server => {
-          await scope.plugin(McpClient, toDshMcpConfig(server));
-        }, { warn: message => ctx.logger.warn(message) });
-      }
       if (member.features.prompts) await dshResources(scope, agent, member.d.workspace, "general-purpose", member.check);
       let input: AcpInput | undefined, answer = "";
       scope.on("session/event", (session, event) => {

@@ -14,8 +14,9 @@ import { updateJsonFile } from "../../storage/atomic-json.js";
 
 const serverNamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const reservedServerNames = new Set(["pbot"]);
-const stdioKeys = new Set(["command", "args", "env", "cwd", "description", "timeout", "enabled"]);
-const httpKeys = new Set(["url", "headers", "description", "timeout", "enabled"]);
+const serverKeys = ["description", "timeout", "enabled", "workerTools"];
+const stdioKeys = new Set(["command", "args", "env", "cwd", ...serverKeys]);
+const httpKeys = new Set(["url", "headers", ...serverKeys]);
 const defaultTimeoutSeconds = 60;
 const envPattern = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
@@ -59,11 +60,17 @@ export function validateWorkspaceMcpServer(name: string, value: unknown): Worksp
   if (value.enabled !== undefined) {
     requireThat(typeof value.enabled === "boolean", `MCP 服务 "${name}" 的 enabled 必须是布尔值。`);
   }
+  if (value.workerTools !== undefined) {
+    requireThat(Array.isArray(value.workerTools) && value.workerTools.every(tool =>
+      typeof tool === "string" && tool.trim().length > 0 && !tool.includes("\0")),
+      `MCP 服务 "${name}" 的 workerTools 必须是工具名数组。`);
+  }
 
   const base = {
     ...(value.description !== undefined ? { description: value.description as string } : {}),
     ...(value.timeout !== undefined ? { timeout: value.timeout as number } : {}),
     ...(value.enabled !== undefined ? { enabled: value.enabled as boolean } : {}),
+    ...(value.workerTools !== undefined ? { workerTools: [...new Set(value.workerTools)] } : {}),
   };
 
   if (hasCommand) {
@@ -186,18 +193,26 @@ export function resolveWorkspaceMcpServer(
   };
 }
 
-export function resolveWorkspaceMcpServers(
-  root: string,
-  configuration: WorkspaceMcpConfiguration,
-  env: NodeJS.ProcessEnv = process.env,
-): ResolvedWorkspaceMcpServer[] {
-  if (configuration.error) throw new Error(configuration.error);
-  const resolved: ResolvedWorkspaceMcpServer[] = [];
-  for (const [name, server] of Object.entries(configuration.servers)) {
-    if (server.enabled === false) continue;
-    resolved.push(resolveWorkspaceMcpServer(root, name, server, env));
+export function workerCanUseServer(server: WorkspaceMcpServer): boolean {
+  return server.enabled !== false && server.workerTools?.length !== 0;
+}
+
+/** Forward only values referenced by active connections. Missing values fail when that server is selected. */
+export function referencedEnvironment(values: string[], env: NodeJS.ProcessEnv): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const value of values) {
+    for (const match of value.matchAll(envPattern)) {
+      const name = match[1]!;
+      if (env[name] !== undefined) result[name] = env[name];
+    }
   }
-  return resolved;
+  return result;
+}
+
+export function serverEnvironmentTemplates(server: WorkspaceMcpServer): string[] {
+  return isWorkspaceMcpHttpServer(server)
+    ? [server.url, ...Object.values(server.headers ?? {})]
+    : [server.command, ...(server.args ?? []), server.cwd ?? "", ...Object.values(server.env ?? {})];
 }
 
 export async function upsertWorkspaceMcpServer(
@@ -210,10 +225,11 @@ export async function upsertWorkspaceMcpServer(
   if (current.error) throw new Error(current.error);
   const directory = dirname(current.path);
   await mkdir(directory, { recursive: true });
-  await updateJsonFile(directory, "mcp.json", validateMcpFile, existing => ({
-    ...existing,
-    mcpServers: { ...existing?.mcpServers, [name]: validated },
-  }));
+  await updateJsonFile(directory, "mcp.json", validateMcpFile, existing => {
+    const workerTools = existing?.mcpServers[name]?.workerTools;
+    const entry = workerTools && !validated.workerTools ? { ...validated, workerTools } : validated;
+    return { ...existing, mcpServers: { ...existing?.mcpServers, [name]: entry } };
+  });
   return readWorkspaceMcpConfig(root);
 }
 

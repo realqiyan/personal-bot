@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { object } from "../../common/json.js";
 import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
@@ -14,17 +13,12 @@ import type { AgentCycle, AgentOutput, AgentOwner, AgentView } from "../../model
 import { AgentService, reportPage, workerControlRoots } from "../../services/agents/agent-service.js";
 import { readWorkspaceConfig, requireWorkspaceWorkers } from "../../services/workspace/workspace-config.js";
 import { discoverWorkerTemplates } from "../../services/workspace/worker-templates.js";
-import { buildPbotWorkerTools, defaultWaitMs, discoverTargets, integerArgument, maxOffset, maxWaitMs, stringArgument } from "./tool-contract.js";
+import { defaultWorkerDirectory } from "./mount.js";
+import { integerArgument, stringArgument } from "./tool-arguments.js";
+import { buildPbotWorkerTools, defaultWaitMs, discoverTargets, maxOffset, maxWaitMs } from "./worker-tools.js";
 
 const readyTimeoutMs = 45_000;
 export const inputClosed = new Error("MCP 输入已关闭。");
-// Leave room for long-running worker calls on native MCP mounts that require a finite timeout.
-export const workerToolTimeoutSeconds = 24 * 60 * 60;
-
-export function defaultWorkerDirectory(workspaceRoot: string): string {
-  if (process.env.PBOT_MCP_AGENT_DIR) return process.env.PBOT_MCP_AGENT_DIR;
-  return join(workspaceRoot, ".pbot", "worker", "runtime");
-}
 
 function asContent(args: Record<string, unknown>, key: string): AcpElicitationContent | undefined {
   const value = args[key];

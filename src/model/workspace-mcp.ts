@@ -4,10 +4,19 @@ export const workspaceMcpToolNames = [
 ] as const;
 export type WorkspaceMcpToolName = typeof workspaceMcpToolNames[number];
 
+/** Launch parameters shared by native mounts and the ACP stdio transport. */
+export interface PbotServer {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
 export interface WorkspaceMcpServerBase {
   description?: string;
   timeout?: number;
   enabled?: boolean;
+  /** Exact downstream names permitted to ACP workers. An empty list hides the server. */
+  workerTools?: string[];
 }
 
 export interface WorkspaceMcpStdioServer extends WorkspaceMcpServerBase {

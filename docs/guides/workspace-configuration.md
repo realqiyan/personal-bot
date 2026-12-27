@@ -77,7 +77,7 @@ pbot update [--workspace <目录>]
 | `enabled: true` | 启用工作区，各模块开关省略时默认为 `true` |
 | `features.prompts: false` | 关闭工作区提示词与角色上下文注入 |
 | `features.skills: false` | 关闭 Personal Bot 的工作区与内置方法索引及 Pi/dsh 技能注册。插件宿主仍可显示原生入口 |
-| `features.mcp: false` | 关闭 `.pbot/mcp.json` 统一 MCP 挂载、`shared_tool_*` 桥接与 ACP `mcpServers` 透传 |
+| `features.mcp: false` | 关闭主会话和受派助手的共享工具发现与调用。搜索和委派由各自的开关控制 |
 | `features.workers: false` | 关闭跨宿主委派工具、聊天命令执行和角色中的成员模板 |
 | `features.messages: false` | 停止自动归档新消息。已有对话仍可检索、回读和建库 |
 | `features.search: false` | 关闭搜索、回读、手动建库和启动刷新，保留消息采集、状态查询、索引清理和迁移 |
@@ -99,7 +99,8 @@ pbot update [--workspace <目录>]
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
       "cwd": ".",
-      "description": "工作区文件访问"
+      "description": "工作区文件访问",
+      "workerTools": ["list_directory", "read_text_file"]
     },
     "internal-api": {
       "url": "https://mcp.example.com/mcp",
@@ -112,11 +113,13 @@ pbot update [--workspace <目录>]
 
 `pbot mcp list` 读取配置。`add` 与 `remove` 使用短时目录锁 `.pbot/mcp.json.lock` 串行更新服务项。若进程异常退出并遗留锁，先确认操作该文件的命令都已结束，再用 `rmdir .pbot/mcp.json.lock` 清理空锁目录。
 
-启用 `features.mcp` 后（默认开启），各宿主按以下方式使用共享服务。
+启用 `features.mcp` 后，各宿主通过 `pbot` 的 `shared_tool_discover` 和 `shared_tool_call` 访问共享服务。服务在选定后才连接，已知参数时可以直接调用。[发现、分页和调用示例](capabilities.md#工作区共享-mcp-工具)
 
-- Pi 与 dsh 原生挂载 `.pbot/mcp.json` 中的服务。Pi 的共享工具默认通过 `codemode` 调用。[各宿主的工具入口](capabilities.md#工作区共享-mcp-工具)
-- Claude Code、Antigravity、Codex、Qoder CLI 和其他独立 MCP 客户端可用 `shared_tool_discover` 列出服务。传入 `server` 会返回该服务提供的使用说明和工具定义。`shared_tool_call` 调用所选工具，并将下游工具报告的错误标为 `isError: true`。修改服务配置后，下次调用即生效。
-- ACP worker 通过 `mcpServers` 获得工作区服务，Pi 和 dsh 受管成员使用原生挂载。
+每项服务可用 `workerTools` 限定受派助手的权限。省略时允许该服务的全部工具，空数组仅允许主会话使用该服务。数组中的名称要与下游工具原名精确匹配。上例允许受派助手列目录和读文本。主会话仍可使用该服务的其他工具。`pbot mcp add` 替换同名服务时保留现有白名单，调整或取消限制请直接编辑该字段。此限制适用于 `pbot` 的共享工具调用，宿主上的其他执行权限由宿主和服务端管理。
+
+stdio 子进程继承路径、用户目录、语言和临时目录等基础环境。工具需要的其他变量请在该服务的 `env` 中明确转发。例如 `"env": {"API_KEY": "${INTERNAL_MCP_TOKEN}"}` 会把宿主变量的值传给这个进程的 `API_KEY`。HTTP 服务使用各自的 `headers`。
+
+服务清单和白名单在下一次发现或调用时生效。引入新的环境变量时，确保启动宿主的环境已包含该变量，重新加载挂载。Pi 可执行 `/reload`，dsh 可打开新会话，Codex 还需[按名称转发变量](../hosts/codex-qoder.md#codex-转发工作区-mcp-所需的环境变量)。首次给受派助手启用共享服务时，新建或恢复助手会话。
 
 ## ACP Harness 配置（`acp`）
 

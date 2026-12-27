@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { host } from "../helpers/pi-host.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
@@ -10,15 +10,28 @@ import { MessageFiles } from "../../dist/storage/message-files.js";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { resourceRoot } from "../../dist/common/paths.js";
 import { buildSystemPrompt } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
-import { getMcpToolExposure } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/mcp-servers.js";
-import { toPiMcpConfig } from "../../dist/integrations/hosts/pi/mcp.js";
-import { resolveWorkspaceMcpServer } from "../../dist/services/workspace/workspace-mcp.js";
 
-test("Pi exposes workspace HTTP and stdio tools through codemode", () => {
-  for (const config of [{ url: "https://example.org/mcp" }, { command: process.execPath }]) {
-    const server = resolveWorkspaceMcpServer(process.cwd(), "local", config);
-    assert.equal(getMcpToolExposure(toPiMcpConfig(server), "lookup"), "codemode", server.transport);
-  }
+test("Pi declares only pbot for workspace servers and connects to the selected tool on demand", async t => {
+  const { root, session, api } = await host(t, { prepare: async root => {
+    const docs = join(root, "docs");
+    await mkdir(join(docs, ".pbot"), { recursive: true });
+    await writeFile(join(docs, ".pbot/config.json"), '{"enabled":true,"features":{"mcp":false,"workers":false}}');
+    await writeFile(join(root, ".pbot/config.json"), '{"enabled":true,"features":{"search":false,"workers":false}}');
+    await writeFile(join(root, ".pbot/mcp.json"), JSON.stringify({ mcpServers: {
+      docs: { command: process.execPath, args: [resolve("lib/extension/mcp.js")], env: { PBOT_WORKSPACE_ROOT: docs } },
+      http: { url: "${PBOT_TEST_ABSENT_URL}", description: "remote" },
+    } }));
+  } });
+  await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: root });
+  assert.deepEqual(api.getMcpServers().map(server => server.name), ["pbot"]);
+  const tools = session.agent.state.tools.filter(tool => tool.name.startsWith("mcp__"));
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ["mcp__pbot__shared_tool_call", "mcp__pbot__shared_tool_discover"]);
+  const [discover, call] = ["discover", "call"].map(action => tools.find(tool => tool.name.endsWith("_" + action)));
+  const list = JSON.parse((await discover.execute("servers", {})).content[0].text);
+  assert.deepEqual(list.servers.map(item => item.name), ["docs", "http"]);
+  const reply = await call.execute("search", { server: "docs", tool: "workspace_search", arguments: { exact: true, query: "probe" } });
+  assert.equal(JSON.parse(JSON.parse(reply.content[0].text).content[0].text).docs.total, 0);
+  assert.equal((await discover.execute("missing", { server: "http" })).isError, true);
 });
 
 test("Pi without Personal Bot configured does not activate from AGENTS.md or legacy files", async t => {
@@ -186,20 +199,25 @@ test("workspace shutdown invalidates previously acquired tools and unregisters M
   assert.equal(api.getMcpServers().some(server => server.name === "pbot"), false);
 });
 
-test("Pi mounts one pbot server for search or workers independently of message capture", async t => {
+test("Pi mounts one pbot server for any active tool group independently of message capture", async t => {
   const pi = await host(t, { workspaceEnabled: false });
   const { root, session } = pi;
   await mkdir(join(root, ".pbot"));
-  for (const [workers, search, messages] of [[false, true, false], [true, false, true], [false, false, true]]) {
+  for (const [workers, search, messages, mcp] of [
+    [false, true, false, false], [true, false, true, false], [false, false, false, true],
+    [true, true, true, true], [false, false, true, false],
+  ]) {
     await writeFile(join(root, ".pbot/config.json"), JSON.stringify({
-      enabled: true, features: { workers, search, messages, mcp: false },
+      enabled: true, features: { workers, search, messages, mcp },
     }));
     await session.reload();
     await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: root });
     const names = session.getCallableToolNames();
     const declared = session.agent.state.tools.map(tool => tool.name);
     assert.deepEqual(declared.filter(name => name.startsWith("mcp__pbot__")).sort(), names.filter(name => name.startsWith("mcp__pbot__")).sort());
-    assert.equal(pi.api.getMcpServers().filter(server => server.name === "pbot").length, Number(workers || search));
+    assert.equal(pi.api.getMcpServers().filter(server => server.name === "pbot").length, Number(workers || search || mcp));
+    assert.equal(names.includes("mcp__pbot__shared_tool_discover"), mcp);
+    assert.equal(names.includes("mcp__pbot__shared_tool_call"), mcp);
     assert.equal(names.includes("mcp__pbot__workspace_search"), search);
     assert.equal(names.includes("mcp__pbot__workspace_thread"), search);
     assert.equal(names.includes("mcp__pbot__worker_discover"), workers);

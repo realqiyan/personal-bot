@@ -16,6 +16,12 @@
 
 只有 `worker_discover` 的 `backends` 查询会读取 CLI 版本。Node 脚本与 npm 包的 `bin` 入口匹配时读取该包版本。需要执行 `--version` 时，pbot 独立地从宿主环境和默认适配器定位 CLI，核对路径一致且在工作区之外，再用受限环境查询。工作区单独指定的程序不会因版本查询而执行。自带程序的路径由适配器按其安装布局定位，仅供诊断。诊断失败不改变启动选择。[使用说明](../guides/workspace-configuration.md#选择目标-cli)
 
+## 受派助手的共享工具
+
+[ACP worker](../../src/extension/acp/worker.ts) 根据执行工作区的 `features.mcp` 和共享服务清单准备工具。验证启动、工作区未启用或助手没有可用服务时，跳过挂载。标准 ACP 对端在新建、恢复或加载会话时通过 `mcpServers` 收到一个 `pbot` stdio 入口。该入口在本地连接下游 stdio 和 Streamable HTTP 服务。对端只需要支持 stdio。
+
+由成员扩展负责挂载的适配器声明 `mountsPbotMcp`，避免在 ACP 会话重复注册。Pi 通过[成员入口](../../src/extension/hosts/pi/acp-member.ts)注册，dsh 使用标准 ACP 挂载。两种路径共用[挂载参数](../../src/extension/mcp/mount.ts)，以 `PBOT_SUBAGENT_RUN_ID` 标识助手、`PBOT_WORKSPACE_ROOT` 绑定执行目录。工具白名单由 [MCP 桥接层](mcp.md#下游服务与连接归属)按请求执行，独立于 ACP 权限请求的 `permission` 策略。
+
 ## 实例所有权和持久化
 
 | 标识或文件 | 用途 |

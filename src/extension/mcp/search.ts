@@ -1,8 +1,135 @@
-import { isMessageIdentifier, isOneOf, requireThat } from "../../common/validation.js";
+import { isMessageIdentifier, isOneOf, messageIdentifierPattern, requireThat } from "../../common/validation.js";
 import { searchGroupLimits, searchScopes, threadLimits, threadViews } from "../../model/search.js";
 import { readWorkspaceThread } from "../../services/search/conversation-thread.js";
 import { executeSearch } from "../../tools/search/actions.js";
-import { booleanArgument, integerArgument, stringArgument } from "./tool-contract.js";
+import { searchDescription, searchFields, threadDescription, threadFields } from "../../tools/search/descriptions.js";
+import { booleanArgument, integerArgument, stringArgument, workspaceProperty } from "./tool-arguments.js";
+
+export const searchSummary = "Search 用 workspace_search 查文档和历史对话，workspace_thread 回读分支。";
+
+export function buildSearchMcpTools(workspaceBound = false) {
+  const workspace = workspaceProperty(workspaceBound);
+  const searchTool = {
+    name: "workspace_search" as const,
+    description: searchDescription,
+    annotations: {
+      title: "Search Workspace Docs & Conversations",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [],
+      properties: {
+        query: {
+          type: "string",
+          description: searchFields.query,
+        },
+        scope: {
+          type: "string",
+          enum: [...searchScopes],
+          description: searchFields.scope,
+        },
+        from: {
+          type: "string",
+          description: searchFields.from,
+        },
+        to: {
+          type: "string",
+          description: searchFields.to,
+        },
+        pathPrefix: {
+          type: "string",
+          description: searchFields.pathPrefix,
+        },
+        host: {
+          type: "string",
+          pattern: messageIdentifierPattern.source,
+          description: searchFields.host,
+        },
+        full: { type: "boolean", description: searchFields.full },
+        exact: {
+          type: "boolean",
+          description: searchFields.exact,
+        },
+        sessionOffset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: searchFields.sessionOffset },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: searchGroupLimits.max,
+          description: searchFields.limit,
+        },
+        workspace,
+      },
+    },
+  };
+  const threadTool = {
+    name: "workspace_thread" as const,
+    description: threadDescription,
+    annotations: {
+      title: "Read Conversation Branch Thread",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["id"],
+      properties: {
+        id: {
+          type: "string",
+          minLength: 1,
+          description: threadFields.id,
+        },
+        from: { type: "string", description: threadFields.from },
+        to: { type: "string", description: threadFields.to },
+        view: {
+          type: "string",
+          enum: [...threadViews],
+          description: threadFields.view,
+        },
+        branch: {
+          type: "integer",
+          minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: threadFields.branch,
+        },
+        before: {
+          type: "integer",
+          minimum: 0,
+          maximum: threadLimits.maxBefore,
+          description: threadFields.before,
+        },
+        after: {
+          type: "integer",
+          minimum: 0,
+          maximum: threadLimits.maxAfter,
+          description: threadFields.after,
+        },
+        expectedTurnId: { type: "string", minLength: 1, description: threadFields.expectedTurnId },
+        fromTurn: {
+          type: "integer",
+          minimum: 1,
+          maximum: Number.MAX_SAFE_INTEGER,
+          description: threadFields.fromTurn,
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: threadLimits.maxTurns,
+          description: threadFields.limit,
+        },
+        workspace,
+      },
+    },
+  };
+  return [searchTool, threadTool];
+}
 
 function optionalTrimmedString(args: Record<string, unknown>, key: string): string | undefined {
   const value = args[key];

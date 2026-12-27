@@ -7,7 +7,6 @@ import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { packageVersion } from "../../common/version.js";
 import type {
-  WorkspaceMcpConfiguration,
   ResolvedWorkspaceMcpHttpServer,
   ResolvedWorkspaceMcpServer,
   ResolvedWorkspaceMcpStdioServer,
@@ -15,8 +14,9 @@ import type {
 import {
   readWorkspaceMcpConfig,
   resolveWorkspaceMcpServer,
-  resolveWorkspaceMcpServers,
+  workerCanUseServer,
 } from "../../services/workspace/workspace-mcp.js";
+import { brief, catalogPage, downstreamTools, toolSummaries, type DiscoveryOptions } from "./catalog.js";
 
 const protocolVersion = "2025-03-26";
 const maxStderrBytes = 4096;
@@ -74,6 +74,21 @@ function rpcError(server: string, method: string, error: { code?: number; messag
   return new Error(`MCP 服务 "${server}" 调用 ${method} 失败：${error.message ?? "未知错误"}${detail}`);
 }
 
+// A bridge holds credentials for multiple services. Add only this service's env to the base process environment.
+function stdioEnvironment(overrides: Record<string, string>): Record<string, string> {
+  const names = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP"];
+  if (process.platform === "win32") {
+    names.push("APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT",
+      "USERNAME", "USERPROFILE", "PROGRAMFILES", "PROCESSOR_ARCHITECTURE");
+  }
+  const env: Record<string, string> = {};
+  for (const name of names) {
+    const value = process.env[name];
+    if (value !== undefined && !value.startsWith("()")) env[name] = value;
+  }
+  return { ...env, ...overrides };
+}
+
 class StdioMcpClient implements DownstreamClient {
   readonly fingerprint: string;
   readonly #server: ResolvedWorkspaceMcpStdioServer;
@@ -91,7 +106,7 @@ class StdioMcpClient implements DownstreamClient {
     this.fingerprint = fingerprint;
     this.#child = spawn(server.command, server.args, {
       cwd: server.cwd,
-      env: { ...process.env, ...server.env },
+      env: stdioEnvironment(server.env),
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.#exited = new Promise(resolveExit => this.#child.once("close", () => resolveExit()));
@@ -306,13 +321,6 @@ class HttpMcpClient implements DownstreamClient {
   }
 }
 
-function configuredServer(root: string, configuration: WorkspaceMcpConfiguration, serverName: string) {
-  const raw = Object.hasOwn(configuration.servers, serverName) ? configuration.servers[serverName] : undefined;
-  requireThat(raw, `工作区未注册名为 "${serverName}" 的 MCP 服务（已注册：${Object.keys(configuration.servers).join(", ") || "无"}）。`);
-  requireThat(raw.enabled !== false, `工作区 MCP 服务 "${serverName}" 当前已停用（enabled: false）。`);
-  return resolveWorkspaceMcpServer(root, serverName, raw);
-}
-
 interface Connection {
   key: string;
   client: DownstreamClient;
@@ -325,6 +333,8 @@ interface Connection {
 export class WorkspaceMcpBridge {
   readonly #connections = new Set<Connection>();
   #closing: Promise<void> | undefined;
+
+  constructor(private readonly worker = false) {}
 
   #close(connection: Connection): Promise<void> {
     return connection.closing ??= connection.client.close()
@@ -381,61 +391,58 @@ export class WorkspaceMcpBridge {
       .map(entry => this.#retire(entry)));
   }
 
-  async discover(root: string, serverName?: string, signal?: AbortSignal) {
+  async #servers(root: string) {
     requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
     const configuration = await readWorkspaceMcpConfig(root);
     if (configuration.error) throw new Error(configuration.error);
-    const enabledNames = new Set(
-      Object.entries(configuration.servers)
-        .filter(([, entry]) => entry.enabled !== false)
-        .map(([name]) => name),
-    );
-    await this.#pruneRemoved(root, enabledNames);
+    const entries = Object.entries(configuration.servers).filter(([, server]) => !this.worker || workerCanUseServer(server));
+    await this.#pruneRemoved(root, new Set(entries.filter(([, server]) => server.enabled !== false).map(([name]) => name)));
+    return new Map(entries);
+  }
 
-    signal?.throwIfAborted();
-    if (!serverName) {
-      const servers = Object.entries(configuration.servers).map(([name, entry]) => ({
+  async #select(root: string, name: string, tool?: string) {
+    const server = (await this.#servers(root)).get(name);
+    requireThat(server, `工作区没有可用的 MCP 服务 "${name}"。`);
+    requireThat(server.enabled !== false, `工作区 MCP 服务 "${name}" 当前已停用。`);
+    const allowed = this.worker ? server.workerTools : undefined;
+    requireThat(tool === undefined || !allowed || allowed.includes(tool), `助手无权使用工具 ${name}/${tool}。`);
+    return { resolved: resolveWorkspaceMcpServer(root, name, server), allowed };
+  }
+
+  async discover(root: string, options: DiscoveryOptions = {}, signal?: AbortSignal) {
+    const { server, tool } = options;
+    if (!server) {
+      const entries = await this.#servers(root);
+      signal?.throwIfAborted();
+      const servers = [...entries].map(([name, entry]) => ({
         name,
         transport: "url" in entry ? "http" : "stdio",
         enabled: entry.enabled !== false,
         ...(entry.description ? { description: entry.description } : {}),
-        ...(entry.timeout ? { timeout: entry.timeout } : {}),
-        ...("url" in entry ? { url: entry.url } : { command: entry.command, args: entry.args ?? [] }),
       }));
-      return {
-        workspace: root,
-        configPath: configuration.path,
-        servers,
-      };
+      const { items, ...page } = await catalogPage(servers, options);
+      return { workspace: root, servers: items, ...page };
     }
 
-    const resolved = configuredServer(root, configuration, serverName);
+    const { resolved, allowed } = await this.#select(root, server, tool);
     return this.#withClient(root, resolved, signal, async (client, instructions) => {
-      const tools: unknown[] = [];
-      let cursor: string | undefined;
-      for (;;) {
-        const page = await client.request("tools/list", cursor ? { cursor } : {}, signal);
-        if (object(page) && Array.isArray(page.tools)) tools.push(...page.tools);
-        const next = object(page) && typeof page.nextCursor === "string" && page.nextCursor ? page.nextCursor : undefined;
-        if (!next) break;
-        cursor = next;
-      }
-      return {
-        workspace: root,
-        server: resolved.name,
-        transport: resolved.transport,
-        ...(resolved.description ? { description: resolved.description } : {}),
-        ...(instructions ? { instructions } : {}),
-        tools,
+      const tools = downstreamTools(params => client.request("tools/list", params, signal), allowed);
+      const info = {
+        workspace: root, server, transport: resolved.transport,
+        ...(resolved.description ? { description: brief(resolved.description) } : {}),
+        ...(instructions && !allowed ? { instructions: tool ? instructions : brief(instructions) } : {}),
       };
+      if (tool) {
+        for await (const entry of tools) if (entry.name === tool) return { ...info, tool: entry };
+        throw new Error(`MCP 服务 "${server}" 未提供工具 "${tool}"。`);
+      }
+      const { items, ...page } = await catalogPage(toolSummaries(tools), options);
+      return { ...info, tools: items, ...page };
     });
   }
 
   async call(root: string, serverName: string, toolName: string, args: Record<string, unknown> = {}, signal?: AbortSignal) {
-    requireThat(!this.#closing, "Workspace MCP 桥接已关闭。");
-    const configuration = await readWorkspaceMcpConfig(root);
-    if (configuration.error) throw new Error(configuration.error);
-    const resolved = configuredServer(root, configuration, serverName);
+    const { resolved } = await this.#select(root, serverName, toolName);
     const result = await this.#withClient(root, resolved, signal, client =>
       client.request("tools/call", { name: toolName, arguments: args }, signal));
     if (object(result)) {
@@ -459,5 +466,3 @@ export class WorkspaceMcpBridge {
     return this.#closing ??= Promise.allSettled([...this.#connections].map(entry => this.#close(entry))).then(() => {});
   }
 }
-
-export { resolveWorkspaceMcpServers };

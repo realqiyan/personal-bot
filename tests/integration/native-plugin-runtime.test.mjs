@@ -82,6 +82,8 @@ test("Codex app-server exposes plugin MCP, native skills and trusted SessionStar
   fixture.run("codex", ["plugin", "add", "personal-bot@personal-bot"]);
   const config = join(fixture.env.CODEX_HOME, "config.toml");
   await appendFile(config, "\n[projects." + JSON.stringify(fixture.cwd) + ']\ntrust_level = "trusted"\n');
+  // Check discovery before SessionStart hooks can contribute tool names.
+  const modelInput = fixture.run("codex", ["debug", "prompt-input"]);
   const child = spawn("codex", ["app-server"], { cwd: fixture.cwd, env: { ...fixture.env, OPENAI_BASE_URL: "http://127.0.0.1:1/v1" },
     stdio: ["pipe", "pipe", "ignore"] });
   const client = new McpClient(child);
@@ -113,6 +115,7 @@ test("Codex app-server exposes plugin MCP, native skills and trusted SessionStar
       const { data: [server] } = await request("mcpServerStatus/list", { threadId, serverName: "pbot" });
       assert.equal(server.serverInfo.version, version);
       for (const name of ["worker_discover", "shared_tool_discover", "workspace_search", "workspace_thread"]) assert.ok(server.tools[name], name);
+      for (const name of Object.keys(server.tools)) assert.ok(modelInput.includes(name), `Codex omitted ${name} from initial tool discovery`);
       const call = await request("mcpServer/tool/call", { threadId, server: "pbot", tool: "workspace_search", arguments: { query: randomUUID() } });
       const parsed = JSON.parse(call.content[0].text);
       assert.equal(parsed.docs.total, 0);
