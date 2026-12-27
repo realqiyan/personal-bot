@@ -5,14 +5,14 @@ import type { WorkspaceMcpBridge } from "./bridge.js";
 import { discoveryLimits } from "./catalog.js";
 import { integerArgument, stringArgument, workspaceProperty } from "./tool-arguments.js";
 
-export const sharedToolsSummary = "需要外部数据或专业工具时用 shared_tool_discover 查工作区共享 MCP，shared_tool_call 调用。";
+export const sharedToolsSummary = "需要外部数据或专业工具时，用 shared_tool_discover 查找工作区共享工具，用 shared_tool_call 调用。";
 
 export function buildWorkspaceMcpTools(workspaceBound = false, worker = false) {
   const scope = worker ? {} : { workspace: workspaceProperty(workspaceBound) };
   return [
     {
       name: "shared_tool_discover" as const,
-      description: "需要外部数据或专业工具时，查工作区共享 MCP。省略 server 列出服务；指定 server 列出工具名和简介；再加 tool 返回该工具的完整参数定义。",
+      description: "查找工作区共享的 MCP 服务、工具和参数。选好工具后用 shared_tool_call 调用。",
       annotations: {
         title: "Discover Shared Tools",
         readOnlyHint: true,
@@ -27,10 +27,10 @@ export function buildWorkspaceMcpTools(workspaceBound = false, worker = false) {
         properties: {
           server: {
             type: "string",
-            description: "共享 MCP 服务名。",
+            description: "省略时列服务及启用状态，填服务名列该服务的工具。",
           },
-          query: { type: "string", minLength: 1, description: "在名称或简介中查关键词，忽略大小写。" },
-          tool: { type: "string", minLength: 1, description: "工具名，须同时给 server。" },
+          query: { type: "string", minLength: 1, description: "按名称或完整说明筛选当前列表，忽略大小写。" },
+          tool: { type: "string", minLength: 1, description: "工具原名。与 server 合用查参数定义，省略筛选和分页参数。" },
           offset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "续页传 nextOffset，保留原查询条件。" },
           limit: {
             type: "integer", minimum: 1, maximum: discoveryLimits.max,
@@ -42,7 +42,7 @@ export function buildWorkspaceMcpTools(workspaceBound = false, worker = false) {
     },
     {
       name: "shared_tool_call" as const,
-      description: "调用工作区共享 MCP 工具。参数不明时先用 shared_tool_discover 传 server 和 tool 查看定义。",
+      description: "已知用法时可直接调用工作区共享工具。操作可能修改外部数据。",
       annotations: {
         title: "Call Shared Tool",
         readOnlyHint: false,
@@ -61,7 +61,7 @@ export function buildWorkspaceMcpTools(workspaceBound = false, worker = false) {
           },
           tool: {
             type: "string",
-            description: "服务内的工具名。",
+            description: "服务中的工具原名。",
           },
           arguments: {
             type: "object",

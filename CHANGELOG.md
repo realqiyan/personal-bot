@@ -1,5 +1,11 @@
 # Personal Bot 更新日志
 
+## 0.6.5 · 2026-12-28
+
+- 各宿主统一通过 `pbot` 访问工作区共享 MCP 工具。Pi 和 dsh 的主会话与受派助手改用 `shared_tool_discover` 查服务、工具和参数，用 `shared_tool_call` 调用。请同步更新手册或脚本中通过 Pi `codemode` 或宿主直连共享服务的用法。[调用示例](docs/guides/capabilities.md#工作区共享-mcp-工具)
+- 可在执行工作区的 `.pbot/mcp.json` 中为每个服务设置 `workerTools`，列出受派助手可用的工具原名。省略时允许全部工具，空数组只允许主会话使用。
+- 共享 stdio 服务默认只继承基础环境变量。依赖令牌等额外变量的服务，升级时请在该服务的 `env` 中显式转发。[配置示例](docs/guides/workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson)
+
 ## 0.6.4 · 2026-12-27
 
 - Pi 主会话和 Pi ACP 成员改用 Pi 默认的 `codemode` 访问工作区共享 MCP 工具。升级后，在 `codemode` 中用 `await api("服务名")` 查看工具，再通过 `tools` 调用。主会话的 `pbot` 搜索和委派工具仍可直接调用。

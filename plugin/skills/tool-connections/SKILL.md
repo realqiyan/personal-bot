@@ -1,6 +1,6 @@
 ---
 name: tool-connections
-description: 接入或排查 CLI 和 MCP，选择工作区或宿主配置，并更新工具手册。
+description: 接入或排查 CLI 和 MCP，维护工作区工具手册。
 disable-model-invocation: true
 ---
 
