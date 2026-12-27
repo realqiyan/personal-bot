@@ -27,15 +27,26 @@ pbot mcp add <name> --workspace "<workspaceRoot>" --url <url> --header 'Authoriz
 pbot mcp remove <name> --workspace "<workspaceRoot>"
 ```
 
-终端没有 `pbot` 时，用 `npx --yes --ignore-scripts personal-bot` 运行相同子命令。各宿主都通过 `pbot` 使用共享工具。用 `shared_tool_discover` 列服务，传 `server` 和可选的 `query` 查工具名与简介，续页把 `nextOffset` 传给 `offset`。需要参数定义时传 `server` 和 `tool`。已知用法时直接用 `shared_tool_call` 传入服务、工具和参数。
+终端没有 `pbot` 时，用 `npx --yes --ignore-scripts personal-bot` 运行相同子命令。服务改动在下次调用 `shared_tool_discover` 或 `shared_tool_call` 时生效。
 
-需要限制受派助手时，在服务项的 `workerTools` 中列出允许的工具原名。空数组只供主会话使用，省略时允许全部工具。新增凭据变量需转发给 `pbot` 并重新加载挂载。
+需要限制受派助手时，在 `.pbot/mcp.json` 的 `mcpServers.<name>.workerTools` 中列出允许的工具原名。空数组表示只供主会话使用，省略时允许全部工具。
+
+配置引用的环境变量要在启动宿主前设置。引用了新的变量后，Pi 执行 `/reload`，dsh 打开新会话。Codex 还要在用户配置或受信任项目的 `.codex/config.toml` 中按名称转发变量，然后重启 Codex。这项配置要求终端能直接运行 `pbot`，`env_vars` 填配置中实际引用的变量名：
+
+```toml
+[mcp_servers.pbot]
+command = "pbot"
+args = ["mcp"]
+env = { PBOT_HOST = "codex" }
+env_vars = ["TOKEN"]
+```
 
 ## 宿主原生 MCP
 
 - Pi 用 `pi mcp add <name> --local ...` 配置当前项目，全局配置省略 `--local`。用 `/reload` 重新加载，用 `/mcp` 查看状态。
 - dsh 使用原生界面或 profile 配置，先确认该 profile 的使用范围。
 - Claude Code 的项目级 HTTP 服务用 `claude mcp add --scope project --transport http <name> <url>`，在会话的 `/mcp` 中核对认证。
+- Codex 用 `codex mcp add`、`codex mcp list` 和 `codex mcp remove` 管理服务。
 - Antigravity 的全局服务用 `agy mcp add <name> <commandOrUrl> [args...]` 注册，用 `agy mcp list` 查看，删除用 `agy mcp remove <name>`。
 - 其他宿主使用其原生 MCP 命令或配置入口。
 

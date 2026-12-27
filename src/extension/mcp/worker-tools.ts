@@ -2,7 +2,7 @@ import { inspectAcpBackends } from "../../integrations/acp/launch.js";
 import { acpElicitationActions, type AcpCommands } from "../../model/acp.js";
 import { workspaceProperty } from "./tool-arguments.js";
 
-export const workerSummary = "Worker 跨宿主或点名成员时用 worker_discover→worker_create→worker_send 委派，worker_result 取结果，worker_reply 答复，worker_close 关闭。常规任务优先自行处理或用原生子代理。";
+export const workerSummary = "跨宿主协作或点名工作区成员时用 worker_discover→worker_create→worker_send 委派，worker_result 取结果，worker_reply 答复请求，worker_close 关闭。";
 
 export const defaultWaitMs = Infinity;
 export const maxWaitMs = 600_000;
@@ -25,7 +25,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
   return [
     {
       name: "worker_create" as const,
-      description: "跨宿主协作或指定工作区成员时启动助手，用返回的 workerId 调 worker_send 派发任务。常规任务优先自行处理或用宿主原生子代理。",
+      description: "跨宿主协作或点名工作区成员时启动助手，用返回的 workerId 调 worker_send 派发任务。常规任务优先自行处理或用宿主原生子代理。",
       annotations: {
         title: "Create Worker",
         readOnlyHint: false,
@@ -169,7 +169,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     },
     {
       name: "worker_discover" as const,
-      description: "查可委派的助手、模型和已有会话。点名工作区成员时用 target=templates 查询模板，将匹配项的 create 传给 worker_create。指定成员不可用时向用户说明原因。",
+      description: "查可委派的助手程序、模型和已有会话。用户点名工作区成员时用 target=templates 查模板，把匹配项的 create 作为 worker_create 的参数。成员不可用时向用户说明原因。",
       annotations: {
         title: "Discover Workers, Templates, Backends & Models",
         readOnlyHint: true,

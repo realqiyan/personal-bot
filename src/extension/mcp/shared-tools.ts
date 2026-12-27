@@ -5,14 +5,14 @@ import type { WorkspaceMcpBridge } from "./bridge.js";
 import { discoveryLimits } from "./catalog.js";
 import { integerArgument, stringArgument, workspaceProperty } from "./tool-arguments.js";
 
-export const sharedToolsSummary = "Tools 用 shared_tool_discover 查共享 MCP 工具，shared_tool_call 调用。";
+export const sharedToolsSummary = "需要外部数据或专业工具时用 shared_tool_discover 查工作区共享 MCP，shared_tool_call 调用。";
 
 export function buildWorkspaceMcpTools(workspaceBound = false, worker = false) {
   const scope = worker ? {} : { workspace: workspaceProperty(workspaceBound) };
   return [
     {
       name: "shared_tool_discover" as const,
-      description: "需要外部数据或专业工具时，查工作区共享 MCP。省略 server 列服务，指定 server 按名称和简介找工具，再加 tool 读取单个工具的完整参数定义。",
+      description: "需要外部数据或专业工具时，查工作区共享 MCP。省略 server 列出服务；指定 server 列出工具名和简介；再加 tool 返回该工具的完整参数定义。",
       annotations: {
         title: "Discover Shared Tools",
         readOnlyHint: true,
@@ -30,7 +30,7 @@ export function buildWorkspaceMcpTools(workspaceBound = false, worker = false) {
             description: "共享 MCP 服务名。",
           },
           query: { type: "string", minLength: 1, description: "在名称或简介中查关键词，忽略大小写。" },
-          tool: { type: "string", minLength: 1, description: "精确工具名，须同时给 server，不能与筛选或分页参数混用。" },
+          tool: { type: "string", minLength: 1, description: "工具名，须同时给 server。" },
           offset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "续页传 nextOffset，保留原查询条件。" },
           limit: {
             type: "integer", minimum: 1, maximum: discoveryLimits.max,
@@ -42,7 +42,7 @@ export function buildWorkspaceMcpTools(workspaceBound = false, worker = false) {
     },
     {
       name: "shared_tool_call" as const,
-      description: "调用工作区共享 MCP 工具。已知服务、工具和参数可直接调用，参数不明时用 shared_tool_discover 指定 server 和 tool 查看定义。操作可能修改外部数据。",
+      description: "调用工作区共享 MCP 工具。参数不明时先用 shared_tool_discover 传 server 和 tool 查看定义。",
       annotations: {
         title: "Call Shared Tool",
         readOnlyHint: false,
