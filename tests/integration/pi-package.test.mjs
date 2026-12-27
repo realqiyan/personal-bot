@@ -10,6 +10,16 @@ import { MessageFiles } from "../../dist/storage/message-files.js";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { resourceRoot } from "../../dist/common/paths.js";
 import { buildSystemPrompt } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
+import { getMcpToolExposure } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/mcp-servers.js";
+import { toPiMcpConfig } from "../../dist/integrations/hosts/pi/mcp.js";
+import { resolveWorkspaceMcpServer } from "../../dist/services/workspace/workspace-mcp.js";
+
+test("Pi exposes workspace HTTP and stdio tools through codemode", () => {
+  for (const config of [{ url: "https://example.org/mcp" }, { command: process.execPath }]) {
+    const server = resolveWorkspaceMcpServer(process.cwd(), "local", config);
+    assert.equal(getMcpToolExposure(toPiMcpConfig(server), "lookup"), "codemode", server.transport);
+  }
+});
 
 test("Pi without Personal Bot configured does not activate from AGENTS.md or legacy files", async t => {
   const { root, session, loader, errors } = await host(t, { enabled: false, prepare: async root => {
@@ -187,6 +197,8 @@ test("Pi mounts one pbot server for search or workers independently of message c
     await session.reload();
     await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: root });
     const names = session.getCallableToolNames();
+    const declared = session.agent.state.tools.map(tool => tool.name);
+    assert.deepEqual(declared.filter(name => name.startsWith("mcp__pbot__")).sort(), names.filter(name => name.startsWith("mcp__pbot__")).sort());
     assert.equal(pi.api.getMcpServers().filter(server => server.name === "pbot").length, Number(workers || search));
     assert.equal(names.includes("mcp__pbot__workspace_search"), search);
     assert.equal(names.includes("mcp__pbot__workspace_thread"), search);

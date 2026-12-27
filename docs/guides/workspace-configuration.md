@@ -114,7 +114,7 @@ pbot update [--workspace <目录>]
 
 启用 `features.mcp` 后（默认开启），各宿主按以下方式使用共享服务。
 
-- Pi 与 dsh 原生挂载 `.pbot/mcp.json` 中的服务，可直接调用其工具。
+- Pi 与 dsh 原生挂载 `.pbot/mcp.json` 中的服务。Pi 的共享工具默认通过 `codemode` 调用。[各宿主的工具入口](capabilities.md#工作区共享-mcp-工具)
 - Claude Code、Antigravity、Codex、Qoder CLI 和其他独立 MCP 客户端可用 `shared_tool_discover` 列出服务。传入 `server` 会返回该服务提供的使用说明和工具定义。`shared_tool_call` 调用所选工具，并将下游工具报告的错误标为 `isError: true`。修改服务配置后，下次调用即生效。
 - ACP worker 通过 `mcpServers` 获得工作区服务，Pi 和 dsh 受管成员使用原生挂载。
 

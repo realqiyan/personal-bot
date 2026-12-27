@@ -26,4 +26,4 @@
 - 请求取消结束相应的下游等待。worker 已收到的消息由 worker 生命周期管理。正常输入结束时，stdio 服务允许有限时长的调用完成，并结束默认的无期限 worker 等待。输入中断或服务关闭时回收下游 stdio 子进程，并尝试以 HTTP DELETE 关闭下游 HTTP 会话。
 - 独立 stdio 服务退出时清理自己会话的 worker。Pi/dsh 的 stdio 挂载借用宿主会话，挂载断开后实例可供宿主继续使用。原生主会话最终退出时负责回收所属 worker。[ACP 实例所有权](acp.md#实例所有权和持久化)
 
-Pi/dsh 可直接向宿主挂载共享服务，ACP worker 则按对端支持的传输接收 `mcpServers`。[共享工具的使用入口](../guides/capabilities.md)
+Pi 和 dsh 的主会话与受管 ACP 成员由宿主原生挂载共享服务。Pi 的两个入口共用 [MCP 配置转换](../../src/integrations/hosts/pi/mcp.ts)，HTTP 和 stdio 均沿用 Pi 默认的 `codemode`。主会话单独以 `direct` 注册 `pbot`。其他 ACP worker 按对端支持的传输接收 `mcpServers`。[共享工具的使用入口](../guides/capabilities.md)

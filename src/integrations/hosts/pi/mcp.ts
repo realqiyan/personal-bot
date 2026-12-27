@@ -8,7 +8,6 @@ export function toPiMcpConfig(server: ResolvedWorkspaceMcpServer): McpServerConf
       type: "http",
       url: server.url,
       ...(Object.keys(server.headers).length ? { headers: { ...server.headers } } : {}),
-      exposure: "direct",
       timeout: server.timeout,
       ...(server.description ? { description: server.description } : {}),
     };
@@ -19,7 +18,6 @@ export function toPiMcpConfig(server: ResolvedWorkspaceMcpServer): McpServerConf
     args: [...server.args],
     ...(Object.keys(server.env).length ? { env: { ...server.env } } : {}),
     cwd: server.cwd,
-    exposure: "direct",
     timeout: server.timeout,
     ...(server.description ? { description: server.description } : {}),
   };

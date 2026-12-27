@@ -1,5 +1,9 @@
 # Personal Bot 更新日志
 
+## 0.6.4 · 2026-12-27
+
+- Pi 主会话和 Pi ACP 成员改用 Pi 默认的 `codemode` 访问工作区共享 MCP 工具。升级后，在 `codemode` 中用 `await api("服务名")` 查看工具，再通过 `tools` 调用。主会话的 `pbot` 搜索和委派工具仍可直接调用。
+
 ## 0.6.3 · 2026-12-22
 
 - 工作区搜索支持通过 `search.include`（路径白名单）和 `search.exclude`（路径黑名单）配置文档扫描与索引范围，并默认排除 `scratch/` 目录。已有工作区默认不再索引和检索 `scratch/` 下的临时文件；如需包含，可将 `search.exclude` 设为 `[]`。

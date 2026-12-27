@@ -27,7 +27,7 @@ pbot mcp add <name> --workspace "<workspaceRoot>" --url <url> --header 'Authoriz
 pbot mcp remove <name> --workspace "<workspaceRoot>"
 ```
 
-终端没有 `pbot` 时，用 `npx --yes --ignore-scripts personal-bot` 运行相同子命令。修改后，Pi 执行 `/reload`，dsh 打开新会话，再直接调用服务的工具。提供 `shared_tool_discover` 的宿主可立即查询该服务，并用 `shared_tool_call` 调用。受派助手在新建或恢复会话时加载服务，HTTP 接入需要该助手支持。
+终端没有 `pbot` 时，用 `npx --yes --ignore-scripts personal-bot` 运行相同子命令。修改后，Pi 执行 `/reload`，在 `codemode` 中用 `await api("服务名")` 发现共享工具，再通过 `tools` 调用。主会话的 `pbot` 搜索与委派工具保持 `direct`。dsh 打开新会话后直接调用。提供 `shared_tool_discover` 的宿主可立即查询该服务，并用 `shared_tool_call` 调用。受派助手在新建或恢复会话时加载服务，HTTP 接入需要该助手支持。
 
 ## 宿主原生 MCP
 
