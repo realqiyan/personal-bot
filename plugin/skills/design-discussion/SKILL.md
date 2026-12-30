@@ -1,6 +1,6 @@
 ---
 name: design-discussion
-description: 主会话需要组织多方设计评估、权衡方案或验证关键分歧时使用。普通问答直接处理。
+description: 需要在多个设计方案间取舍、请其他 Agent 独立评估方案，或核实影响决定的分歧时使用。
 disable-model-invocation: true
 ---
 
