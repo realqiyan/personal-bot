@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { AgentFiles, toDescriptor } from "../../storage/agent-files.js";
@@ -5,7 +6,8 @@ import { acpReference } from "../../storage/acp-files.js";
 import type { AcpModelSelection, AcpSessionReference } from "../../model/acp.js";
 import { AcpAgentRun } from "../../services/agents/acp-run.js";
 import { AgentRun } from "../../services/agents/agent-run.js";
-import { openAcp } from "../../integrations/acp/connection.js";
+import { taskHistory } from "../../services/agents/task-history.js";
+import { AcpOptionError, openAcp } from "../../integrations/acp/connection.js";
 import { withAcpCli } from "../../integrations/acp/cli.js";
 import { acpContent } from "../../integrations/acp/input.js";
 import { workerPbotServer } from "../mcp/mount.js";
@@ -92,8 +94,8 @@ async function runWorker(args: string[]) {
   const record = files.worker(id);
   const d = toDescriptor(record), saved = files.reference(id);
   requireThat(d.agentId === id && releaseLine(d.release) === releaseLine(packageVersion), "ACP worker 身份或版本不匹配。");
-  const validating = args.includes("--validate"), lifetime = new AbortController();
-  const agentRun = validating ? undefined : new AgentRun(files, id, generation);
+  const lifetime = new AbortController();
+  const agentRun = new AgentRun(files, id, generation);
   let execution: AcpAgentRun | undefined;
   const stop = () => { void execution?.stop().catch(error => lifetime.abort(error)); if (!execution) lifetime.abort(); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
@@ -114,7 +116,6 @@ async function runWorker(args: string[]) {
       PBOT_WORKSPACE_ROOT: d.workspace,
       PBOT_SUBAGENT_DIR: directory!,
       PBOT_SUBAGENT_GENERATION: generation!,
-      ...(validating ? { PBOT_ACP_VALIDATE: "1" } : {}),
     };
     const prepared = harness.prepareLaunch
       ? await harness.prepareLaunch({ reference, workspace: d.workspace, directory: directory!, packageRoot, options: d.options, env: baseEnv, features })
@@ -140,21 +141,23 @@ async function runWorker(args: string[]) {
       }
     }
 
-    const mcpServer = features.mcp && !harness.mountsPbotMcp && !validating
+    const mcpServer = features.mcp && !harness.mountsPbotMcp
       ? await workerPbotServer(d.workspace, id!, prepared.env)
       : undefined;
 
     // Only publish selection after requested model/thinking options are applied so callers can detect startup readiness.
     let configured = false;
     const saveSelection = (selection: AcpModelSelection) => {
-      if (validating || !configured || !agentRun) return;
+      if (!configured) return;
       const w = files.worker(id!);
       if (w.generation === generation && !w.stop) agentRun.setSelection(selection);
     };
 
     const connection = await openAcp(prepared.command, d.workspace, prepared.env, {
+      sessionUnavailable: () => agentRun.setSession(null),
       selection: saveSelection,
       update(update) {
+        if (!configured) return;
         if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
           execution?.update({ kind: "text", text: update.content.text, ...(update.messageId ? { messageId: update.messageId } : {}) });
         } else if (update.sessionUpdate === "agent_thought_chunk") {
@@ -164,7 +167,7 @@ async function runWorker(args: string[]) {
         }
       },
       async permission(request, signal) {
-        if (!execution) return { outcome: { outcome: "cancelled" } };
+        if (!configured || !execution?.acceptsInteraction) return { outcome: { outcome: "cancelled" } };
         const policy = reference.permission ?? "ask";
         const pick = (...kinds: string[]) => kinds.map(kind => request.options.find(item => item.kind === kind)).find(Boolean)?.optionId;
         // ask forwards the request to the parent session; allow/deny follow the workspace's explicit configuration.
@@ -175,7 +178,7 @@ async function runWorker(args: string[]) {
         return optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } };
       },
       async elicitation(request, signal) {
-        if (!execution) return { action: "cancel" };
+        if (!configured || !execution?.acceptsInteraction) return { action: "cancel" };
         if (request.mode === "form") {
           const schema = "requestedSchema" in request && object(request.requestedSchema)
             ? request.requestedSchema
@@ -202,31 +205,45 @@ async function runWorker(args: string[]) {
     try {
       requireThat(!prompt || !harness.requireSystemPrompt || connection.systemPrompt,
         `${reference.backend} ACP 后端需要支持 systemPrompt，以加载专家职责与工作区资料。`);
-      if (validating) { await sendIpc({ type: "validated" }); return; }
-      if (reference.sessionId === null) await connection.configure(d.options);
+      // Resolve settings once per process. Follow-ups always use the task's pinned configuration.
+      try {
+        await connection.configure(d.options, record.defaults);
+      } catch (error) {
+        if (!(error instanceof AcpOptionError)) throw error;
+        const source = d.optionSources?.[error.field];
+        const label = source === "template" ? `模板 ${d.templateId}` : source === "workspace" ? "工作区默认配置" : "任务配置";
+        throw new Error(`${label}的 ${error.message}`, { cause: error });
+      }
+      if (!record.defaults) agentRun.saveDefaults(connection.configValues());
       const currentWorker = files.worker(id!);
       requireThat(currentWorker.generation === generation && !currentWorker.stop, "ACP 启动已取消。");
-      let sessionId = harness.eagerSessionId || reference.sessionId !== null ? connection.sessionId : null;
-      agentRun!.setSession(sessionId, connection.capabilities);
+      let sessionId = harness.eagerSessionId || connection.resumed ? connection.sessionId : null;
+      agentRun.setSession(sessionId, connection.capabilities);
       configured = true;
       saveSelection(connection.selection());
-      let promptInjected = reference.sessionId !== null || connection.systemPrompt;
+      let firstInput = true;
       execution = new AcpAgentRun(files, d, generation!, {
         signal: connection.signal,
         async prompt(request) {
-          const effective = !exactAnswer && prompt && !promptInjected
-            ? { ...request, message: prompt + "\n\n---\n\n" + request.message }
-            : request;
-          promptInjected = true;
-          const content = await acpContent(effective, connection.images, connection.signal);
+          const prefix: string[] = [];
+          const context = firstInput && request.sequence > 1 ? (connection.resumed ? "resumed" : "rebuilt") : undefined;
+          if (firstInput && !exactAnswer && prompt && !connection.resumed && !connection.systemPrompt) prefix.push(prompt);
+          if (context === "rebuilt") {
+            const guide = await readFile(resolve(resourceRoot, "prompts/task-history.md"), "utf8");
+            prefix.push(guide.trim() + "\n" + taskHistory(files, id!, request.sequence));
+          }
+          const message = [...prefix, request.message].join("\n\n---\n\n");
+          const content = await acpContent({ ...request, message }, connection.images, connection.signal);
           const w = files.worker(id!);
           requireThat(w.generation === generation && !w.stop, "ACP 输入已取消或启动代次变化。");
           connection.signal.throwIfAborted();
           if (sessionId === null) {
             sessionId = connection.sessionId;
-            agentRun!.setSession(sessionId, connection.capabilities);
+            agentRun.setSession(sessionId, connection.capabilities);
           }
-          return connection.prompt(content);
+          firstInput = false;
+          const { stopReason } = await connection.prompt(content);
+          return { stopReason, selection: connection.selection(), ...(context ? { context } : {}) };
         },
         cancel: () => connection.cancel(),
       }, exactAnswer, agentRun);
@@ -236,17 +253,24 @@ async function runWorker(args: string[]) {
     }
   }
 
+  // A cancellation can arrive before the ACP handshake returns and the execution loop begins.
+  const startup = setInterval(() => {
+    if (execution) { clearInterval(startup); return; }
+    try {
+      const worker = files.worker(id);
+      if (worker.generation !== generation || worker.stop) lifetime.abort(new Error("ACP 启动已取消。"));
+    } catch (error) { lifetime.abort(error); }
+  }, 100);
+  let failure: string | undefined;
   try {
     await main();
-    agentRun?.close();
   } catch (error) {
-    if (agentRun) agentRun.close(errorMessage(error));
-    else await sendIpc({ type: "error", error: errorMessage(error) });
+    failure = errorMessage(error);
     process.exitCode = 1;
   } finally {
+    clearInterval(startup);
     lifetime.abort();
-    if (process.connected) process.disconnect();
-    // Keep child processes in this worker's process group so forced release covers descendants.
+    files.control(() => agentRun.close(failure));
   }
 }
 

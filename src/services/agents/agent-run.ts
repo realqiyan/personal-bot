@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { AgentFiles, status } from "../../storage/agent-files.js";
+import { AgentFiles, status, workerRecord } from "../../storage/agent-files.js";
 import { requireThat } from "../../common/validation.js";
-import type { AcpModelSelection } from "../../model/acp.js";
+import type { AcpConfigValues, AcpModelSelection } from "../../model/acp.js";
 import type { AgentCycle, AgentOutput, AgentStatus } from "../../model/agent.js";
 
 /** Durable request receipts and latest work cycle in state.json + output.json. */
@@ -55,6 +55,15 @@ export class AgentRun {
       updatedAt: Date.now(),
     };
     this.persist();
+  }
+
+  saveDefaults(defaults: AcpConfigValues) {
+    if (!Object.keys(defaults).length) return;
+    this.files.control(() => {
+      const worker = this.files.worker(this.id);
+      requireThat(worker.generation === this.generation && !worker.stop, "ACP 启动已取消。");
+      this.files.write(this.id, "worker.json", { ...worker, defaults }, workerRecord);
+    });
   }
 
   setSelection(selection: AcpModelSelection) {
@@ -141,7 +150,7 @@ export class AgentRun {
     this.save({ state: "busy", activity: "思考" });
   }
 
-  finish(end: { state: Exclude<AgentCycle["state"], "running">; answer: string; error?: string }) {
+  finish(end: Pick<AgentOutput, "state" | "error" | "context" | "selection"> & { answer: string }) {
     if (!this.#current) return;
     const valid = end.answer.trim().length > 0 &&
       this.#current.requestIds.length > 0 &&
@@ -156,6 +165,8 @@ export class AgentRun {
       state: finalState,
       requestIds: [...this.#current.requestIds],
       text: end.answer,
+      ...(end.context ? { context: end.context } : {}),
+      ...(end.selection && Object.keys(end.selection).length ? { selection: end.selection } : {}),
       ...(error ? { error } : {}),
     };
     const completedRequests = [...this.#current.requestIds];
@@ -169,11 +180,24 @@ export class AgentRun {
     this.save({ state: "idle", activity: finished.state });
   }
 
-  /** Close after the active turn settles. Publish the queue's cancellation before clearing the inbox. */
+  /** Commit to exit while submitters are excluded. A later send will start a new generation. */
+  retireIfIdle(): boolean {
+    return this.files.control(() => {
+      const worker = this.files.worker(this.id);
+      if (worker.generation !== this.generation || worker.stop) return true;
+      if (this.state !== "idle" || this.#current || this.#inflight.size || this.#queued.length ||
+          this.unclaimed().length || this.files.pendingInteractions(this.id, this.generation).length) return false;
+      this.files.write(this.id, "worker.json", { ...worker, stop: true }, workerRecord);
+      return true;
+    });
+  }
+
+  /** Startup failures and a requested stop have known outcomes. Preserve unexpected in-flight failures for reconciliation. */
   close(error?: string) {
     const worker = this.files.worker(this.id);
     if (worker.generation !== this.generation) return;
-    if (error !== undefined && !worker.stop) {
+    const failed = error !== undefined && !worker.stop;
+    if (failed && this.state !== "starting") {
       this.save({ state: "error", activity: "ACP 执行失败", error });
       return;
     }
@@ -182,10 +206,11 @@ export class AgentRun {
       const now = Date.now();
       this.files.publishOutput(this.id, {
         cycleId: randomUUID(), generation: this.generation, startedAt: now, finishedAt: now,
-        state: "cancelled", requestIds, text: "", error: "worker 在领取消息前已停止。",
+        state: failed ? "failed" : "cancelled", requestIds, text: "",
+        error: failed ? error : "worker 在领取消息前已停止。",
       });
     }
-    this.save({ state: "stopped", activity: "已停止" });
+    this.save(failed ? { state: "error", activity: "启动失败", error } : { state: "stopped", activity: "已停止" });
     this.files.clearTransient(this.id);
   }
 

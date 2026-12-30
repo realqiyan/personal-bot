@@ -34,7 +34,7 @@ test("workspace feature combinations independently govern hook context, history 
   assert.deepEqual(new Set(keys), new Set(Object.keys(workspaceFeatureDefaults)));
   for (let mask = 0; mask < 2 ** keys.length; mask++) {
     const features = Object.fromEntries(keys.map((key, index) => [key, Boolean(mask & (1 << index))]));
-    const config = JSON.stringify({ enabled: true, features });
+    const config = JSON.stringify({ enabled: true, features, workers: { defaultBackend: "@host" } });
     for (const refreshOnStart of [false, true]) {
       const search = { embedding: { url: "http://127.0.0.1:0/v1", model: "offline" }, refreshOnStart };
       assert.equal(shouldRefreshSearch({ enabled: true, features, search }), features.search && refreshOnStart);
@@ -54,9 +54,12 @@ test("workspace feature combinations independently govern hook context, history 
     event({ hook_event_name: "Stop", last_assistant_message: "answer" });
     assert.equal(messages.list().some(archive => archive.sessionId === sessionId), features.messages, config);
 
+    const catalog = await mcp.call("worker_list", { kind: "templates" });
+    assert.equal(catalog.isError, !features.workers, config);
+    if (features.workers) assert.deepEqual(catalog.data.templates.map(t => t.templateId), ["reviewer", "general"]);
     const tools = (await mcp.request("tools/list")).result.tools;
     for (const [prefix, enabled, count] of [
-      ["worker_", features.workers, 6],
+      ["worker_", features.workers, 5],
       ["shared_tool_", features.mcp, 2],
       ["workspace_search", features.search, 1],
       ["workspace_thread", features.search, 1],

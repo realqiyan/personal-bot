@@ -19,7 +19,7 @@ export default async function piAcpMember(pi: ExtensionAPI) {
     requireThat(reference.host === "acp" && reference.backend === "pi" && realpathSync(ctx.cwd) === member.d.workspace &&
       (reference.sessionId === null || reference.sessionId === ctx.sessionManager.getSessionId()), "Pi ACP 会话身份或工作目录不匹配。");
   };
-  const server = member.features.mcp && process.env.PBOT_ACP_VALIDATE !== "1"
+  const server = member.features.mcp
     ? await workerPbotServer(member.d.workspace, member.id, process.env)
     : undefined;
   pi.on("resources_discover", async () => {

@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import type { AgentDescriptor, AgentMessage } from "../../model/agent.js";
+import type { AgentDescriptor, AgentMessage, AgentOutput } from "../../model/agent.js";
 import type { AcpAnswer, AcpElicitationAction, AcpElicitationContent, AcpInteraction } from "../../model/acp.js";
 import { AgentFiles } from "../../storage/agent-files.js";
 import { acpAnswer, acpInteraction, acpInteractionReply } from "../../storage/acp-files.js";
 import { AgentRun } from "./agent-run.js";
+
+const idleReleaseMs = 2_000;
 
 export interface AcpProgress { kind: "text" | "thought" | "tool" | "activity"; text?: string; messageId?: string; activity?: string }
 export class AcpAnswerBuffer {
@@ -21,7 +23,7 @@ export class AcpAnswerBuffer {
 }
 export interface AcpWork {
   readonly signal: AbortSignal;
-  prompt(request: AgentMessage): Promise<{ stopReason: string }>;
+  prompt(request: AgentMessage): Promise<{ stopReason: string } & Pick<AgentOutput, "context" | "selection">>;
   cancel(): Promise<void>;
 }
 
@@ -52,61 +54,59 @@ export class AcpAgentRun {
     }
   }
 
+  get acceptsInteraction() {
+    if (!this.execution.current || this.#stopping) return false;
+    const worker = this.files.worker(this.id);
+    return worker.generation === this.generation && !worker.stop;
+  }
+
+  private async interact(request: AcpInteraction, signal: AbortSignal) {
+    const cycleId = this.execution.current?.cycleId;
+    if (!cycleId || signal.aborted || !this.acceptsInteraction) return;
+    const { requestId } = request;
+    this.files.ensureSubdirectory(this.id, "interactions");
+    this.files.write(this.id, "interactions/" + requestId + ".json", { ...request, cycleId }, acpInteraction, true);
+    this.execution.save({ state: "busy", activity: request.kind === "permission" ? "等待确认" : "等待回复" });
+    try {
+      while (!signal.aborted && this.execution.current?.cycleId === cycleId && this.acceptsInteraction) {
+        const reply = this.files.optional(this.id, "interactions/" + requestId + "-reply.json", acpInteractionReply);
+        if (reply?.generation === this.generation && reply.kind === request.kind && reply.requestId === requestId) {
+          this.execution.save({ state: "busy", activity: "已答复" });
+          return reply;
+        }
+        await delay(100);
+      }
+      return;
+    } finally {
+      this.files.removeInteraction(this.id, requestId);
+    }
+  }
+
   async permission(
     description: string,
     options: Extract<AcpInteraction, { kind: "permission" }>["options"],
     signal: AbortSignal,
   ): Promise<string | null> {
-    const requestId = randomUUID();
-    const request: AcpInteraction = { generation: this.generation, requestId, kind: "permission", description, options };
-    if (this.execution.current) request.cycleId = this.execution.current.cycleId;
-    this.files.ensureSubdirectory(this.id, "interactions");
-    this.files.write(this.id, "interactions/" + requestId + ".json", request, acpInteraction, true);
-    this.execution.save({ state: "busy", activity: "等待确认" });
-    try {
-      while (!signal.aborted && !this.#stopping && this.current() && !this.files.worker(this.id).stop) {
-        const reply = this.files.optional(this.id, "interactions/" + requestId + "-reply.json", acpInteractionReply);
-        if (reply?.generation === this.generation && reply.kind === "permission") {
-          this.execution.save({ state: this.#stopping ? "stopping" : "busy", activity: "已答复权限请求" });
-          return reply.optionId;
-        }
-        await delay(100);
-      }
-      return null;
-    } finally {
-      this.files.removeInteraction(this.id, requestId);
-    }
+    const reply = await this.interact({
+      generation: this.generation, requestId: randomUUID(), kind: "permission", description, options,
+    }, signal);
+    return reply?.kind === "permission" ? reply.optionId : null;
   }
 
   async elicitation(
     input: { mode: "form"; message: string; schema: Record<string, unknown> } | { mode: "url"; message: string; url: string },
     signal: AbortSignal,
   ): Promise<{ action: AcpElicitationAction; content?: AcpElicitationContent }> {
-    const requestId = randomUUID();
-    const request: AcpInteraction = input.mode === "form"
-      ? { generation: this.generation, requestId, kind: "form", message: input.message, schema: input.schema }
-      : { generation: this.generation, requestId, kind: "url", message: input.message, url: input.url };
-    if (this.execution.current) request.cycleId = this.execution.current.cycleId;
-    this.files.ensureSubdirectory(this.id, "interactions");
-    this.files.write(this.id, "interactions/" + requestId + ".json", request, acpInteraction, true);
-    this.execution.save({ state: "busy", activity: "等待回复" });
-    try {
-      while (!signal.aborted && !this.#stopping && this.current() && !this.files.worker(this.id).stop) {
-        const reply = this.files.optional(this.id, "interactions/" + requestId + "-reply.json", acpInteractionReply);
-        if (reply?.generation === this.generation && reply.kind !== "permission") {
-          const label = reply.action === "accept" ? "已收到回复" : reply.action === "decline" ? "回复已拒绝" : "回复已取消";
-          this.execution.save({ state: this.#stopping ? "stopping" : "busy", activity: label });
-          return { action: reply.action, ...(reply.kind === "form" && reply.content ? { content: reply.content } : {}) };
-        }
-        await delay(100);
-      }
-      return { action: "cancel" };
-    } finally {
-      this.files.removeInteraction(this.id, requestId);
-    }
+    const base = { generation: this.generation, requestId: randomUUID(), message: input.message };
+    const reply = await this.interact(input.mode === "form"
+      ? { ...base, kind: "form", schema: input.schema }
+      : { ...base, kind: "url", url: input.url }, signal);
+    if (!reply || reply.kind === "permission") return { action: "cancel" };
+    return { action: reply.action, ...(reply.kind === "form" && reply.content ? { content: reply.content } : {}) };
   }
 
   async run() {
+    let idleSince: number | undefined;
     this.execution.recover();
     this.execution.save({ state: "idle", activity: "空闲" });
     while (!this.#stopping && this.current() && !this.work.signal.aborted) {
@@ -114,7 +114,11 @@ export class AcpAgentRun {
       if (this.files.worker(this.id).stop) { await this.stop(); break; }
       if (!this.#work) {
         const [request] = this.execution.unclaimed();
-        if (request) {
+        if (!request) {
+          idleSince ??= Date.now();
+          if (Date.now() - idleSince >= idleReleaseMs && this.execution.retireIfIdle()) break;
+        } else {
+          idleSince = undefined;
           const pending = this.perform(request).finally(() => { if (this.#work === pending) this.#work = undefined; });
           this.#work = pending;
           void pending.catch(error => { this.#failure = error; });
@@ -129,13 +133,21 @@ export class AcpAgentRun {
 
   private async perform(request: AgentMessage) {
     this.#answer.reset();
-    this.execution.claim(request.requestId);
-    this.execution.enter(request.requestId);
-    this.execution.begin();
-    this.execution.setActiveRequest(request.requestId);
+    const admitted = this.files.control(() => {
+      const worker = this.files.worker(this.id);
+      if (worker.generation !== this.generation || worker.stop) return false;
+      this.execution.claim(request.requestId);
+      this.execution.enter(request.requestId);
+      this.execution.begin();
+      this.execution.setActiveRequest(request.requestId);
+      return true;
+    });
+    if (!admitted) return;
     let result: AcpAnswer;
+    let applied: Pick<AgentOutput, "context" | "selection"> = {};
     try {
       const end = await this.work.prompt(request);
+      applied = end;
       let snapshot: AcpAnswer | undefined;
       if (this.exactAnswer) {
         snapshot = this.files.optional(this.id, "acp-answer.json", acpAnswer);
@@ -143,9 +155,8 @@ export class AcpAgentRun {
         if (snapshot?.generation !== this.generation || snapshot.requestId !== request.requestId) snapshot = undefined;
       }
       const answer = this.exactAnswer ? snapshot?.answer ?? "" : this.#answer.text;
-      const state = end.stopReason === "cancelled" || this.#stopping ? "cancelled" : end.stopReason === "end_turn" &&
+      const state = end.stopReason === "cancelled" ? "cancelled" : end.stopReason === "end_turn" &&
         (!this.exactAnswer || snapshot?.state === "completed") && answer.trim() ? "completed" : "failed";
-      if (state === "completed") this.execution.consume(request.requestId);
       result = {
         generation: this.generation,
         requestId: request.requestId,
@@ -159,15 +170,17 @@ export class AcpAgentRun {
         generation: this.generation,
         requestId: request.requestId,
         answer: this.#answer.text,
-        state: this.#stopping || this.files.worker(this.id).stop ? "cancelled" : "failed",
+        state: "failed",
         error: String(error),
       };
     }
-    if (!this.current()) return;
-    this.execution.finish({
-      state: this.work.signal.aborted && !this.#stopping ? "interrupted" : result.state,
-      answer: result.answer,
-      ...(result.error ? { error: result.error } : {}),
+    // Serialize terminal publication with cancellation, including an interaction that ended before stop().
+    this.files.control(() => {
+      const worker = this.files.worker(this.id);
+      if (worker.generation !== this.generation) return;
+      const state = this.#stopping || worker.stop ? "cancelled" : this.work.signal.aborted ? "interrupted" : result.state;
+      if (state === "completed") this.execution.consume(request.requestId);
+      this.execution.finish({ ...applied, state, answer: result.answer, ...(result.error ? { error: result.error } : {}) });
     });
   }
 

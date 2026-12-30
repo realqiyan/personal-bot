@@ -65,7 +65,7 @@ pbot status
 
 宿主原生发现根 `AGENTS.md` 与 `.agents/skills/`。包内方法按 `features.skills` 提供。
 
-插件清单通过 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp`。在启用的工作区可通过 `worker_discover` 查询后端、使用 `worker_create` 指定目标，并通过 `worker_send` 派发任务。调用时使用上下文给出的 `workspaceRoot` 作为 `workspace`。原生子代理由宿主管理。
+插件清单通过 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp`。用 `worker_list` 查成员、后端和任务，`worker_send` 可指定模板、后端或两者派发，或凭 `taskId` 追问。`@host` 使用当前宿主类型。把返回的 `{taskId, turn}` 传给 `worker_result` 收取该轮报告。原生子代理由宿主管理。[派发与收取](../guides/cross-harness-workers.md#派发排队和收取)
 
 作为 ACP 目标使用时，`codex` 需要单独安装 `@agentclientprotocol/codex-acp`，`qoder` 使用 `qodercli --acp`（也接受 `qodercli` 和 `qoder-cli` 后端别名）。模型调用沿用目标程序的登录配置。安装原生宿主插件和配置 ACP 后端可以分别进行。
 

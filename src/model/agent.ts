@@ -1,12 +1,14 @@
 import type {
   AcpBackend,
   AcpCommand,
+  AcpConfigValues,
   AcpElicitationAction,
   AcpElicitationContent,
   AcpModelSelection,
   AcpPermissionPolicy,
   AcpSessionReference,
   AcpStartOptions,
+  WorkerOptionSources,
 } from "./acp.js";
 
 export type AgentOptions = AcpStartOptions;
@@ -14,6 +16,8 @@ export interface AgentStartOptions extends AgentOptions {
   backend: AcpBackend;
   message?: string;
   files?: string[];
+  templateId?: string;
+  optionSources?: WorkerOptionSources;
 }
 export interface AgentOwner { sessionId: string; leaf: string | null; branch: string[] }
 export interface AgentDescriptor {
@@ -22,6 +26,8 @@ export interface AgentDescriptor {
   workspace: string;
   parentSessionId: string;
   options: AgentOptions;
+  templateId?: string;
+  optionSources?: WorkerOptionSources;
 }
 export type AgentSessionReference = AcpSessionReference;
 export interface AgentAcpConfig extends AcpCommand {
@@ -36,11 +42,15 @@ export interface AgentWorkerRecord {
   parentSessionId: string;
   generation: string;
   sequence: number;
+  latestRequestId?: string;
   stop: boolean;
   startedAt: number;
   pid?: number;
   acp: AgentAcpConfig;
   options?: AgentOptions;
+  defaults?: AcpConfigValues;
+  templateId?: string;
+  optionSources?: WorkerOptionSources;
 }
 export const messageDeliveries = ["steer", "followUp"] as const;
 export const cycleStates = ["running", "completed", "failed", "cancelled", "interrupted"] as const;
@@ -79,6 +89,8 @@ export interface AgentStatus {
 export const workerReportPageSize = 16_000;
 
 export interface AgentOutput {
+  selection?: AcpModelSelection;
+  context?: "resumed" | "rebuilt";
   cycleId: string;
   generation: string;
   startedAt: number;
@@ -89,6 +101,8 @@ export interface AgentOutput {
   error?: string;
 }
 export interface AgentView extends AgentDescriptor {
+  startedAt: number;
+  sequence: number;
   generation: string;
   state: AgentStatus["state"];
   activity: string;
@@ -107,8 +121,8 @@ export type AgentPendingRequest =
   | { requestId: string; kind: "form"; message: string; schema: Record<string, unknown> }
   | { requestId: string; kind: "url"; message: string; url: string };
 export interface AgentResponseInput {
-  requestId?: string;
-  action: AcpElicitationAction;
+  requestId: string;
+  action: "select" | AcpElicitationAction;
   optionId?: string;
   content?: AcpElicitationContent;
 }
@@ -118,7 +132,9 @@ export interface AgentHost {
   filterOptions?(backend: AcpBackend, options: AgentOptions): AgentOptions;
   prepare(backend: AcpBackend, options: AgentOptions, configRoot: string): AcpSessionReference;
   alive(id: string): boolean;
-  validateSession(value: AgentDescriptor, reference: AgentSessionReference): void | Promise<void>;
-  launch(value: AgentDescriptor, directory: string, generation: string, reference: AgentSessionReference, resume: boolean, signal: AbortSignal): void | Promise<void>;
+  /** The worker may have exited before its ACP peer. The group still needs cleanup. */
+  hasProcessGroup(id: string): boolean;
+  /** Called under the control lock. Publish the child PID before the lock is released. */
+  launch(value: AgentDescriptor, directory: string, generation: string): void;
   release(id: string, generation: string): void | Promise<void>;
 }

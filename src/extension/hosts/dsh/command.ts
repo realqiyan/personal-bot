@@ -3,10 +3,10 @@ import type {} from "@deepseek-ai/dsh-commands";
 import { dshWorkspaceStatus } from "./management.js";
 import type { DshWorkspaces } from "./workspace.js";
 import { runMessageCommand, runSearchCommand } from "../../messages/command.js";
-import { runWorkerCommand } from "../../mcp/workers.js";
+import { runWorkerCommand, workerUsage } from "../../mcp/workers.js";
 
 const usage =
-  "用法：/pbot init | status | search [关键词|JSON|setup|index [--status|--rebuild|--clear]] | message [status|migrate [--dry-run]|search [关键词|JSON]|thread <ID|JSON>] | worker [overview|status [ID]|backends|models [backend]|close <ID>|<discover|create|send|reply|result|close> <JSON>]";
+  "用法：/pbot init | status | search [关键词|JSON|setup|index [--status|--rebuild|--clear]] | message [status|migrate [--dry-run]|search [关键词|JSON]|thread <ID|JSON>] | " + workerUsage;
 
 export function registerDshCommand(ctx: Context, workspaces: DshWorkspaces) {
   ctx.commands.register({

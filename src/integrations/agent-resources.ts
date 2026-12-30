@@ -44,9 +44,9 @@ export function formatWorkspaceSkills(skills: readonly WorkspaceSkillMeta[]): st
 
 function formatWorkerTemplates(templates: readonly WorkerTemplate[]): string {
   if (!templates.length) return "";
-  const lines = templates.map(({ id, name, description }) => {
+  const lines = templates.map(({ templateId: id, name, description }) => {
     const label = name === id ? id : `${name}（${id}）`;
-    return `- ${label}　${description}`;
+    return description ? `- ${label}　${description}` : `- ${label}`;
   });
   return "## 工作区成员\n\n" + lines.join("\n");
 }

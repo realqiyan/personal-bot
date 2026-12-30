@@ -39,16 +39,18 @@ pbot status
 | 使用工作区共享的 MCP 工具 | 各宿主用 `shared_tool_discover` 列服务，指定 `server` 查工具，再加 `tool` 看参数。已知用法时直接用 `shared_tool_call` 调用。[共享 MCP 工具](docs/guides/capabilities.md) |
 | 共享可复用的操作步骤 | 把 Personal Bot 工作区技能保存在 `.pbot/skills/<名称>/SKILL.md`。项目交付物按对应项目的约定归档。[工作区技能与工具](docs/guides/capabilities.md) |
 
-### 把任务交给指定助手
+### 委派任务
 
-以「让支付审查员复核退款改动」为例，在主会话调用以下 MCP 工具。
+用 `worker_list({})` 查看可用成员和宿主。内置 `general` 模板默认使用当前宿主类型，工作区可设置其他默认后端。派发时可用 `backend` 指定宿主，用 `workspace` 指定工作目录。将回执原样传给 `worker_result`。
 
-1. 调用 `worker_discover({"target":"templates"})`，按名称和职责找到支付审查员，把该模板返回的 `create` 参数原样交给 `worker_create`。如果用户直接指定宿主，例如 Codex，可用 `worker_create({"backend":"codex"})`。
-2. 用返回的 `workerId` 调用 `worker_send`。在 `message` 中写清助手所需的背景、文件路径、范围和交付物，例如「审查 `src/refunds/` 的未提交改动，检查重复退款风险，列出文件位置和触发条件。只做审查。」
-3. 默认安静等待结果或输入、授权请求。收到 `needsResponse` 时，向用户展示请求，用 `worker_reply` 提交答复。需要并行处理其他工作时，用 `waitMs: 0` 派发，稍后用 `worker_result` 收取结果。
-4. 返回 `nextOffset` 时，调用 `worker_result` 并传回对应的 `cycleId`，将 `nextOffset` 填入 `offset` 续读下一页。需要追问时继续用 `worker_send`，任务结束后用 `worker_close` 关闭助手。
+```js
+const review = worker_send({ "templateId": "general", "message": "只读审查 src/refunds/，列出可能重复退款的位置和触发条件。" })
+worker_result(review)
+const followUp = worker_send({ "taskId": review.taskId, "message": "哪些测试覆盖了这些情况？" })
+worker_result(followUp)
+```
 
-可用 `worker_discover({"target":"backends"})` 查看本机目标。首次使用某个目标时，按指南安装对应的 ACP 程序并配置宿主认证。Pi 和 dsh 也支持在聊天框使用 `/pbot worker`。[后端安装、助手模板与命令示例](docs/guides/cross-harness-workers.md)
+每项任务都可以追问。回执中的 `taskId` 保持不变，`turn` 逐轮递增。收到 `pendingRequests` 时，向用户展示请求并用 `worker_reply` 提交决定。[后端安装、助手模板与命令示例](docs/guides/cross-harness-workers.md)
 
 ## 配置、升级与停用
 

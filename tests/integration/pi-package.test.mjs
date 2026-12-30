@@ -154,18 +154,19 @@ test("a coordinator can discover worker templates and pick up changes made by th
   const { root, session } = await host(t, { prepare: root => writeWorkerTemplates(root, templates) });
   await session._prepareRun({ messageType: "user", prompt: "Find the payments reviewer" });
   const discover = async id => scriptValue(await runScript(session, id, `
-    const result = await tools.mcp__pbot__worker_discover({ target: "templates" });
+    const result = await tools.mcp__pbot__worker_list({ kind: "templates" });
     return JSON.parse(result.content[0].text).templates;
   `));
   const previous = await discover("before-update");
   templates.review.description = "Review refunds";
   const file = await writeWorkerTemplates(root, templates);
   const current = await discover("after-update");
-  const [notes, review] = current;
+  const [notes, review, general] = current;
+  assert.equal(general.templateId, "general");
   assert.deepEqual(notes, previous[0]);
   assert.equal(previous[1].description, "Review payments");
   assert.equal(review.description, "Review refunds");
-  assert.equal(review.create.workspace, join(root, "../payments"));
+  assert.equal(review.workspace, join(root, "../payments"));
   assert.deepEqual(JSON.parse(await readFile(file, "utf8")), templates);
   assert.deepEqual(await readdir(join(root, ".pbot/worker")), ["templates.json"]);
 });
@@ -220,7 +221,7 @@ test("Pi mounts one pbot server for any active tool group independently of messa
     assert.equal(names.includes("mcp__pbot__shared_tool_call"), mcp);
     assert.equal(names.includes("mcp__pbot__workspace_search"), search);
     assert.equal(names.includes("mcp__pbot__workspace_thread"), search);
-    assert.equal(names.includes("mcp__pbot__worker_discover"), workers);
+    assert.equal(names.includes("mcp__pbot__worker_list"), workers);
     assert.ok(!names.includes("workspace_search") && !names.includes("workspace_thread"));
   }
 });

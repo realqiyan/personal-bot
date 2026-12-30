@@ -39,14 +39,14 @@ test("dsh management exposes snapshot, history, and /pbot worker while rejecting
     await assert.rejects(management.snapshot({ ...request, input: {} }, signal));
 
     const backends = await run("/pbot worker backends");
-    assert.equal(backends.target, "backends");
+    assert.equal(backends.kind, "backends");
     assert.ok(Array.isArray(backends.backends) && backends.backends.length > 0);
-    assert.deepEqual(await run("/pbot worker status"), { target: "workers", workers: [] });
+    assert.deepEqual(await run("/pbot worker status"), { kind: "tasks", tasks: [] });
     const overview = await run("/pbot worker");
-    assert.equal(overview.target, "overview");
-    assert.deepEqual(overview.workers, []);
+    assert.equal(overview.kind, "overview");
+    assert.deepEqual(overview.templates.map(t => t.templateId), ["general"]);
     assert.ok(overview.backends.length > 0);
-    assert.deepEqual(await run('/pbot worker discover {"target":"workers"}'), { target: "workers", workers: [] });
+    assert.deepEqual(await run('/pbot worker list {}'), overview);
 
     const messageResult = await management.messages({ ...request, input: { action: "search", host: "dsh" } }, signal);
     assert.equal(messageResult.total, 0);

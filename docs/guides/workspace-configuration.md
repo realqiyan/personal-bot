@@ -2,7 +2,7 @@
 
 Pi、dsh、Claude Code、Antigravity、Codex、Qoder CLI 和独立 MCP 服务读取已绑定根目录的 `.pbot/config.json`。父目录中的配置只对绑定到该父目录的会话生效。工作区可分别启用提示词、技能、MCP、消息归档、搜索和 worker 委派。[工作区与模型上下文设计](../architecture/model-context.md)
 
-在 `.pbot/worker/templates.json` 中可保存常用的 Harness、执行工作区、模型和思考深度组合。模板归主工作区管理，已启用 Personal Bot 的执行目录使用自己的 Harness 命令和权限，普通执行目录使用主工作区的设置。[配置和选用 worker 模板](cross-harness-workers.md#自定义-worker-模板)
+使用内置通用助手无需创建文件。常用的后端、工作区和模型设置可写入 `.pbot/worker/templates.json`。[配置和选用 worker 模板](cross-harness-workers.md#自定义-worker-模板)
 
 ## 初始化与状态
 
@@ -121,6 +121,28 @@ stdio 子进程继承路径、用户目录、语言和临时目录等基础环�
 
 服务清单和白名单在下一次发现或调用时生效。引入新的环境变量时，确保启动宿主的环境已包含该变量，重新加载挂载。Pi 可执行 `/reload`，dsh 可打开新会话，Codex 还需[按名称转发变量](../hosts/codex-qoder.md#codex-转发工作区-mcp-所需的环境变量)。首次给受派助手启用共享服务时，新建或恢复助手会话。
 
+## Worker 默认设置
+
+`.pbot/config.json` 中的 `features.workers` 控制是否允许委派。顶层 `workers` 为新任务提供默认值，两者可以分别设置。下面的配置让没有指定后端的模板优先使用 Pi。
+
+```json
+{
+  "enabled": true,
+  "workers": {
+    "defaultBackend": "pi"
+  }
+}
+```
+
+| 可选字段 | 含义 |
+| --- | --- |
+| `defaultBackend` | ACP 后端 ID 或 `@host`。省略时采用 `@host`，即当前宿主类型 |
+| `defaultModel` | 模型 ID、名称或 `provider/model` |
+| `defaultThinking` | 目标模型支持的思考等级 |
+| `defaultContextWindow` | 后端支持的窗口大小，单位为 token，取正整数 |
+
+新建任务时，显式传入的 `backend` 和 `workspace` 优先于模板的对应设置。模型、思考等级和上下文窗口优先使用模板设置，未指定的字段依次使用工作区默认值和宿主设置。工作区有独立配置时，使用该目录的默认值、ACP 命令和权限。普通目录沿用当前会话允许使用的启动配置。修改默认值只影响新任务。[派发和追问](cross-harness-workers.md#选择工作区和模型)
+
 ## ACP Harness 配置（`acp`）
 
 通常只需把 ACP 程序和目标 CLI 加入启动宿主的 `PATH`。工作区可省略 `acp`。需要指定程序、环境变量或权限时按后端配置。自定义后端的键名须匹配 `^[a-z0-9][a-z0-9-]{0,63}$`。
@@ -142,8 +164,8 @@ stdio 子进程继承路径、用户目录、语言和临时目录等基础环�
 
 - 自定义目标需提供非空 `command`（以及可选字符串数组 `args`，省略时为 `[]`）；已注册内置目标若只需调整 `env` 或 `permission`，可省略 `command` 和 `args` 以沿用默认启动命令。
 - `permission` 可选值为 `"ask"`（默认）、`"allow"`、`"deny"`：未配置或为 `"ask"` 时保持目标 Harness 自身默认权限策略，遇到 `session/request_permission` 时转发给主会话确认；`"allow"` 自动放行；`"deny"` 自动拒绝。
-- 命令不经过 shell 展开；参数中的相对路径按 worker 的 `cwd` 解析。凭据与模型认证由目标宿主自行管理，不写入此文件。
-- 新建 worker 时固定解析后的可执行路径、参数与权限策略；修改 `.pbot/config.json` 后，MCP 下次 `worker_discover` / `worker_create` 调用自动读取最新 `acp` 配置。
+- 命令直接执行，参数中的相对路径从任务的 `workspace` 解析。凭据与模型认证由目标宿主自行管理。
+- 新建任务时固定可执行路径、参数和权限策略。修改配置后，`worker_list` 和新任务按当前工作区设置解析目标。追问已有任务时复用原来的启动设置。
 
 ### 选择目标 CLI
 

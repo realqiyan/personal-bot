@@ -57,12 +57,12 @@ dsh plugin --profile pbot add /absolute/path/to/personal-bot-<version>.tgz
 | `/pbot status` | 查看工作区、启用状态、模型与消息归档状态 |
 | `/pbot init` | 初始化工作区资料并启用 |
 | `/pbot search [关键词\|JSON]` | 搜索工作区文档与消息归档 |
-| `/pbot worker [命令] [JSON]` | 直接调用跨 Harness worker 工具（如 `/pbot worker status`、`/pbot worker backends`、`/pbot worker models claude`、`/pbot worker create {"backend":"codex"}`） |
+| `/pbot worker [命令] [JSON]` | `/pbot worker templates` 查成员，`/pbot worker send <JSON>` 派发或追问，`/pbot worker status` 查任务，`/pbot worker result <taskId> [turn]` 收取报告，`/pbot worker cancel <taskId>` 取消未结束的轮次。[派发与追问](../guides/cross-harness-workers.md) |
 | `/pbot message [status \| migrate \| JSON]` | 查看消息归档状态、迁移旧归档或按 JSON 检索消息归档 |
 
 同宿主委派沿用 dsh 原生 `subagent` 和 `subagent_fork`。以下任一功能开启时，dsh 通过 `@deepseek-ai/dsh-mcp-client` 挂载一个 `pbot` 服务。
 
-- `features.workers` 提供 `mcp__pbot__worker_*`，用于跨宿主委派。
+- `features.workers` 提供 `mcp__pbot__worker_*`，用于跨宿主委派。聊天命令和 MCP 工具都将 `@host` 解析为 `dsh`，共享任务回执。[选择成员与工作区](../guides/cross-harness-workers.md)
 - `features.search` 提供 `mcp__pbot__workspace_search` 和 `mcp__pbot__workspace_thread`。工作区页和 `/pbot status` 显示检索模式。用 `/pbot search setup` 预览语义检索配置。[搜索与消息归档](../guides/messages.md)
 - `features.mcp` 提供 `mcp__pbot__shared_tool_discover` 和 `mcp__pbot__shared_tool_call`。工作区共享服务的工具按需查询，另行配置的 dsh 原生服务沿用宿主设置。[调用示例](../guides/capabilities.md)
 

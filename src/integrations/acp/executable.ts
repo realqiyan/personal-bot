@@ -48,6 +48,6 @@ export function acpExecutable(command: string, backend: AcpBackend, harness?: Ac
     ...(harness?.configureHint ? [harness.configureHint] : []),
     "检查安装路径：command -v " + (nativePi ? "pi" : targetCommand) + (!nativePi && backend === "pi" ? "；另用 command -v pi 检查 Pi。" : "。"),
     pathHint,
-    "安装后重试原 start 请求；PATH 变化时重启主宿主。配置修改后，Pi 执行 /reload，dsh 重启宿主。",
+    "安装后重试 worker_send。PATH 变化时重启主宿主。配置修改后，Pi 执行 /reload，dsh 重启宿主。",
   ].join("\n"));
 }

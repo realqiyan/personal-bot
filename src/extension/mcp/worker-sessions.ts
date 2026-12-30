@@ -1,357 +1,283 @@
-import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { object } from "../../common/json.js";
-import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
+import { isAcpBackend, requireThat } from "../../common/validation.js";
+import { getAcpHarness } from "../../integrations/acp/registry.js";
 import { AcpWorkerHost } from "../../integrations/acp/agents.js";
-import { canonicalAcpBackend, discoverAcpBackends, inspectAcpBackends, knownAcpBackends } from "../../integrations/acp/launch.js";
-import {
-  acpElicitationActions, isAcpElicitationValue, type AcpCommands, type AcpElicitationContent,
-  type AcpModelSelection, type McpWorkerToolName,
-} from "../../model/acp.js";
-import { workerReportPageSize as reportPageSize } from "../../model/agent.js";
-import type { AgentCycle, AgentOutput, AgentOwner, AgentView } from "../../model/agent.js";
-import { AgentService, reportPage, workerControlRoots } from "../../services/agents/agent-service.js";
+import { canonicalAcpBackend, discoverAcpBackends, inspectAcpBackends } from "../../integrations/acp/launch.js";
+import type { AcpCommands, WorkerOptionSources, WorkerOptions } from "../../model/acp.js";
+import { defaultWorkerBackend, type WorkspaceConfiguration } from "../../model/workspace-config.js";
+import type { AgentOwner, AgentView } from "../../model/agent.js";
+import { AgentService, workerControlRoots } from "../../services/agents/agent-service.js";
 import { readWorkspaceConfig, requireWorkspaceWorkers } from "../../services/workspace/workspace-config.js";
 import { discoverWorkerTemplates } from "../../services/workspace/worker-templates.js";
 import { defaultWorkerDirectory } from "./mount.js";
-import { integerArgument, stringArgument } from "./tool-arguments.js";
-import { buildPbotWorkerTools, defaultWaitMs, discoverTargets, maxOffset, maxWaitMs } from "./worker-tools.js";
+import { resolveWorkspace } from "./tool-arguments.js";
+import type { WorkerCall } from "./worker-input.js";
 
-const readyTimeoutMs = 45_000;
 export const inputClosed = new Error("MCP 输入已关闭。");
 
-function asContent(args: Record<string, unknown>, key: string): AcpElicitationContent | undefined {
-  const value = args[key];
-  if (value === undefined || value === null) return undefined;
-  requireThat(object(value), `参数 ${key} 必须是 JSON 对象。`);
-  for (const [field, entry] of Object.entries(value)) {
-    requireThat(isAcpElicitationValue(entry), `参数 ${key}.${field} 必须是字符串、数字、布尔值或字符串数组。`);
+function backendName(raw: string, commands: AcpCommands, host: string | undefined) {
+  const name = raw === defaultWorkerBackend ? host : raw;
+  requireThat(name, "无法识别 @host。请用 worker_list 查询可用后端并显式指定 backend。");
+  const backend = canonicalAcpBackend(name, commands);
+  requireThat(isAcpBackend(backend), "无效的 backend 名称：" + raw);
+  return backend;
+}
+
+type List = Extract<WorkerCall, { name: "worker_list" }>;
+type Send = Extract<WorkerCall, { name: "worker_send" }>;
+
+function receipt(taskId: string, turn: number | undefined) {
+  requireThat(turn, "任务没有入队回执。");
+  return { taskId, turn };
+}
+
+async function templateFor(root: string, id: string | undefined) {
+  if (!id) return;
+  const catalog = await discoverWorkerTemplates(root);
+  if (catalog.templateError) throw new Error(catalog.templateError);
+  const template = catalog.templates.find(item => item.templateId === id);
+  requireThat(template, catalog.errors?.find(item => item.templateId === id)?.message ??
+    `找不到助手模板 ${id}。用 worker_list 查询 templates。`);
+  return template;
+}
+
+/** A plain directory borrows the caller's launch settings. An explicit workspace controls its own access. */
+async function executionContext(root: string, config: WorkspaceConfiguration, path?: string) {
+  const workspace = path ? await resolveWorkspace(path) : root;
+  if (workspace !== root) {
+    const local = await readWorkspaceConfig(workspace);
+    if (local.present) {
+      requireWorkspaceWorkers(local, workspace);
+      return { workspace, control: workspace, config: local };
+    }
   }
-  return value as AcpElicitationContent;
+  return { workspace, control: root, config };
 }
 
-function presentCycle(cycle: AgentCycle) {
-  return {
-    state: cycle.state,
-    ...(cycle.error ? { error: cycle.error } : {}),
-  };
+function taskOptions(template: WorkerOptions | undefined, config: WorkspaceConfiguration) {
+  const defaults = config.workers;
+  const options: WorkerOptions = {};
+  const sources: WorkerOptionSources = {};
+  function pick<K extends keyof WorkerOptions>(key: K, fallback: WorkerOptions[K]) {
+    const value = template?.[key] ?? fallback;
+    if (value === undefined) return;
+    options[key] = value;
+    sources[key] = template?.[key] !== undefined ? "template" : "workspace";
+  }
+  pick("model", defaults?.defaultModel);
+  pick("thinking", defaults?.defaultThinking);
+  pick("contextWindow", defaults?.defaultContextWindow);
+  return { ...options, ...(Object.keys(sources).length ? { optionSources: sources } : {}) };
 }
 
-function presentSelection(selection?: AcpModelSelection) {
-  if (!selection) return undefined;
-  const entries = Object.entries(selection).filter(([, value]) => value !== undefined);
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
-function presentWorker(value: AgentView & {
-  report?: string;
-  totalLength?: number;
-  nextOffset?: number | null;
-}, messageId?: string) {
-  const relevant = messageId === undefined || value.cycle?.requestIds.includes(messageId);
-  const selection = presentSelection(value.selection);
-  const truncated = value.nextOffset !== undefined && value.nextOffset !== null;
-  return {
-    workerId: value.agentId,
-    backend: value.backend,
-    state: value.state,
-    activity: value.state === "stopping" ? "正在停止" : !relevant && value.state === "idle" ? "已提交" : value.activity,
-    alive: value.alive,
-    ...(selection ? { selection } : {}),
-    ...(relevant && value.pendingRequests?.length ? { pendingRequests: value.pendingRequests } : {}),
-    ...(relevant && value.cycle ? { cycle: presentCycle(value.cycle) } : {}),
-    ...(value.report !== undefined ? { report: value.report } : {}),
-    ...(truncated ? { cycleId: value.cycle?.cycleId, totalLength: value.totalLength, nextOffset: value.nextOffset } : {}),
-    ...(value.error ? { error: value.error } : {}),
-  };
-}
-
-/** Own the ACP sessions, control roots and pending output of one MCP coordinator. */
+/** One coordinator owns all its workers, including those executing in other workspaces. */
 export class WorkerSessions {
-  readonly #services = new Map<string, { service: AgentService; host: AcpWorkerHost; owner: AgentOwner }>();
-  readonly #workerWorkspaces = new Map<string, string>();
+  readonly #services = new Map<string, { service: AgentService; host: AcpWorkerHost }>();
+  readonly #taskWorkspaces = new Map<string, string>();
+  readonly #owner: AgentOwner;
   #inputEnded = false;
 
   constructor(
     private readonly directory: string | undefined,
-    private readonly sessionId: string,
-    private readonly defaultBackend: string | undefined,
+    sessionId: string,
     private readonly lifetime: AbortSignal,
     private readonly borrowed = false,
-  ) {}
-
-  toolDefinitions(commands: AcpCommands | undefined, workspaceBound: boolean, enabled: boolean, root?: string) {
-    if (!enabled) return [];
-    const backend = this.defaultBackend ? canonicalAcpBackend(this.defaultBackend, commands) : undefined;
-    return buildPbotWorkerTools(commands, backend, workspaceBound, root);
+    private callerHost?: string,
+  ) {
+    this.#owner = { sessionId, leaf: null, branch: [] };
   }
 
-  private resolveBackend(rawArgs: Record<string, unknown>, commands: AcpCommands | undefined, allowDefault: boolean): string {
-    const raw = stringArgument(rawArgs, "backend") ?? (allowDefault ? this.defaultBackend : undefined);
-    requireThat(raw, `缺少必填参数：backend（请指定目标程序：${knownAcpBackends(commands).join(", ")}）。`);
-    const backend = canonicalAcpBackend(raw, commands);
-    requireThat(isAcpBackend(backend), "无效的 backend 名称：" + raw);
-    return backend;
+  /** Trust the mount first. A standalone MCP client can identify a registered harness by name. */
+  identifyClient(name: string) {
+    if (this.callerHost) return;
+    const backend = canonicalAcpBackend(name);
+    if (getAcpHarness(backend)) this.callerHost = backend;
   }
 
-  workspaceFor(workerId: string, bound?: string): string | undefined {
-    const known = this.#workerWorkspaces.get(workerId);
+  workspaceFor(taskId: string, bound?: string): string | undefined {
+    const known = this.#taskWorkspaces.get(taskId);
     if (known) return known;
-    for (const [root, entry] of this.#services) {
-      if (entry.service.has(workerId, entry.owner)) {
-        this.#workerWorkspaces.set(workerId, root);
+    for (const [root, { service }] of this.#services) {
+      if (service.has(taskId, this.#owner)) {
+        this.#taskWorkspaces.set(taskId, root);
         return root;
       }
     }
-    if (this.directory && bound) return workerControlRoots(this.directory, this.sessionId, workerId)[0];
+    if (this.directory && bound) return workerControlRoots(this.directory, this.#owner.sessionId, taskId)[0];
     return undefined;
   }
 
-  private workerService(root: string, commands: AcpCommands = {}) {
+  private workerService(root: string, commands?: AcpCommands) {
     let entry = this.#services.get(root);
     if (!entry) {
       const directory = this.directory ?? defaultWorkerDirectory(root);
       const host = new AcpWorkerHost(directory, commands);
-      entry = {
-        host,
-        service: new AgentService(root, directory, host),
-        owner: { sessionId: this.sessionId, leaf: null, branch: [] },
-      };
+      entry = { host, service: new AgentService(root, directory, host) };
       this.#services.set(root, entry);
-    } else {
+    } else if (commands) {
       entry.host.commands = commands;
     }
     return entry;
   }
 
-  private async workerForInput(service: AgentService, owner: AgentOwner, workerId: string, signal?: AbortSignal) {
-    const current = service.status(workerId, owner);
-    if (current.workspace !== service.root) {
-      // A plain execution directory can opt in or disable delegation after the worker starts.
-      const config = await readWorkspaceConfig(current.workspace);
-      if (config.present) requireWorkspaceWorkers(config, current.workspace);
-    }
-    signal?.throwIfAborted();
-    this.lifetime.throwIfAborted();
-    return current;
-  }
-
-  /** Stop an owned worker after the runtime validates its control workspace. */
-  stop(root: string, workerId: string) {
-    const { service, owner } = this.#services.get(root) ?? this.workerService(root);
-    return presentWorker(service.stop(workerId, owner));
-  }
-
-  /** Wait until ACP handshake and model/thinking configuration finish so invalid options fail synchronously on create/resume. */
-  private async waitReady(
-    service: AgentService,
-    owner: AgentOwner,
-    workerId: string,
-    timeoutMs: number,
-    signal?: AbortSignal,
-  ) {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      signal?.throwIfAborted();
-      this.lifetime.throwIfAborted();
-      const current = service.status(workerId, owner);
-      if (current.state === "error" || current.state === "stopped") {
-        throw new Error(current.error || "worker 启动失败。");
-      }
-      if (current.state === "idle" || current.state === "busy") return current;
-      if (Date.now() >= deadline) return current;
-      await delay(50);
-    }
-  }
-
-  private async waitFor(
-    service: AgentService,
-    owner: AgentOwner,
-    workerId: string,
-    requestId: string | undefined,
-    timeoutMs: number,
-    offset = 0,
-    signal?: AbortSignal,
-    observed?: () => AgentOutput | undefined,
-  ) {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      signal?.throwIfAborted();
-      this.lifetime.throwIfAborted();
-      const { current, cycle, terminal, blockedByPriorRequest, report = "" } = service.outputStatus(workerId, owner, requestId, observed);
-      if (terminal || (cycle && cycle.state !== "running")) {
-        const page = reportPage(report, offset, reportPageSize);
-        return { settled: true, ...presentWorker(cycle ? { ...current, ...page } : current) };
-      }
-      if (blockedByPriorRequest && !Number.isFinite(timeoutMs)) {
-        return { settled: false, blockedByPriorRequest: true, ...presentWorker(current) };
-      }
-      if (current.pendingRequests?.length) {
-        return {
-          settled: false,
-          needsResponse: true,
-          ...presentWorker(current),
-        };
-      }
-      if (Date.now() >= deadline) {
-        return { settled: false, timedOut: true, ...presentWorker(current) };
-      }
-      if (this.#inputEnded && !Number.isFinite(deadline)) throw inputClosed;
-      await delay(100);
-    }
-  }
-
-  private async discover(args: Record<string, unknown>, root: string, commands?: AcpCommands, signal?: AbortSignal) {
-    if (args.target === "templates") {
-      const extra = Object.keys(args).find(key => key !== "target" && key !== "workspace");
-      requireThat(extra === undefined, `查询模板只接受 target 和 workspace，收到参数 ${extra}。`);
-      return discoverWorkerTemplates(root);
-    }
-
-    const { host, service, owner } = this.workerService(root, commands);
-    const target = stringArgument(args, "target") ?? "overview";
-    requireThat(isOneOf(target, discoverTargets),
-      `参数 target 无效：${target}（可用：${discoverTargets.join(", ")}）。`);
-    const workerId = stringArgument(args, "workerId");
-    const backend = stringArgument(args, "backend");
-    const model = stringArgument(args, "model");
-    if (target !== "workers") {
-      requireThat(workerId === undefined, '参数 workerId 仅在 target="workers" 时可用。');
-    }
-    if (target !== "models") {
-      requireThat(backend === undefined && model === undefined, '参数 backend / model 仅在 target="models" 时可用。');
-    }
-    if (target === "backends" || target === "models") {
-      const cancel = signal ? AbortSignal.any([signal, this.lifetime]) : this.lifetime;
-      if (target === "backends") return { target, backends: await discoverAcpBackends(commands, root, cancel) };
-      const selected = this.resolveBackend(args, commands, true);
-      return { target, ...(await host.inspectModels(selected, root, model ? { model } : {}, cancel)) };
-    }
-    const workers: AgentView[] = [];
-    const roots = this.directory && args.workspace === undefined
-      ? workerControlRoots(this.directory, this.sessionId, workerId) : [root];
-    if (workerId && !roots.length) roots.push(root); // Preserve the normal missing or foreign ID error.
-    for (const control of roots) {
-      if (control !== root) {
-        const config = await readWorkspaceConfig(control);
-        if (workerId) requireWorkspaceWorkers(config, control);
-        else if (!config.enabled || config.features?.workers === false) continue;
-      }
-      const selected = control === root ? service : this.workerService(control).service;
-      const views = workerId ? [selected.outputStatus(workerId, owner).current] : selected.list(owner);
-      for (const view of views) this.#workerWorkspaces.set(view.agentId, control);
-      workers.push(...views);
-    }
+  private describe(service: AgentService, view: AgentView & { activeTurn?: number; queuedTurns?: number[] }) {
+    const taskId = view.agentId;
+    const turn = view.sequence;
     return {
-      target,
-      ...(target === "overview" ? { backends: inspectAcpBackends(commands, root) } : {}),
-      workers: workers.map(worker => presentWorker(worker)),
+      taskId, ...(turn ? { turn } : {}), ...service.turnSummary(taskId, this.#owner, turn),
+      ...(view.templateId ? { templateId: view.templateId } : {}),
+      backend: view.backend, workspace: view.workspace,
+      ...(view.activeTurn ? { activeTurn: view.activeTurn } : {}),
+      ...(view.queuedTurns?.length ? { queuedTurns: view.queuedTurns } : {}),
     };
   }
 
-  async call(
-    name: Exclude<McpWorkerToolName, "worker_close">,
-    rawArgs: Record<string, unknown>,
-    context: { controlRoot: string; executionRoot: string; commands: AcpCommands | undefined },
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const { controlRoot, executionRoot, commands } = context;
-    if (name === "worker_discover") return this.discover(rawArgs, controlRoot, commands, signal);
-    const { service, owner } = this.workerService(controlRoot, commands);
-    switch (name) {
-      case "worker_create": {
-        const backend = this.resolveBackend(rawArgs, commands, false);
-        const model = stringArgument(rawArgs, "model");
-        const thinking = stringArgument(rawArgs, "thinking");
-        const created = await service.start({
-          backend,
-          ...(model ? { model } : {}),
-          ...(thinking ? { thinking } : {}),
-        }, owner, executionRoot);
-        this.#workerWorkspaces.set(created.agentId, controlRoot);
-        const ready = await this.waitReady(service, owner, created.agentId, readyTimeoutMs, signal);
-        return {
-          ...presentWorker(ready),
-          capabilities: { resume: ready.capabilities.resume },
-        };
+  private async list(call: List, root: string, config: WorkspaceConfiguration, signal: AbortSignal) {
+    const { kind } = call;
+    const target = await executionContext(root, config, call.workspace);
+    const commands = target.config.acp ?? {};
+    signal.throwIfAborted();
+    if (kind === "models") {
+      const { host } = this.workerService(target.control, commands);
+      const options = call.model ? { model: call.model } : {};
+      return { kind, ...await host.inspectModels(backendName(call.backend, commands, this.callerHost), target.workspace, target.control, options, signal) };
+    }
+    if (kind === "templates" || kind === "backends") {
+      if (kind === "backends") return { kind, backends: await discoverAcpBackends(commands, target.control, signal) };
+      const catalog = await discoverWorkerTemplates(root);
+      if (catalog.templateError) throw new Error(catalog.templateError);
+      return { kind, ...catalog };
+    }
+    if (call.taskId !== undefined) {
+      const { service } = this.workerService(root);
+      const view = service.inspect(call.taskId, this.#owner);
+      requireThat(!call.workspace || view.workspace === target.workspace, "该任务不在指定的 workspace。");
+      return { kind, tasks: [this.describe(service, view)] };
+    }
+    const { workspace, activeOnly, limit, offset } = call;
+    const roots = this.directory ? workerControlRoots(this.directory, this.#owner.sessionId)
+      : new Set([root, target.control, ...this.#services.keys()]);
+    const tasks: { service: AgentService; view: AgentView }[] = [];
+    for (const control of roots) {
+      if (control !== root) {
+        const local = await readWorkspaceConfig(control);
+        if (!local.enabled || local.features?.workers === false) continue;
       }
-      case "worker_send": {
-        const workerId = stringArgument(rawArgs, "workerId", true);
-        const message = stringArgument(rawArgs, "message", true);
-        const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
-        const current = await this.workerForInput(service, owner, workerId, signal);
-        requireThat(current.state !== "stopping", "worker 正在停止，请稍后重试。");
-        const requestId = randomUUID();
-        using observation = waitMs > 0 ? service.observeOutput(workerId, owner, requestId) : undefined;
-        if (current.alive) {
-          const sent = service.send(workerId, message, "followUp", owner, [], requestId);
-          if (waitMs > 0) return await this.waitFor(service, owner, workerId, sent.requestId, waitMs, 0, signal, observation?.read);
-          return presentWorker(sent, requestId);
-        }
-        const startedAt = Date.now();
-        const resumed = await service.resume(workerId, message, owner, requestId);
-        const ready = await this.waitReady(service, owner, workerId, waitMs > 0 ? Math.min(waitMs, readyTimeoutMs) : readyTimeoutMs, signal);
-        if (waitMs > 0 && resumed.requestId) {
-          const remaining = Math.max(0, waitMs - (Date.now() - startedAt));
-          return await this.waitFor(service, owner, workerId, resumed.requestId, remaining, 0, signal, observation?.read);
-        }
-        const response = presentWorker(ready, requestId);
-        return { ...response, ...(response.pendingRequests?.length ? { settled: false, needsResponse: true } : {}) };
-      }
-      case "worker_reply": {
-        const workerId = stringArgument(rawArgs, "workerId", true);
-        const action = stringArgument(rawArgs, "action", true);
-        requireThat(isOneOf(action, acpElicitationActions),
-          `参数 action 无效：${action}（可用：${acpElicitationActions.join(", ")}）。`);
-        const requestId = stringArgument(rawArgs, "requestId");
-        const optionId = stringArgument(rawArgs, "optionId");
-        const content = asContent(rawArgs, "content");
-        const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
-        const current = await this.workerForInput(service, owner, workerId, signal);
-        requireThat(current.pendingRequests?.length, "当前没有待回复的请求。");
-        const interactionId = requestId ?? (current.pendingRequests.length === 1 ? current.pendingRequests[0]!.requestId : undefined);
-        const messageId = current.cycle?.requestIds[0];
-        using observation = waitMs > 0 && messageId ? service.observeOutput(workerId, owner, messageId) : undefined;
-        const updated = service.respond(workerId, {
-          action,
-          ...(interactionId ? { requestId: interactionId } : {}),
-          ...(optionId ? { optionId } : {}),
-          ...(content !== undefined ? { content } : {}),
-        }, owner);
-        if (waitMs > 0) return await this.waitFor(service, owner, workerId, messageId, waitMs, 0, signal, observation?.read);
-        return presentWorker(updated, messageId);
-      }
-      case "worker_result": {
-        const workerId = stringArgument(rawArgs, "workerId", true);
-        const offset = integerArgument(rawArgs, "offset", 0, maxOffset) ?? 0;
-        const waitMs = integerArgument(rawArgs, "waitMs", 0, maxWaitMs) ?? defaultWaitMs;
-        const cycleId = stringArgument(rawArgs, "cycleId");
-        if (cycleId) {
-          const page = await service.read(workerId, owner, cycleId, offset, reportPageSize);
-          requireThat(page.cycle && page.cycle.state !== "running", "需要已完成的报告。");
-          delete page.pendingRequests;
-          return { settled: true, ...presentWorker(page) };
-        }
-        return this.waitFor(service, owner, workerId, undefined, waitMs, offset, signal);
+      signal.throwIfAborted();
+      const { service } = this.workerService(control);
+      for (const view of service.list(this.#owner)) {
+        if (workspace && view.workspace !== target.workspace) continue;
+        if (activeOnly && !view.alive) continue;
+        this.#taskWorkspaces.set(view.agentId, control);
+        tasks.push({ service, view });
       }
     }
-    throw new Error(`未知工具：${name satisfies never}`);
+    tasks.sort((a, b) => b.view.startedAt - a.view.startedAt || a.view.agentId.localeCompare(b.view.agentId));
+    const page = [];
+    let count = 0;
+    for (const { service, view } of activeOnly ? tasks : tasks.slice(offset, offset + limit + 1)) {
+      const item = this.describe(service, view);
+      if (activeOnly) {
+        if (!["queued", "running", "needs_reply", "blocked"].includes(item.status)) continue;
+        if (count++ < offset) continue;
+      }
+      page.push(item);
+      if (page.length > limit) break;
+    }
+    return {
+      kind,
+      ...(kind === "overview" ? {
+        ...await discoverWorkerTemplates(root),
+        backends: inspectAcpBackends(commands, target.control).filter(item => item.available)
+          .map(({ backend, permission, cli }) => ({ backend, permission, ...(cli ? { cli } : {}) })),
+      } : {}),
+      tasks: page.slice(0, limit),
+      ...(page.length > limit ? { next: {
+        kind: "tasks", ...(workspace ? { workspace: target.workspace } : {}), ...(activeOnly ? { activeOnly } : {}), limit, offset: offset + limit,
+      } } : {}),
+    };
   }
 
-  /** Drain one-shot stdio requests with a ready result or an explicit time limit. */
+  private async start(call: Send, root: string, config: WorkspaceConfiguration, signal: AbortSignal) {
+    const template = await templateFor(root, call.templateId);
+    const target = await executionContext(root, config, call.workspace ?? template?.workspace);
+    const commands = target.config.acp ?? {};
+    const raw = call.backend ?? template?.backend ?? target.config.workers?.defaultBackend ?? defaultWorkerBackend;
+    const backend = backendName(raw, commands, this.callerHost);
+    signal.throwIfAborted();
+    const { service } = this.workerService(target.control, commands);
+    const created = await service.start({
+      backend, message: call.message,
+      ...(template ? { templateId: template.templateId } : {}),
+      ...taskOptions(template, target.config),
+    }, this.#owner, target.workspace);
+    this.#taskWorkspaces.set(created.agentId, target.control);
+    return receipt(created.agentId, created.turn);
+  }
+
+  private async result(call: Extract<WorkerCall, { name: "worker_result" }>, service: AgentService, signal: AbortSignal) {
+    const { taskId, offset, waitMs } = call;
+    const { turn, requestId } = service.turn(taskId, this.#owner, call.turn);
+    const ref = { taskId, turn };
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      signal.throwIfAborted();
+      const task = service.task(taskId, this.#owner, requestId, offset);
+      if ("report" in task) {
+        const { nextOffset, totalLength, ...result } = task;
+        return {
+          ...ref, ...result,
+          ...(nextOffset !== null ? { totalLength, next: { ...ref, offset: nextOffset } } : {}),
+        };
+      }
+      if ("pendingRequests" in task) {
+        return {
+          ...ref, status: task.status, ...(task.selection ? { selection: task.selection } : {}),
+          pendingRequests: task.pendingRequests.map(request => ({ taskId, turn: task.waiting, ...request })),
+        };
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return { ...ref, ...task };
+      if (this.#inputEnded && !Number.isFinite(deadline)) throw inputClosed;
+      await delay(Math.min(100, remaining));
+    }
+  }
+
+  async call(call: WorkerCall, root: string, config: WorkspaceConfiguration, signal?: AbortSignal) {
+    const cancel = signal ? AbortSignal.any([signal, this.lifetime]) : this.lifetime;
+    if (call.name === "worker_list") return this.list(call, root, config, cancel);
+    const { taskId } = call;
+    if (call.name === "worker_send" && !taskId) return this.start(call, root, config, cancel);
+    requireThat(taskId, "缺少 taskId。");
+    const { service } = this.workerService(root, config.acp ?? {});
+    if (call.name === "worker_cancel") return { taskId, cancelRequested: service.cancel(taskId, this.#owner) };
+    if (call.name === "worker_result") return this.result(call, service, cancel);
+
+    const current = service.status(taskId, this.#owner);
+    if (current.workspace !== root) {
+      const local = await readWorkspaceConfig(current.workspace);
+      if (local.present) requireWorkspaceWorkers(local, current.workspace);
+    }
+    cancel.throwIfAborted();
+    if (call.name === "worker_reply") {
+      service.respond(taskId, this.#owner, call.turn, call.reply);
+      return receipt(taskId, call.turn);
+    }
+    const sent = await service.activate(taskId, this.#owner, { message: call.message }, cancel);
+    return receipt(taskId, sent.turn);
+  }
+
   endInput() {
     this.#inputEnded = true;
   }
 
   async close(preserve: boolean) {
-    // A mounted stdio connection borrows its host's session, including across Pi reload.
-    // The native owner can quit before issuing any worker calls in the restored runtime.
     if (this.directory && !preserve && !this.borrowed) {
-      for (const root of workerControlRoots(this.directory, this.sessionId)) this.workerService(root);
+      for (const root of workerControlRoots(this.directory, this.#owner.sessionId)) this.workerService(root);
     }
     const entries = [...this.#services.values()];
     this.#services.clear();
-    this.#workerWorkspaces.clear();
-    await Promise.allSettled(entries.map(({ service, owner }) => service.close(owner, preserve || this.borrowed)));
+    this.#taskWorkspaces.clear();
+    await Promise.allSettled(entries.map(({ service }) => service.close(this.#owner, preserve || this.borrowed)));
   }
 }

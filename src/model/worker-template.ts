@@ -1,17 +1,15 @@
-export interface WorkerTemplate {
-  id: string;
+import type { WorkerOptions } from "./acp.js";
+
+export interface WorkerTemplate extends WorkerOptions {
+  templateId: string;
   name: string;
-  description: string;
-  create: {
-    backend: string;
-    workspace: string;
-    model?: string;
-    thinking?: string;
-  };
+  description?: string;
+  backend?: string;
+  workspace?: string;
 }
 
 export interface WorkerTemplateError {
-  id: string;
+  templateId: string;
   message: string;
 }
 

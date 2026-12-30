@@ -25,6 +25,9 @@ export const piAcpHarness: AcpHarnessAdapter = {
       },
     };
   },
+  isMissingSession(code, data, sessionId) {
+    return code === -32602 && data === `Unknown sessionId: ${sessionId}`;
+  },
   parseModelValue(value) {
     const separator = value.indexOf("/");
     if (separator > 0) return { provider: value.slice(0, separator), model: value.slice(separator + 1) };

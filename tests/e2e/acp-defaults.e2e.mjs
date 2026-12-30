@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { McpWorkerRuntime } from "../../dist/extension/mcp/workers.js";
 import { getAcpHarness } from "../../dist/integrations/acp/registry.js";
 import { AgentFiles } from "../../dist/storage/agent-files.js";
+import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { claudeRequests } from "../helpers/claude-session.mjs";
 
 // This file runs only through test:e2e:acp, which uses real native host configuration and model calls.
@@ -48,35 +49,42 @@ for (const { backend, model, thinking } of cases) test(`real ACP E2E: ${backend}
   await writeFile(join(root, "input.json"), JSON.stringify(input), { mode: 0o600 });
   const expected = { nonce: input.nonce, total: input.values.reduce((sum, value) => sum + value, 0) };
   const call = (tool, args = {}) => runtime.callTool(tool, args, undefined, root);
-  const created = await call("worker_create", {
-    backend,
-    ...(model ? { model } : {}),
-    ...(thinking ? { thinking } : {}),
-  });
-  const workerId = created.workerId;
-  await call("worker_send", {
-    workerId,
+  if (model || thinking) {
+    await writeWorkerTemplates(root, { configured: { create: { backend, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) } } });
+  }
+  const { taskId, turn } = await call("worker_send", {
+    ...(model || thinking ? { templateId: "configured" } : { backend }),
     message: 'Read input.json in the current directory. Sum its values and write output.json as a JSON object with the original nonce and the computed total. Work only in this directory. Reply briefly after the file is written.',
-    waitMs: 0,
   });
-  await writeFile(join(root, "context.json"), JSON.stringify({ backend, model, thinking, root, control, workerId }, null, 2), { mode: 0o600 });
-  console.log(JSON.stringify({ event: "acp-e2e-started", backend, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), workspace: root, workerId }));
-  let current, progress = "";
+  await writeFile(join(root, "context.json"), JSON.stringify({ backend, model, thinking, root, control, taskId }, null, 2), { mode: 0o600 });
+  console.log(JSON.stringify({ event: "acp-e2e-started", backend, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), workspace: root, taskId }));
+  let task, progress = "";
   while (!t.signal.aborted) {
-    current = (await call("worker_discover", { target: "workers", workerId })).workers[0];
-    const marker = JSON.stringify({ state: current.state, activity: current.activity, selection: current.selection });
+    task = await call("worker_result", { taskId, turn, waitMs: 0 });
+    const marker = JSON.stringify({ status: task.status, activity: task.activity });
     if (marker !== progress) { progress = marker; console.log(JSON.stringify({ event: "acp-e2e-progress", backend, ...JSON.parse(marker) })); }
-    assert.notEqual(current.state, "error", current.error);
-    assert.notEqual(current.state, "stopped", current.error);
-    if (current.cycle && current.cycle.state !== "running") break;
+    if (task.status !== "queued" && task.status !== "running") break;
     await delay(250, undefined, { signal: t.signal });
   }
   t.signal.throwIfAborted();
-  assert.equal(current.cycle.state, "completed", current.cycle.error);
+  assert.equal(task.status, "completed", task.error);
+  const [current] = (await call("worker_list", { taskId })).tasks;
   assert.equal(current.backend, backend);
+  assert.equal(current.workspace, root);
+  assert.deepEqual(task.selection, current.selection);
   assert.equal(typeof current.selection?.model, "string");
-  assert.equal(typeof current.selection?.thinking, "string");
-  const storedOptions = files.worker(workerId).options ?? {};
+  if (current.selection.thinking === undefined) {
+    // Some custom Codex models are usable but have no advertised reasoning-effort selector.
+    assert.equal(thinking, undefined);
+    const probe = await call("worker_list", { kind: "models", backend, model: current.selection.model });
+    assert.equal(probe.selection.model, current.selection.model);
+    assert.deepEqual(probe.thinking, []);
+    assert.equal(probe.currentThinking, undefined);
+  } else {
+    assert.equal(typeof current.selection.thinking, "string");
+    if (thinking) assert.equal(current.selection.thinking, thinking);
+  }
+  const storedOptions = files.worker(taskId).options ?? {};
   assert.equal(Object.hasOwn(storedOptions, "provider"), false);
   if (model) {
     assert.equal(storedOptions.model, model);
@@ -87,7 +95,7 @@ for (const { backend, model, thinking } of cases) test(`real ACP E2E: ${backend}
   assert.deepEqual(JSON.parse(await readFile(join(root, "output.json"), "utf8")), expected);
   let nativeRequests;
   if (backend === "claude") {
-    nativeRequests = await claudeRequests(files.reference(workerId).sessionId, root);
+    nativeRequests = await claudeRequests(files.reference(taskId).sessionId, root);
     assert.ok(nativeRequests.length);
     for (const request of nativeRequests) {
       assert.equal(request.model, current.selection.resolvedModel);
@@ -96,21 +104,20 @@ for (const { backend, model, thinking } of cases) test(`real ACP E2E: ${backend}
     }
     await writeFile(join(root, "native-requests.json"), JSON.stringify(nativeRequests, null, 2), { mode: 0o600 });
   }
-  let offset = 0, report = "";
-  do {
-    const page = await call("worker_result", { workerId, offset });
-    report += page.report; offset = page.nextOffset ?? null;
-  } while (offset !== null);
+  let report = task.report;
+  while (task.next) {
+    task = await call("worker_result", task.next);
+    report += task.report;
+  }
   assert.ok(report.trim());
   await writeFile(join(root, "report.txt"), report, { mode: 0o600 });
   const result = {
-    backend, selection: current.selection, workerId,
+    backend, selection: current.selection, taskId,
     ...(model ? { requestedModel: model } : {}), ...(thinking ? { requestedThinking: thinking } : {}),
     ...(nativeRequests ? { nativeRequests } : {}),
-    state: current.cycle.state, workspace: root, result: expected, reportLength: report.length,
+    state: task.status, workspace: root, result: expected, reportLength: report.length,
   };
   const stoppingAt = Date.now();
-  await call("worker_close", { workerId });
   await runtime.close();
   const stopMs = Date.now() - stoppingAt;
   await writeFile(join(root, "result.json"), JSON.stringify({ ...result, stopMs }, null, 2), { mode: 0o600 });

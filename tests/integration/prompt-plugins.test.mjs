@@ -144,7 +144,7 @@ for (const host of ["codex", "qoder"]) {
       cwd: host === "qoder" ? root : workspace, env: { ...env, ...pbot.env }, encoding: "utf8",
     })).result;
     const tools = mcp("tools/list", {}).tools.map(tool => tool.name);
-    assert.deepEqual(tools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_result", "worker_send", "worker_reply"].sort());
+    assert.deepEqual(tools.sort(), ["worker_list", "worker_send", "worker_result", "worker_reply", "worker_cancel"].sort());
     assert.equal(mcp("tools/call", { name: "workspace_search", arguments: {} }).isError, true);
     if (host === "qoder") {
       // Without QODER_PROJECT_DIR/PBOT_WORKSPACE_ROOT/QODER_CLI, Qoder MCP (e.g. Desktop) must not fall back to cwd; it requires roots/list.
@@ -164,7 +164,7 @@ for (const host of ["codex", "qoder"]) {
         input: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} }) + "\n",
         cwd: workspace, env: qoderCliEnv, encoding: "utf8",
       })).result.tools.map(tool => tool.name);
-      assert.deepEqual(cliTools.sort(), ["worker_close", "worker_create", "worker_discover", "worker_result", "worker_send", "worker_reply"].sort());
+      assert.deepEqual(cliTools.sort(), ["worker_list", "worker_send", "worker_result", "worker_reply", "worker_cancel"].sort());
       const cliDisabledTools = JSON.parse(execFileSync(pbot.command, pbot.args, {
         input: JSON.stringify({ id: 1, jsonrpc: "2.0", method: "tools/list", params: {} }) + "\n",
         cwd: disabledWs, env: qoderCliEnv, encoding: "utf8",
@@ -174,7 +174,7 @@ for (const host of ["codex", "qoder"]) {
     await writeFile(config, '{"enabled":false}');
     assert.deepEqual(mcp("tools/list", {}).tools, []);
     assert.equal(mcp("initialize", {}).instructions, "");
-    assert.equal(mcp("tools/call", { name: "worker_discover", arguments: { target: "templates", workspace: root } }).isError, true);
+    assert.equal(mcp("tools/call", { name: "worker_list", arguments: { kind: "templates", workspace: root } }).isError, true);
   });
 }
 

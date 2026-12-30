@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { realpath, stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
-import { requireThat } from "../../common/validation.js";
+import { isOneOf, requireThat } from "../../common/validation.js";
 import { pluginMcpWorkspaceRoot } from "../../integrations/hosts/plugin-registry.js";
 import type { WorkspaceConfiguration } from "../../model/workspace-config.js";
 import { readWorkspaceConfig, requireWorkspaceWorkers, workspaceFeatures, workspaceUnavailableMessage } from "../../services/workspace/workspace-config.js";
 import { WorkspaceMcpBridge } from "./bridge.js";
 import { buildSearchMcpTools, callWorkspaceSearchTool, callWorkspaceThreadTool } from "./search.js";
 import { buildWorkspaceMcpTools, callSharedTool } from "./shared-tools.js";
-import { stringArgument } from "./tool-arguments.js";
+import { resolveWorkspace, stringArgument } from "./tool-arguments.js";
+import { parseWorkerCall } from "./worker-input.js";
+import { buildPbotWorkerTools, mcpWorkerToolNames } from "./worker-tools.js";
 import { buildMcpInstructions, parseMcpToolCall, type McpToolFeature } from "./tool-contract.js";
 import { WorkerSessions } from "./worker-sessions.js";
 
@@ -25,30 +25,26 @@ export class McpWorkerRuntime {
   constructor(
     directory?: string,
     sessionId = process.env.PBOT_MCP_SESSION_ID || ("mcp-" + randomUUID()),
-    defaultBackend = process.env.PBOT_HOST || undefined,
+    host = process.env.PBOT_HOST ?? (process.env.CLAUDE_PROJECT_DIR ? "claude" : undefined),
   ) {
     requireThat(!this.#worker || this.#workspaceRoot, "ACP 助手需要绑定执行工作区。");
     const mountedDirectory = process.env.PBOT_MCP_SESSION_ID ? process.env.PBOT_MCP_AGENT_DIR : undefined;
-    this.#workers = new WorkerSessions(directory ?? mountedDirectory, sessionId, defaultBackend?.trim() || undefined,
-      this.#lifetime.signal, directory === undefined && Boolean(mountedDirectory));
+    this.#workers = new WorkerSessions(directory ?? mountedDirectory, sessionId,
+      this.#lifetime.signal, directory === undefined && Boolean(mountedDirectory), host);
+  }
+
+  identifyClient(name: string) {
+    this.#workers.identifyClient(name);
   }
 
   get needsClientRoots(): boolean {
     return this.#workspaceRoot === null;
   }
 
-  private async resolveWorkspace(supplied?: string): Promise<string> {
-    const target = supplied || process.cwd();
-    requireThat(isAbsolute(target), "工作区需要绝对路径。");
-    const root = await realpath(target);
-    requireThat((await stat(root)).isDirectory(), "工作区路径不是目录。");
-    return root;
-  }
-
   private async resolveToolContext(bound = this.#workspaceRoot) {
     let configuration: WorkspaceConfiguration | undefined;
     if (bound !== null) {
-      try { configuration = await readWorkspaceConfig(await this.resolveWorkspace(bound)); }
+      try { configuration = await readWorkspaceConfig(await resolveWorkspace(bound)); }
       catch { /* The default workspace may be unavailable during discovery. */ }
     }
     const workspaceBound = bound !== undefined;
@@ -69,7 +65,7 @@ export class McpWorkerRuntime {
   async toolDefinitions(defaultWorkspace?: string) {
     const { commands, workers, mcp, search, workspaceBound } = await this.resolveToolContext(defaultWorkspace);
     return [
-      ...this.#workers.toolDefinitions(commands, workspaceBound, workers, defaultWorkspace ?? this.#workspaceRoot ?? undefined),
+      ...(workers ? buildPbotWorkerTools(commands, workspaceBound, defaultWorkspace ?? this.#workspaceRoot ?? undefined) : []),
       ...(mcp ? buildWorkspaceMcpTools(workspaceBound, this.#worker) : []),
       ...(search ? buildSearchMcpTools(workspaceBound) : []),
     ];
@@ -98,31 +94,22 @@ export class McpWorkerRuntime {
     this.#lifetime.signal.throwIfAborted();
     const bound = defaultWorkspace ?? this.#workspaceRoot;
     requireThat(bound !== null, "宿主尚未提供可绑定的工作区。");
-    const isWorkerScoped = name === "worker_close" || name === "worker_send" || name === "worker_reply" || name === "worker_result";
-    const isTemplateQuery = name === "worker_discover" && rawArgs.target === "templates";
-    const workspace = isWorkerScoped
-      ? (this.#workers.workspaceFor(stringArgument(rawArgs, "workerId", true), bound) ?? await this.resolveWorkspace(bound))
-      : await this.resolveWorkspace(stringArgument(rawArgs, "workspace", isTemplateQuery && rawArgs.workspace !== undefined) ?? bound);
-    let root = workspace;
-    let configuration = await readWorkspaceConfig(workspace);
-    if (name === "worker_create" && !configuration.present && rawArgs.workspace !== undefined) {
-      root = await this.resolveWorkspace(bound);
-      configuration = await readWorkspaceConfig(root);
-    }
-    if (bound && bound !== root) {
-      const coordinator = await this.resolveWorkspace(bound);
-      if (coordinator !== root) {
-        const coordinatorConfig = await readWorkspaceConfig(coordinator);
-        this.requireToolAccess(feature, coordinatorConfig, coordinator);
-      }
+    const coordinator = bound === undefined ? undefined : await resolveWorkspace(bound);
+    const worker = isOneOf(name, mcpWorkerToolNames) ? parseWorkerCall(name, rawArgs, coordinator) : undefined;
+    // A bound sender always looks up its own templates. Only an unbound connection selects its root by argument.
+    const supplied = worker && "workspace" in worker ? worker.workspace : stringArgument(rawArgs, "workspace");
+    const control = worker && "taskId" in worker && worker.taskId
+      ? this.#workers.workspaceFor(worker.taskId, coordinator) : undefined;
+    const root = control ?? (worker && coordinator ? coordinator : await resolveWorkspace(supplied ?? coordinator));
+    const configuration = await readWorkspaceConfig(root);
+    if (coordinator && coordinator !== root) {
+      this.requireToolAccess(feature, await readWorkspaceConfig(coordinator), coordinator);
     }
     signal?.throwIfAborted();
     this.#lifetime.signal.throwIfAborted();
     this.requireToolAccess(feature, configuration, root);
 
-    if (name === "worker_close") {
-      return this.#workers.stop(root, stringArgument(rawArgs, "workerId", true));
-    }
+    if (worker) return this.#workers.call(worker, root, configuration, signal);
 
     switch (name) {
       case "shared_tool_discover":
@@ -138,7 +125,7 @@ export class McpWorkerRuntime {
       }
     }
 
-    return this.#workers.call(name, rawArgs, { controlRoot: root, executionRoot: workspace, commands: configuration.acp }, signal);
+    throw new Error(`未知工具：${name}`);
   }
 
   endInput() {

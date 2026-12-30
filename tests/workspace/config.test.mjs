@@ -102,6 +102,24 @@ test("workspace acp configuration supports permission policies and built-in over
   }
 });
 
+test("worker defaults are independent of the feature switch and survive explicit init", async t => {
+  const root = await directory(t), path = workspaceConfigPath(root);
+  await mkdir(join(root, ".pbot"));
+  const workers = { defaultBackend: "@host", defaultModel: "test/model", defaultThinking: "medium", defaultContextWindow: 32000 };
+  await writeFile(path, JSON.stringify({ enabled: true, features: { workers: false }, workers }));
+  await initializeWorkspaceConfig(root);
+  const loaded = await readWorkspaceConfig(root);
+  assert.deepEqual(loaded.workers, workers);
+  assert.equal(workspaceFeatures(loaded).workers, false);
+  for (const invalid of [null, true, { defaultBackend: "@other" }, { defaultModel: " " }, { defaultThinking: 1 },
+    { defaultContextWindow: "32000" }, { defaultContextWindow: 0 }, { defaultContextWindow: 1.5 }, { permission: "allow" }]) {
+    await writeFile(path, JSON.stringify({ enabled: true, workers: invalid }));
+    const config = await readWorkspaceConfig(root);
+    assert.equal(config.enabled, false);
+    assert.match(config.error, /workers/);
+  }
+});
+
 test("workspace features toggles default to true, allow worker-only mode, and validate types", async t => {
   const root = await directory(t), path = workspaceConfigPath(root);
   await mkdir(join(root, ".pbot"));

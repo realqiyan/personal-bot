@@ -12,7 +12,6 @@ export const inject = dshAgentServices();
 export async function apply(ctx: Context) {
   const member = await acpMember();
   ctx.on("agent/pre-step", async (_event, next) => {
-    if (process.env.PBOT_ACP_VALIDATE === "1") return { kind: "reject" };
     member.input(); return next();
   });
   ctx.on("agent/created", async ({ agent, source }) => {

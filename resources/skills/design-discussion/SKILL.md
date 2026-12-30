@@ -9,15 +9,19 @@ description: 主会话需要组织多方设计评估、权衡方案或验证关�
 
 ## 按需选择伙伴
 
-- 只邀请能补足证据或提供不同视角的伙伴。同宿主可用原生子代理。点名工作区成员时，用 `worker_discover` 查 `templates`，把匹配项的 `create` 原样传给 `worker_create`。
-- 共同推敲可在同一会话追问。独立复核另开新会话，提供原始材料和中性问题，先让复核者独立判断。
+- 只邀请能补足证据或提供不同视角的伙伴。同宿主可用原生子代理。点名成员时，用 `worker_list({"kind":"templates"})` 核对 ID、职责和执行目录。
+- 用 `worker_send` 派发独立复核。传入 `message`，再指定 `templateId`、`backend` 或两者。可用 `workspace` 指定工作目录。内置 `general` 用于通用复核，`@host` 选当前宿主类型。需要特定模型设置时选用对应模板。追问只传原 `taskId` 和新 `message`。
 - 没有 `worker_*` 工具时，在授权范围内自行比较和验证。指定成员不可用或无法独立复核时，说明原因和仍待核实的部分。
 
 ## 交接与收取
 
 首条消息要让伙伴能独立开工。写明本次问题、材料位置与版本、可做的操作和修改范围、预期交付物，以及主会话会用哪些证据验收。只提供当前步骤所需的材料。并行修改时，每份文件指定一名写入者。
 
-`worker_result` 默认查最新任务。需要分别收取的后台任务用不同实例，同一实例收完报告再追问。等待超时、取消等待或收到 `blockedByPriorRequest` 时，先用原实例查结果，避免重复派发。遇到 `needsResponse`，向用户展示原权限请求、表单或链接，按用户决定用 `worker_reply` 回复对应的 `requestId`，再收取排队任务的结果。讨论结论不扩大操作权限。
+记下每次派发返回的 `{taskId, turn}`，原样传给 `worker_result`。有独立工作可先并行处理。收到 `queued` 或 `running` 时用原回执续等，丢失回执先查 `worker_list`，避免重复派发。`completed` 后收取 `report`，如有 `next` 则将它原样传回 `worker_result` 续读。
+
+收到 `needs_reply` 或 `blocked` 时，向用户展示 `pendingRequests` 中的权限选项、表单或链接。按用户决定把同一待答项的 `taskId`、`turn` 和 `requestId` 交给 `worker_reply`，选择权限必须传入用户选定的 `optionId`。`blocked` 时答复属于较早的轮次，随后仍需凭原回执收取排队轮次。讨论结论不扩大操作权限。
+
+通过 `worker_result` 的 `selection` 核实实际设置。任务失败、取消或中断时，先核实已发生的操作再决定下一步。执行进程自动释放。仅在需要取消任务中所有未结束轮次时调用 `worker_cancel`。
 
 ## 核对与取舍
 

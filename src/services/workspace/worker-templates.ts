@@ -3,36 +3,47 @@ import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { object } from "../../common/json.js";
+import { isPositiveInteger } from "../../common/validation.js";
+import { workerOptionKeys } from "../../model/acp.js";
 import type { WorkerTemplate, WorkerTemplateCatalog, WorkerTemplateError } from "../../model/worker-template.js";
 
 const templateIdPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const templateFields = ["name", "description", "create"];
-const createFields = ["backend", "workspace", "model", "thinking"];
+const general = { templateId: "general", name: "通用助手" };
+const fields = ["backend", "workspace", ...workerOptionKeys];
+
+export function workerWorkspace(root: string, workspace: string): string {
+  if (workspace === "~" || workspace.startsWith("~/")) return join(homedir(), workspace.slice(2));
+  return resolve(root, workspace);
+}
 
 function validString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && !value.includes("\0");
 }
 
-function parseTemplate(id: string, entry: unknown): WorkerTemplate | WorkerTemplateError {
-  if (!templateIdPattern.test(id)) return { id, message: "模板标识无效。" };
-  if (!object(entry) || Object.keys(entry).some(key => !templateFields.includes(key))) {
-    return { id, message: "模板设置无效。" };
-  }
-  const { name = id, description, create } = entry;
-  if (!validString(name)) return { id, message: "模板名称无效。" };
-  if (!validString(description)) return { id, message: "模板缺少有效的职责说明。" };
-  if (!object(create) || Object.keys(create).some(key => !createFields.includes(key))) {
-    return { id, message: "助手的启动设置无效。" };
-  }
-  if (!validString(create.backend)) return { id, message: "模板缺少有效的助手标识。" };
-  const options: WorkerTemplate["create"] = { backend: create.backend, workspace: "." };
-  for (const key of ["workspace", "model", "thinking"] as const) {
-    const value = create[key];
+function parseTemplate(root: string, templateId: string, entry: unknown): WorkerTemplate | WorkerTemplateError {
+  const invalid = (message: string) => ({ templateId, message });
+  if (!templateIdPattern.test(templateId)) return invalid("模板标识无效。");
+  if (!object(entry)) return invalid("模板设置无效。");
+  const { name = templateId, description, ...settings } = entry;
+  if (!validString(name)) return invalid("模板名称无效。");
+  if (description !== undefined && !validString(description)) return invalid("模板职责说明无效。");
+
+  // Normalize the original create object at the file boundary. Mixing both shapes is ambiguous.
+  if ("create" in settings && Object.keys(settings).length !== 1) return invalid("模板的启动配置不能同时写在顶层和 create 中。");
+  const options = "create" in settings ? settings.create : settings;
+  if (!object(options) || Object.keys(options).some(key => !fields.includes(key))) return invalid("模板启动设置无效。");
+  const template: WorkerTemplate = { templateId, name, ...(description ? { description } : {}) };
+  for (const key of ["backend", "workspace", "model", "thinking"] as const) {
+    const value = options[key];
     if (value === undefined) continue;
-    if (!validString(value)) return { id, message: "助手的启动设置无效。" };
-    options[key] = value;
+    if (!validString(value)) return invalid(`模板的 ${key} 必须是非空字符串。`);
+    template[key] = key === "workspace" ? workerWorkspace(root, value) : value;
   }
-  return { id, name, description, create: options };
+  if (options.contextWindow !== undefined) {
+    if (!isPositiveInteger(options.contextWindow)) return invalid("模板的 contextWindow 必须是正整数。");
+    template.contextWindow = options.contextWindow;
+  }
+  return template;
 }
 
 export async function readWorkerTemplates(root: string): Promise<WorkerTemplateCatalog> {
@@ -49,32 +60,24 @@ export async function readWorkerTemplates(root: string): Promise<WorkerTemplateC
       await file.close();
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return catalog;
-    return unavailable;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return unavailable;
+    entries = {};
   }
   if (!object(entries)) return unavailable;
   for (const id of Object.keys(entries).sort()) {
-    const result = parseTemplate(id, entries[id]);
+    const result = parseTemplate(root, id, entries[id]);
     if ("message" in result) catalog.errors.push(result);
     else catalog.templates.push(result);
   }
+  if (!Object.hasOwn(entries, general.templateId)) catalog.templates.push({ ...general });
   return catalog;
-}
-
-function resolveTemplateWorkspace(root: string, workspace: string): string {
-  if (workspace === "~" || workspace.startsWith("~/")) return join(homedir(), workspace.slice(2));
-  return resolve(root, workspace);
 }
 
 export async function discoverWorkerTemplates(root: string) {
   const { templates, errors, error } = await readWorkerTemplates(root);
-  if (error) throw new Error(error);
   return {
-    target: "templates",
-    templates: templates.map(template => ({
-      ...template,
-      create: { ...template.create, workspace: resolveTemplateWorkspace(root, template.create.workspace) },
-    })),
+    templates,
+    ...(error ? { templateError: error } : {}),
     ...(errors.length ? { errors } : {}),
   };
 }

@@ -101,7 +101,7 @@ test("Pi first run includes native workspace files and local role, then emits on
     await writeFile(join(root, "AGENTS.md"), native);
     await mkdir(join(root, "agents"));
     await writeFile(join(root, "agents/coordinator.md"), local);
-    await writeWorkerTemplates(root, { reviewer: template, invalid: {} });
+    await writeWorkerTemplates(root, { reviewer: template, invalid: { name: "" } });
   } });
   assert.ok(loader.getAgentsFiles().agentsFiles.some(file => file.path === join(root, "AGENTS.md")));
   // Observe the real SDK preparation before authentication/streaming, without generating responses.

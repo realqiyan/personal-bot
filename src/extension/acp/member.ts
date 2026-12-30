@@ -20,7 +20,7 @@ export async function acpMember() {
   const check = () => {
     files.check();
     const w = files.worker(id);
-    requireThat(w.generation === generation && (!w.stop || process.env.PBOT_ACP_VALIDATE === "1"), "ACP 成员已停止或启动代次变化。");
+    requireThat(w.generation === generation && !w.stop, "ACP 成员已停止或启动代次变化。");
   };
   const context = async () => {
     const reference = files.reference(id);

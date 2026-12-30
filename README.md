@@ -39,16 +39,18 @@ Run `pbot status` in the workspace root shown in your session context as `worksp
 | Use a shared MCP tool | On any host, use `shared_tool_discover` to list servers, pass `server` to browse tools, and add `tool` for its parameters. Call a known tool directly with `shared_tool_call`. [Shared MCP tools](docs/guides/capabilities.md) |
 | Share a reusable procedure | Save a Personal Bot workspace skill in `.pbot/skills/<name>/SKILL.md`. File deliverables under the linked project according to its instructions. [Workspace skills and tools](docs/guides/capabilities.md) |
 
-### Delegate to a named assistant
+### Delegate a task
 
-Suppose the user asks Payments Reviewer to review a refund change. In the coordinating session, use the following MCP tools.
+Use `worker_list({})` to find assistants and available hosts. The built-in `general` template uses the current host type unless the workspace specifies a different default. Pass `backend` to choose a host or `workspace` to set the working directory. Give each receipt to `worker_result`.
 
-1. Call `worker_discover({"target":"templates"})`. Find Payments Reviewer by name and responsibility, then pass its `create` arguments to `worker_create`. If the user specifies a host directly, such as Codex, use `worker_create({"backend":"codex"})`.
-2. Pass the returned `workerId` to `worker_send`. Include the context, paths, scope, and deliverable in `message`. For example, “Review the uncommitted changes in `src/refunds/` for duplicate refund risks. Report file locations and triggering conditions. Leave the files as they are.”
-3. By default, the call waits quietly for the result or a request for input or authorization. When it returns `needsResponse`, show the request to the user and submit their decision with `worker_reply`. To work in parallel, dispatch with `waitMs: 0` and collect the result later with `worker_result`.
-4. Read the report. If it includes `nextOffset`, pass the returned `cycleId` and use `nextOffset` as the `offset` in `worker_result` for the next page. Use `worker_send` for follow-up questions and `worker_close` when the task is complete.
+```js
+const review = worker_send({ "templateId": "general", "message": "Review src/refunds/ without editing files. How could a duplicate refund occur?" })
+worker_result(review)
+const followUp = worker_send({ "taskId": review.taskId, "message": "Which tests cover those cases?" })
+worker_result(followUp)
+```
 
-Use `worker_discover({"target":"backends"})` to check local targets. To set up a new target, install its ACP program and configure the target host's authentication. Pi and dsh also accept `/pbot worker` commands in chat. [Backend setup, worker templates, and examples](docs/guides/cross-harness-workers.md)
+Each receipt has a stable `taskId` and a new `turn`. Every task supports follow-ups. If a turn needs input, show the user its `pendingRequests` and submit their decision with `worker_reply`. [Backend setup, templates, and examples](docs/guides/cross-harness-workers.md)
 
 ## Configure, upgrade, or disable
 

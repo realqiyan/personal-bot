@@ -45,10 +45,20 @@ export interface ResolvedWorkspaceSearchConfig {
   readonly embedding?: Readonly<WorkspaceEmbeddingConfig>;
 }
 
+export const defaultWorkerBackend = "@host";
+
+export interface WorkspaceWorkerConfig {
+  defaultBackend?: string;
+  defaultModel?: string;
+  defaultThinking?: string;
+  defaultContextWindow?: number;
+}
+
 export interface WorkspaceConfig {
   enabled?: boolean;
   features?: WorkspaceFeatures;
   acp?: AcpCommands;
+  workers?: WorkspaceWorkerConfig;
   search?: WorkspaceSearchConfig;
 }
 

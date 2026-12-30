@@ -2,13 +2,13 @@ import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import * as acp from "@agentclientprotocol/sdk";
-import type { AcpHarnessAdapter, AcpModelSelection, AcpSessionReference } from "../../model/acp.js";
+import { workerOptionKeys, type AcpConfigValues, type AcpHarnessAdapter, type AcpModelSelection, type AcpSessionReference, type WorkerOptions } from "../../model/acp.js";
 import type { AgentOptions } from "../../model/agent.js";
 import type { PbotServer } from "../../model/workspace-mcp.js";
 import { object } from "../../common/json.js";
 import { requireThat } from "../../common/validation.js";
 import { packageVersion } from "../../common/version.js";
-import { acpChoices, acpModelSelection, acpModelValue, acpThinkingValue } from "./model-selection.js";
+import { acpChoices, acpConfigValues, acpModelSelection, acpModelValue, acpOption, acpThinkingValue, acpWindowValue } from "./model-selection.js";
 import { resolveAcpHarness } from "./registry.js";
 
 export function acpFailure(error: unknown): unknown {
@@ -16,7 +16,15 @@ export function acpFailure(error: unknown): unknown {
     ? new Error(error.message + "：" + JSON.stringify(error.data), { cause: error }) : error;
 }
 
+export class AcpOptionError extends Error {
+  constructor(readonly field: keyof WorkerOptions, value: string | number, cause: unknown) {
+    const reason = acpFailure(cause);
+    super(`${field}=${value}。${reason instanceof Error ? reason.message : String(reason)}`, { cause });
+  }
+}
+
 export interface AcpCallbacks {
+  sessionUnavailable?(): void;
   update(update: acp.SessionUpdate): void | Promise<void>;
   selection?(selection: AcpModelSelection): void;
   permission(request: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse>;
@@ -53,8 +61,9 @@ export async function openAcp(
   let sessionId: string | undefined;
   let options: acp.SessionConfigOption[] = [];
   let resolvedModel: string | undefined;
+  let effectiveThinking = openOptions.defaultThinking;
   const selection = (): AcpModelSelection => ({
-    ...acpModelSelection(reference.backend, options, openOptions.defaultThinking),
+    ...acpModelSelection(reference.backend, options, effectiveThinking),
     ...(resolvedModel ? { resolvedModel } : {}),
   });
   let updating = Promise.resolve();
@@ -65,7 +74,8 @@ export async function openAcp(
     })
     .onRequest(acp.methods.client.elicitation.create, async ctx => {
       if (cancel.aborted || !callbacks.elicitation) return { action: "cancel" as const };
-      if ("sessionId" in ctx.params && ctx.params.sessionId !== sessionId) return { action: "cancel" as const };
+      // Request-scoped elicitations (e.g. authentication) do not belong to a task turn.
+      if (!sessionId || !("sessionId" in ctx.params) || ctx.params.sessionId !== sessionId) return { action: "cancel" as const };
       return callbacks.elicitation(ctx.params, cancel);
     })
     .onNotification(acp.methods.client.session.update, ctx => {
@@ -145,42 +155,89 @@ export async function openAcp(
       } : {}),
     };
     let startupInfo: string | undefined;
-    if (reference.sessionId === null) {
+    const original = reference.sessionId;
+    if (original !== null && (capabilities.resume || capabilities.load)) {
+      const params = { ...setup, sessionId: original };
+      const timeout = { cancellationSignal: AbortSignal.any([cancel, AbortSignal.timeout(30_000)]), stopWaitingOnCancel: true };
+      try {
+        const restored = capabilities.resume
+          ? await connection.agent.request<acp.ResumeSessionResponse>(acp.methods.agent.session.resume, params, timeout)
+          : await connection.agent.request<acp.LoadSessionResponse>(acp.methods.agent.session.load, params, timeout);
+        sessionId = original;
+        options = restored.configOptions ?? [];
+      } catch (error) {
+        // Resource-not-found covers other resources too. Only accept an exact missing-session response.
+        if (!callbacks.sessionUnavailable || !(error instanceof acp.RequestError)) throw error;
+        const missing = error.code === -32002 && object(error.data) && error.data.sessionId === original;
+        if (!missing && !harness.isMissingSession?.(error.code, error.data, original)) throw error;
+      }
+    }
+    const resumed = sessionId !== undefined;
+    if (!resumed) {
+      if (original !== null) {
+        requireThat(callbacks.sessionUnavailable, "目标 ACP 后端无法恢复已有会话。");
+        callbacks.sessionUnavailable();
+      }
       const created = await connection.agent.request<acp.NewSessionResponse>(acp.methods.agent.session.new, setup, { cancellationSignal: AbortSignal.any([cancel, AbortSignal.timeout(30_000)]), stopWaitingOnCancel: true });
       sessionId = created.sessionId; options = created.configOptions ?? [];
       if (object(created._meta) && object(created._meta.piAcp) && typeof created._meta.piAcp.startupInfo === "string") {
         startupInfo = created._meta.piAcp.startupInfo;
       }
-    } else {
-      requireThat(capabilities.resume || capabilities.load, "目标 ACP 后端不支持恢复已有会话，请新建 worker。");
-      const restored = capabilities.resume
-        ? await connection.agent.request<acp.ResumeSessionResponse>(acp.methods.agent.session.resume, { ...setup, sessionId: reference.sessionId }, { cancellationSignal: AbortSignal.any([cancel, AbortSignal.timeout(30_000)]), stopWaitingOnCancel: true })
-        : await connection.agent.request<acp.LoadSessionResponse>(acp.methods.agent.session.load, { ...setup, sessionId: reference.sessionId }, { cancellationSignal: AbortSignal.any([cancel, AbortSignal.timeout(30_000)]), stopWaitingOnCancel: true });
-      sessionId = reference.sessionId; options = restored.configOptions ?? [];
     }
     requireThat(sessionId, "ACP 后端没有返回会话 ID。");
     const activeId = sessionId;
+
+    // Changing model can replace the other selectors. Resolve each value against the latest response.
+    async function configure(requested: AgentOptions, defaults?: AcpConfigValues) {
+      requireThat(!requested.provider || requested.model, "provider 需要同时指定目标 model。");
+      const expected: AcpConfigValues = {};
+      for (const key of workerOptionKeys) {
+        // A stored native ID is already resolved, including provider-qualified IDs and "auto".
+        const saved = defaults?.[key];
+        const supplied = saved ?? requested[key];
+        if (supplied === undefined) continue;
+        try {
+          const option = acpOption(options, key);
+          requireThat(option, `后端 ${reference.backend} 没有提供可用的 ${key} 设置。`);
+          let value: string;
+          if (saved !== undefined) value = saved;
+          else if (typeof supplied === "number") value = acpWindowValue(options, supplied).value;
+          else if (key === "model") value = acpModelValue(reference.backend, options, supplied, requested.provider).value;
+          else value = acpThinkingValue(options, supplied).value;
+          expected[key] = value;
+          if (option.currentValue !== value) {
+            const changed = await connection.agent.request(acp.methods.agent.session.setConfigOption,
+              { sessionId: activeId, configId: option.id, value },
+              { cancellationSignal: AbortSignal.any([cancel, AbortSignal.timeout(30_000)]), stopWaitingOnCancel: true });
+            await updating;
+            options = changed.configOptions;
+            if (key === "model") resolvedModel = undefined;
+          }
+          requireThat(acpOption(options, key)?.currentValue === value, "后端未确认所选值。");
+          if (key === "thinking") effectiveThinking = saved !== undefined || value === "default" ? openOptions.defaultThinking : undefined;
+        } catch (error) {
+          throw new AcpOptionError(key, supplied, error);
+        }
+      }
+      // A later setting must not silently undo an earlier one.
+      for (const key of workerOptionKeys) {
+        const value = expected[key];
+        if (value !== undefined && acpOption(options, key)?.currentValue !== value) {
+          throw new AcpOptionError(key, value, "与其他设置冲突。");
+        }
+      }
+      const applied = selection();
+      callbacks.selection?.(applied);
+      return applied;
+    }
     return {
-      sessionId: activeId, capabilities, signal: connected, close, images: advertised?.promptCapabilities?.image === true,
+      sessionId: activeId, resumed, capabilities, signal: connected, close, images: advertised?.promptCapabilities?.image === true,
       systemPrompt: Boolean(advertised?.sessionCapabilities?.systemPrompt),
       ...(startupInfo ? { startupInfo } : {}),
       selection,
       choices: () => acpChoices(options),
-      async configure(requested: AgentOptions) {
-        requireThat(!requested.provider || requested.model, "provider 需要同时指定目标 model。");
-        for (const kind of ["model", "thinking"] as const) {
-          const supplied = requested[kind];
-          if (supplied === undefined) continue;
-          const chosen = kind === "model" ? acpModelValue(reference.backend, options, supplied, requested.provider) : acpThinkingValue(options, supplied);
-          const changed = await connection.agent.request(acp.methods.agent.session.setConfigOption, { sessionId: activeId, ...chosen },
-            { cancellationSignal: AbortSignal.any([cancel, AbortSignal.timeout(30_000)]), stopWaitingOnCancel: true });
-          await updating;
-          options = changed.configOptions;
-          if (kind === "model") resolvedModel = undefined;
-          callbacks.selection?.(selection());
-        }
-        return selection();
-      },
+      configValues: () => acpConfigValues(options),
+      configure,
       async prompt(content: acp.ContentBlock[]) {
         try {
           const response = await connection.agent.request(acp.methods.agent.session.prompt, { sessionId: activeId, prompt: content });

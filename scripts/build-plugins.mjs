@@ -94,7 +94,7 @@ async function buildAntigravityPlugin({ version, repoUrl, runtime }) {
 
   await cp(resolve(root, "resources/agents"), resolve(agyRoot, "resources/agents"), { recursive: true, filter: excludeDsStore });
   await cp(resolve(root, "resources/templates"), resolve(agyRoot, "resources/templates"), { recursive: true, filter: excludeDsStore });
-  for (const prompt of ["workspace.md"]) {
+  for (const prompt of ["workspace.md", "task-history.md"]) {
     await cp(resolve(root, "resources/prompts", prompt), resolve(agyRoot, "resources/prompts", prompt));
   }
 }

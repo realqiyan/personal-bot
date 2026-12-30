@@ -32,7 +32,7 @@ Personal Bot 文档按使用场景与职责分为四类，根目录 [README.zh-C
 | [工作区与模型上下文](architecture/model-context.md) | 配置、角色、材料与技能索引的来源及加载时机 |
 | [宿主接入](architecture/extensibility.md) | Pi、dsh 生命周期和插件宿主适配器 |
 | [MCP 服务与工具桥接](architecture/mcp.md) | stdio、工具分派、共享服务连接与关闭 |
-| [ACP worker](architecture/acp.md) | 模板、harness、会话归属、交互与结果 |
+| [ACP worker](architecture/acp.md) | 模板与后端选择、工作区、任务设置、交互与恢复 |
 | [消息归档与搜索](architecture/messages.md) | 从宿主事件到 YAML 消息归档、统一搜索与迁移 |
 | [CLI 与安装管理](architecture/cli.md) | 命令路由、作用域、版本选择和诊断 |
 | [构建与分发](architecture/distribution.md) | npm、插件、启动器及宿主加载入口 |

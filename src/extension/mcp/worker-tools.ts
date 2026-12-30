@@ -1,209 +1,107 @@
 import { inspectAcpBackends } from "../../integrations/acp/launch.js";
 import { acpElicitationActions, type AcpCommands } from "../../model/acp.js";
-import { workspaceProperty } from "./tool-arguments.js";
 
-export const workerSummary = "跨宿主委派或点名工作区成员时，可用 worker_discover、worker_create、worker_send、worker_result、worker_reply、worker_close。";
+export const workerSummary = "跨宿主或点名成员用 worker_list 查目标，worker_send 派发或追问，worker_result 收取，worker_reply 答复，worker_cancel 取消。";
 
-export const defaultWaitMs = Infinity;
 export const maxWaitMs = 600_000;
-export const maxOffset = Number.MAX_SAFE_INTEGER;
-export const discoverTargets = ["overview", "workers", "backends", "models", "templates"] as const;
+export const workerListLimit = 20;
+export const workerListMax = 100;
+export const listKinds = ["overview", "templates", "backends", "models", "tasks"] as const;
+export const replyActions = ["select", ...acpElicitationActions] as const;
 
-export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?: string, workspaceBound = false, root?: string) {
+const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const dispatch = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+const taskId = { type: "string", minLength: 1, description: "同一项任务的稳定 ID，跨轮次沿用。" };
+const turn = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: "回执中的轮次，从 1 开始。" };
+const offset = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: "续页时传 next 中的 offset。" };
+
+export function buildPbotWorkerTools(commands: AcpCommands = {}, workspaceBound = false, root?: string) {
   const available = inspectAcpBackends(commands, root).filter(item => item.available).map(item => item.backend);
-  const backendDescription = available.length
-    ? `目标程序名，当前可用：${available.join("、")}。`
-    : "目标程序名。当前无可用程序，用 worker_discover 查 backends。";
-  const workerId = { type: "string", description: "助手会话 ID。" };
-  const waitMs = {
-    type: "integer",
-    minimum: 0,
-    maximum: maxWaitMs,
-    description: "最多等待的毫秒数，默认等到结束或需答复，0 不等结果。",
+  const workspace = {
+    type: "string", minLength: 1,
+    description: `任务工作目录。支持绝对路径、~/ 和相对于${workspaceBound ? "当前工作区" : "启动目录"}的路径。`,
   };
-
   return [
     {
-      name: "worker_create" as const,
-      description: "跨宿主协作或指定成员时创建助手会话，用返回的 workerId 调 worker_send。常规任务优先自行处理或用宿主原生子代理。",
-      annotations: {
-        title: "Create Worker",
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
+      name: "worker_list" as const,
+      description: "查工作区成员、执行程序和当前会话的任务。默认列概况。丢失回执时先查 tasks，收取报告用 worker_result。",
+      annotations: { ...read, title: "List Worker Targets and Tasks", openWorldHint: true },
       inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["backend"],
+        type: "object", additionalProperties: false, required: [],
         properties: {
-          backend: {
-            type: "string",
-            description: backendDescription,
-          },
-          model: {
-            type: "string",
-            description: "模型 ID、名称或 provider/model，省略用默认模型。",
-          },
-          thinking: {
-            type: "string",
-            description: "思考深度（如 high），省略用默认值。",
-          },
-          workspace: workspaceProperty(workspaceBound, "执行目录"),
-        },
-      },
-    },
-    {
-      name: "worker_close" as const,
-      description: "关闭助手会话，会中断执行中的任务。支持恢复的会话可再用 worker_send 续接。",
-      annotations: {
-        title: "Close Worker",
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["workerId"],
-        properties: {
-          workerId,
+          kind: { type: "string", enum: [...listKinds], description: "overview 概况，templates 成员，backends 程序和版本，models 模型、思考等级和上下文窗口，tasks 任务。" },
+          taskId: { ...taskId, description: "只查此任务和排队情况，自动选择 tasks。" },
+          backend: { type: "string", minLength: 1, description: "仅 models 使用，必填后端 ID 或 @host。" },
+          model: { type: "string", minLength: 1, description: "仅 models 使用，查该模型的可选设置。" },
+          activeOnly: { type: "boolean", description: "仅列有未结束轮次的任务。" },
+          limit: { type: "integer", minimum: 1, maximum: workerListMax, description: `每页任务数，默认 ${workerListLimit}。有 next 时将其原样传回。` },
+          offset,
+          workspace: { ...workspace, description: workspace.description + "筛选任务或查询目录下可用的后端和模型。" },
         },
       },
     },
     {
       name: "worker_send" as const,
-      description: "派发任务或追问。助手可按任务修改文件。waitMs=0 不等任务结果，恢复时仍需等待启动。后台派发、超时或收到 blockedByPriorRequest 后用 worker_result 查原实例，勿重复派发。要分别收取报告，用不同实例或收完再追问。",
-      annotations: {
-        title: "Send Message to Worker",
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
+      description: "派发或追问，助手可修改文件。新任务传 templateId、backend 或两者，可指定 workspace。需要特定模型时选对应模板。追问只传 taskId 和 message。把回执 {taskId, turn} 传给 worker_result。",
+      annotations: { ...dispatch, title: "Send a Task or Follow-up" },
       inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["workerId", "message"],
+        type: "object", additionalProperties: false, required: ["message"],
         properties: {
-          workerId,
-          message: {
-            type: "string",
-            description: "首条消息写明目标、背景、资料位置与版本、操作范围、约束、交付物和验收依据。",
+          message: { type: "string", minLength: 1, pattern: "\\S", description: "本轮请求。首次写清目标、资料位置、操作范围、交付物和验收依据。" },
+          templateId: { type: "string", minLength: 1, description: "指定成员开启独立任务。general 是通用模板。" },
+          backend: {
+            type: "string", minLength: 1,
+            description: "指定宿主或覆盖模板后端。@host 代表当前宿主。" + (available.length ? `当前可用 ${available.join("、")}。` : "用 worker_list 查 backends。"),
           },
-          waitMs,
-        },
-      },
-    },
-    {
-      name: "worker_reply" as const,
-      description: "收到 needsResponse 时，先向用户展示权限选项、表单或链接，再按用户决定答复。",
-      annotations: {
-        title: "Reply to Worker Request",
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["workerId", "action"],
-        properties: {
-          workerId,
-          action: {
-            type: "string",
-            enum: [...acpElicitationActions],
-            description: "accept 同意或提交，decline 拒绝，cancel 取消。",
-          },
-          requestId: {
-            type: "string",
-            description: "待答请求 ID，仅有一条时可省略。",
-          },
-          optionId: {
-            type: "string",
-            description: "用户选定的权限选项 ID。省略可能授予长期权限。",
-          },
-          content: {
-            type: "object",
-            additionalProperties: {
-              anyOf: [
-                { type: "string" }, { type: "number" }, { type: "boolean" },
-                { type: "array", items: { type: "string" } },
-              ],
-            },
-            description: "表单请求的答复对象，仅 accept 时填写。",
-          },
-          waitMs,
+          taskId: { ...taskId, description: "继续已有任务，沿用原配置。" },
+          workspace: { ...workspace, description: workspace.description + "仅新建时可用，优先于模板路径。" },
         },
       },
     },
     {
       name: "worker_result" as const,
-      description: "默认查询最新提交的任务。遇到 needsResponse，用 worker_reply 处理 pendingRequests 中阻塞队列的请求，再收取结果。长报告有 nextOffset 时用 cycleId 和 offset 续读。",
-      annotations: {
-        title: "Get Worker Result",
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
+      description: "传派发回执等待该轮结果。needs_reply 或 blocked 时处理 pendingRequests。queued 或 running 时用原回执续等。长报告将 next 原样传回。",
+      annotations: { ...read, title: "Get a Turn Result" },
       inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["workerId"],
+        type: "object", additionalProperties: false, required: ["taskId"],
         properties: {
-          workerId,
-          cycleId: { type: "string", description: "续读长报告时传上页的 cycleId，省略读最近一轮。" },
-          offset: {
-            type: "integer",
-            minimum: 0,
-            maximum: maxOffset,
-            description: "续读传上页 nextOffset，默认 0。",
-          },
-          waitMs,
+          taskId,
+          turn: { ...turn, description: "指定轮次，省略时固定为开始查询时的最新一轮。翻页必须带 turn。" },
+          waitMs: { type: "integer", minimum: 0, maximum: maxWaitMs, description: "默认等到终态或需要答复。0 立即查看，正数限制本次等待的毫秒数。" },
+          offset,
         },
       },
     },
     {
-      name: "worker_discover" as const,
-      description: "查可用程序、模型和已有会话。列表用于定位实例，指定 workerId 查状态和待答请求，收取报告用 worker_result。点名成员时用 target=templates，将匹配项的 create 原样传给 worker_create。成员不可用时向用户说明原因。",
-      annotations: {
-        title: "Discover Workers, Templates, Backends & Models",
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: true,
-      },
+      name: "worker_reply" as const,
+      description: "先展示权限选项、表单或链接。按用户决定，复制同一待答项的 taskId、turn 和 requestId 答复。返回原轮次的回执。",
+      annotations: { ...dispatch, title: "Reply to a Worker Interaction" },
       inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: [],
+        type: "object", additionalProperties: false, required: ["taskId", "turn", "requestId", "action"],
         properties: {
-          target: {
-            type: "string",
-            enum: [...discoverTargets],
-            description: "overview（默认）列程序和会话，workers 查会话状态，backends 查程序和版本，models 查模型和思考深度，templates 列成员模板。",
+          taskId,
+          turn: { ...turn, description: "待答项的所属轮次，阻塞时可能早于查询的轮次。" },
+          requestId: { type: "string", minLength: 1, description: "待答项中的交互 ID。" },
+          action: { type: "string", enum: [...replyActions], description: "权限用 select，表单或 URL 用 accept 或 decline，cancel 只取消本次交互。" },
+          optionId: { type: "string", minLength: 1, description: "选择权限时传用户选中的 optionId，包括拒绝选项。其他动作省略。" },
+          content: {
+            type: "object", description: "仅接受表单时必填，按表单 schema 提交答案。",
+            additionalProperties: { anyOf: [
+              { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "array", items: { type: "string" } },
+            ] },
           },
-          workerId: {
-            type: "string",
-            description: "仅用于 workers，省略列全部会话。",
-          },
-          backend: {
-            type: "string",
-            description: defaultBackend ? `仅用于 models，默认 ${defaultBackend}。` : "查 models 时必填程序名。",
-          },
-          model: {
-            type: "string",
-            description: "仅用于 models，查该模型的思考深度。",
-          },
-          workspace: workspaceProperty(workspaceBound),
         },
       },
+    },
+    {
+      name: "worker_cancel" as const,
+      description: "取消此任务当前执行中和已排队的全部轮次，保留历史，之后可继续追问。只想结束等待时取消 worker_result 调用即可。",
+      annotations: { ...read, title: "Cancel Unfinished Turns", readOnlyHint: false, destructiveHint: true },
+      inputSchema: { type: "object", additionalProperties: false, required: ["taskId"], properties: { taskId } },
     },
   ];
 }
 
 export const pbotWorkerTools = buildPbotWorkerTools();
+export const mcpWorkerToolNames = pbotWorkerTools.map(tool => tool.name);
+export type McpWorkerToolName = typeof mcpWorkerToolNames[number];

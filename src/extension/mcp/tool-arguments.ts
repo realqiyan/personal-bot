@@ -1,4 +1,13 @@
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { requireThat } from "../../common/validation.js";
+
+export async function resolveWorkspace(supplied = process.cwd()): Promise<string> {
+  requireThat(isAbsolute(supplied), "工作区需要绝对路径。");
+  const root = await realpath(supplied);
+  requireThat((await stat(root)).isDirectory(), "工作区路径不是目录。");
+  return root;
+}
 
 export function workspaceProperty(workspaceBound: boolean, directory = "已启用的工作区根目录") {
   return {

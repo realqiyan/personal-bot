@@ -10,9 +10,9 @@
 | 配置与资料 | 打开时读取配置，`before_agent_start` 刷新角色与资料，`resources_discover` 返回技能路径 | 每个 Agent 有独立的 Cordis 作用域。角色由 `system-prompt/assemble` 刷新，技能 provider 等待原生技能服务 |
 | 交互 | `/pbot init\|status\|search\|message\|worker` 通过当前实例执行 | 服务端聊天命令使用同一组操作。Web 客户端按父会话 ID 经 Typert Remote 调用 `snapshot`、`messages`，初始化按钮执行 `/pbot init` |
 | 消息事件 | `before_agent_start` 记录用户输入（图片以占位符表示），通过原生条目和父路径关联切树后的前驱，`agent_settled` 从当前路径补录排队输入、最后的助手文本和完成状态 | `session/event` 从根会话接收用户消息、助手消息和回合结果。原生 `session/flush` 及实例卸载等待已提交的归档写入结束 |
-| 释放 | 切换或结束会话时取消在途操作。关闭实例时撤销工具及 MCP 注册，重载且工作区仍允许委派时保留 worker | 根 Agent 或插件作用域销毁时终止实例、释放挂载和所属 worker。旧实例上的查询被拒绝 |
+| 释放 | 切换或结束会话时取消在途操作。关闭实例时撤销工具及 MCP 注册，重载且工作区仍允许委派时保留任务和报告 | 根 Agent 或插件作用域销毁时终止实例、释放挂载、所属任务和执行进程。旧实例上的查询被拒绝 |
 
-Pi 与 dsh 在委派、搜索或共享工具任一功能开启时挂载一个 `pbot` stdio 服务。Pi 使用 `direct`，dsh 通过 `@deepseek-ai/dsh-mcp-client` 挂载。两个入口向服务传递主工作区、控制目录和会话 ID，因此聊天命令与 MCP 工具管理同一批 worker。共享服务统一由[桥接层](mcp.md)按需连接。
+Pi 与 dsh 在委派、搜索或共享工具任一功能开启时挂载一个 `pbot` stdio 服务。Pi 使用 `direct`，dsh 通过 `@deepseek-ai/dsh-mcp-client` 挂载。聊天命令和 MCP 挂载使用相同的宿主标识、工作区、控制目录和会话 ID，能用同一份回执追问任务、收取各轮结果。聊天命令显式传入宿主标识，stdio 挂载通过 `PBOT_HOST` 传入，供 `@host` 解析。共享服务统一由[桥接层](mcp.md)按需连接。
 
 Pi 和 dsh 的 ACP 成员由专用 `acp-member` 入口加载。常规宿主入口识别到 `PBOT_SUBAGENT_RUN_ID` 后退出。成员从 worker 的控制记录取得上下文和请求，只把本次请求的结果交还 worker。成员的 `pbot` 挂载只提供执行工作区的共享工具。[ACP 成员挂载](acp.md#受派助手的共享工具)
 

@@ -23,7 +23,7 @@
 | 内容 | 加载条件与来源 |
 | --- | --- |
 | 工作区说明 | 支持原生发现的宿主自行加载根目录的 `AGENTS.md`。对其他宿主，Personal Bot 在 `prompts` 开启时补入根文件。该开关也控制包内约定、角色和工作区的 `agents/coordinator.md` 或 `agents/general-purpose.md` 职责补充 |
-| 主会话成员提示 | `workers` 开启时，协调者角色附上有效 worker 模板的名称、ID 和职责。创建参数在派发时查询。worker 只接收专家角色 |
+| 主会话成员提示 | `features.workers` 开启时，协调者角色附上有效模板的名称、ID 和可选的职责说明。用户清单未声明 `general` 时补入内置通用模板。执行参数在派发时解析。worker 只接收专家角色 |
 | 工作区技能 | `skills` 控制 `.pbot/skills/<name>/SKILL.md` 的发现。支持 `.agents/skills/` 的宿主还可自行发现用户技能。Claude Code 与未声明原生发现的标准 ACP harness 通过索引取得这些技能 |
 | 技能索引 | 索引记录 YAML frontmatter 中的 `name`、`description` 和正文路径。工作区路径相对 `workspaceRoot`，包内路径为绝对路径。插件的原生技能入口按本次会话索引读取同名正文，工作区的同名条目优先于包内方法 |
 | 环境标识 | `host`、`workspaceRoot`、`resourceRoot` 指明上下文的宿主、资料根和包内资源根 |
@@ -40,11 +40,11 @@
 | Codex、Qoder CLI | Codex 使用事件目录。Qoder 优先使用 `QODER_PROJECT_DIR`，其次使用 `PBOT_WORKSPACE_ROOT`，再回退到事件目录。主会话在 `SessionStart`（含恢复与压缩）刷新上下文，根指令由宿主加载 |
 | Antigravity | 显式 `PBOT_WORKSPACE_ROOT` 或唯一工作区用于绑定。载荷缺少工作区列表时使用事件目录。`SessionStart` 通过 `injectSteps` 注入角色和索引。宿主负责根指令 |
 
-Claude Code、Codex 和 Qoder 带 `agent_id` 的事件跳过协调者注入；`resume` 与 `compact` 的 `SessionStart` 会刷新角色提示和技能索引，但不重复附加消息维护提醒。运行中的 Pi/dsh 主会话在提示段刷新时看到修改后的材料和模板。插件宿主在新会话或恢复会话时读取，派发时可用 `worker_discover` 获取最新模板。
+Claude Code、Codex 和 Qoder 带 `agent_id` 的事件跳过协调者注入；`resume` 与 `compact` 的 `SessionStart` 会刷新角色提示和技能索引，但不重复附加消息维护提醒。运行中的 Pi/dsh 主会话在提示段刷新时看到修改后的材料和模板。插件宿主在新会话或恢复会话时读取，派发时可用 `worker_list` 获取最新模板。
 
 ## ACP worker 的执行目录
 
-主工作区拥有委派会话。worker 在执行目录加载自己的资料和开关。普通执行目录可以接受委派，Personal Bot 的角色与索引仅在该目录启用时加载。宿主原生发现的文件按其自身规则处理。启动环境中的 `PBOT_SUBAGENT_RUN_ID` 让主会话入口识别受管成员。[ACP 设计](acp.md)
+主会话持有委派任务。任务的 `workspace` 决定工作目录、资料和开关。普通目录可以接受委派，Personal Bot 的角色与索引仅在该目录启用时加载。宿主原生发现的文件按其自身规则处理。启动环境中的 `PBOT_SUBAGENT_RUN_ID` 让主会话入口识别受管成员。[ACP 设计](acp.md)
 
 - Pi 受管成员在 `before_agent_start` 加载 `general-purpose` 角色，dsh 受管成员在组装提示时刷新。两者通过各自宿主注册技能，dsh 同时提供包内方法。
 - 其他 ACP harness 在启动时按执行目录的开关收集角色和技能索引。支持 `systemPrompt` 的对端在会话配置时接收上下文。采用消息前置方式的对端在新会话第一条请求接收，恢复已有会话时沿用其中的上下文。

@@ -4,6 +4,10 @@ export function isAcpBackend(value: unknown): value is string {
   return typeof value === "string" && acpBackendPattern.test(value);
 }
 
+export function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
 export function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }

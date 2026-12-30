@@ -95,7 +95,7 @@ try {
     hook_event_name: "SessionStart", source: "startup", cwd: enabled,
   }, raw), enabledPrompt);
   const response = runPluginCommand(mcpServers.pbot, enabled, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
-  assert.ok(response.result.tools.some(tool => tool.name === "worker_create"));
+  assert.ok(response.result.tools.some(tool => tool.name === "worker_send"));
   await assert.rejects(stat(join(workspace, ".pbot")), { code: "ENOENT" });
   console.log(`Claude marketplace plugin, hooks, MCP and standalone CLI passed for personal-bot@${version} on Node ${process.version}.`);
 } finally {

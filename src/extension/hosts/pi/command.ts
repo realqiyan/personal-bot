@@ -6,7 +6,7 @@ import { packageVersion } from "../../../common/version.js";
 import { initializeWorkspace } from "../../../services/workspace/workspace-preparation.js";
 import type { Lifecycle } from "./lifecycle.js";
 import { runMessageCommand, runSearchCommand } from "../../messages/command.js";
-import { runWorkerCommand } from "../../mcp/workers.js";
+import { runWorkerCommand, workerUsage } from "../../mcp/workers.js";
 
 function formatMessageStatusLine(root: string, recording: boolean): string[] {
   const status = inspectWorkspaceMessages(root);
@@ -101,7 +101,7 @@ export function registerCommand(pi: ExtensionAPI, lifecycle: Lifecycle) {
         return;
       }
       ctx.ui.notify(
-        "用法：/pbot init | status | search [关键词|JSON|setup|index [--status|--rebuild|--clear]] | message [status|migrate [--dry-run]|search [关键词|JSON]|thread <ID|JSON>] | worker [overview|status [ID]|backends|models [backend]|close <ID>|<discover|create|send|reply|result|close> <JSON>]",
+        "用法：/pbot init | status | search [关键词|JSON|setup|index [--status|--rebuild|--clear]] | message [status|migrate [--dry-run]|search [关键词|JSON]|thread <ID|JSON>] | " + workerUsage,
         "info",
       );
     },

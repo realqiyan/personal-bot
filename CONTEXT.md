@@ -26,11 +26,15 @@
 
 **宿主原生子代理 / 团队**：由当前宿主原生管理的同宿主子任务与多成员协作（如 Claude `Agent`/团队、Antigravity `invoke_subagent`/`/swarm`、dsh `subagent`）。Personal Bot 不拦截、不覆盖，与跨 Harness 调度互补。
 
-**跨 Harness worker（`worker_*`）**：由统一 stdio MCP 服务（`lib/extension/mcp.js` / `pbot mcp`）经 ACP v1 启动与管理的独立对端 Harness 会话，以 `workerId` 标识，通过 `worker_create` / `worker_close` / `worker_send` / `worker_reply` / `worker_result` / `worker_discover` 操作；Pi/dsh 另提供 `/pbot worker` 命令入口。
+**模板（Template）** 是可选的成员配置，以 `templateId` 标识。名称、职责、宿主、工作区和模型设置都可省略。内置 `general` 提供通用入口，工作区可定义同名模板。
 
-**工作周期（cycle）**：worker 一次受管工作，以 `cycleId` 标识。用 `worker_result` 读取最近一轮结果，长报告用返回的 `cycleId` 续读同一轮。
+**任务（Task）** 以 `taskId` 标识。用 `worker_send` 指定模板、宿主或两者新建任务。`@host` 表示当前主会话的宿主类型。任务固定工作区、实际后端和模型设置，后续只传 `taskId` 和 `message` 即可追问。
 
-**消息请求（request）**：以 `requestId` 标识的一条输入，按接纳、消费和完成记录状态。
+**执行者（Worker）** 是运行时为任务启动的 ACP 进程。空闲时自动释放，后续追问按需恢复。
+
+**轮次（Turn）** 是任务内的一次派发。每次 `worker_send` 返回 `{taskId, turn}`，用这对标识等待、收取和翻页。
+
+**待答交互（Interaction）** 是执行中产生的权限、表单或 URL 确认请求。用同一待答项中的 `taskId`、`turn` 和 `requestId` 答复。
 
 **通用专家职责（general-purpose）**：ACP worker 加载的共享独立执行职责（叠加工作区 `agents/general-purpose.md` 补充）。
 

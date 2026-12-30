@@ -35,6 +35,24 @@ async function fixture(t) {
   return root;
 }
 
+test("Pi and Codex recognize only exact missing-session replies from their own adapters", () => {
+  const session = "792e7a32-fd1a-40df-b47a-cff5277fb9b3";
+  const piMissing = getAcpHarness("pi").isMissingSession;
+  const codexMissing = getAcpHarness("codex").isMissingSession;
+  const piData = "Unknown sessionId: " + session;
+  const codexData = { details: "no rollout found for thread id " + session };
+  for (const [check, code, data] of [[piMissing, -32602, piData], [codexMissing, -32603, codexData]]) {
+    assert.equal(check(code, data, session), true);
+    assert.equal(check(code, data, session.slice(0, 8)), false);
+    assert.equal(check(-32000, data, session), false);
+    assert.equal(check(code, { sessionId: session }, session), false);
+  }
+  assert.equal(piMissing(-32602, "invalid directory " + session, session), false);
+  assert.equal(codexMissing(-32603, { details: "permission denied for thread id " + session }, session), false);
+  assert.equal(piMissing(-32603, codexData, session), false);
+  assert.equal(codexMissing(-32602, piData, session), false);
+});
+
 test("ACP bridges prefer workspace, inherited CLI and PATH in order and never replace a broken override", async t => {
   const root = await fixture(t);
   const local = join(root, "local bin");
@@ -162,8 +180,8 @@ test("stdio discovery reads package metadata without executing workspace program
   const mcp = new McpClient(child);
   t.after(() => mcp.close());
   await mcp.request("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-  const discover = async target => {
-    const { data, isError, text } = await mcp.call("worker_discover", { target });
+  const discover = async kind => {
+    const { data, isError, text } = await mcp.call("worker_list", { kind });
     assert.equal(isError, false, text);
     return Object.fromEntries(data.backends.map(item => [item.backend, item]));
   };

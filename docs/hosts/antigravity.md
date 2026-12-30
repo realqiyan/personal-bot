@@ -27,7 +27,7 @@ pbot status
 - **会话索引**：`SessionStart` 在工作区启用且 `features.skills` 打开时提供技能正文的路径。关闭技能后，新会话仍能看到插件入口，但没有可调用的方法。工作区配置变更后请打开新会话。
 - **同宿主 vs 跨 Harness 互补**：
   - 同宿主子任务与多成员协作直接使用 Antigravity 原生 `invoke_subagent`（`self`、`research` 等）与 `/swarm`，Personal Bot 不注入自定义静态 agent 也不改写 `invoke_subagent` 参数；
-  - 跨 Harness 调度（调用 `claude`、`codex`、`pi`、`dsh` 或自定义 ACP 目标）通过插件内置 `mcp_config.json` 挂载的 `pbot` stdio MCP 服务（`worker_*` 工具集）完成，详见[跨 Harness 专家调度](../guides/cross-harness-workers.md)。
+  - 跨 Harness 委派通过插件内置 `mcp_config.json` 挂载的 `pbot` stdio MCP 服务完成。在 Antigravity 中，`backend: "@host"` 通过 `agy acp` 开启独立任务。点名模板时也可指定其他后端。[选择成员与工作区](../guides/cross-harness-workers.md)
 
 - **消息归档与工作区搜索**使用 `Stop` hook 将主会话问答以 YAML 写入 `.pbot/messages/<yyyy>/<mm>/<宿主>-<dd>-<sessionId>.yaml`（独立 `inputs` 和 `assistant` 字段）。如果暂时只能取得最后一次用户输入，消息归档中会先出现一条未完成记录；后续取得完整 transcript 时，能够对应到同一回合的记录会合并。通过 MCP 工具 `workspace_search` 统一分组检索工作区文档与消息归档，文档按返回路径和行号读取原文，历史对话可用 `workspace_thread` 沿真实分支回读。`features.messages: false` 只停止记录新消息，`features.search: false` 关闭搜索与回读工具。[搜索与消息归档指南](../guides/messages.md)
 

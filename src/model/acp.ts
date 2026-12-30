@@ -1,13 +1,3 @@
-export const mcpWorkerToolNames = [
-  "worker_create",
-  "worker_close",
-  "worker_send",
-  "worker_reply",
-  "worker_result",
-  "worker_discover",
-] as const;
-export type McpWorkerToolName = typeof mcpWorkerToolNames[number];
-
 export type AcpBackend = string;
 export interface AcpCommand {
   command: string;
@@ -39,7 +29,7 @@ export interface AcpSessionReference extends AcpCommand {
   permission?: AcpPermissionPolicy;
   capabilities?: { resume: boolean; load: boolean; close: boolean };
 }
-export interface AcpModelSelection { provider?: string; model?: string; resolvedModel?: string; thinking?: string }
+export interface AcpModelSelection extends AcpStartOptions { resolvedModel?: string }
 export interface AcpChoice { value: string; name: string; description?: string }
 export interface AcpModelsResult {
   backend: AcpBackend;
@@ -47,6 +37,8 @@ export interface AcpModelsResult {
   thinking: AcpChoice[];
   currentModel?: string;
   currentThinking?: string;
+  contextWindows?: number[];
+  currentContextWindow?: number;
   selection: AcpModelSelection;
 }
 export interface AcpInput { generation: string; requestId: string }
@@ -92,10 +84,20 @@ export type AcpInteractionReply =
   | { generation: string; requestId: string; kind: "form"; action: AcpElicitationAction; content?: AcpElicitationContent }
   | { generation: string; requestId: string; kind: "url"; action: AcpElicitationAction };
 
-export interface AcpStartOptions {
-  provider?: string;
+/** Applying the model first lets the peer refresh its dependent choices. */
+export const workerOptionKeys = ["model", "thinking", "contextWindow"] as const;
+export interface WorkerOptions {
   model?: string;
   thinking?: string;
+  contextWindow?: number;
+}
+
+/** Exact select values, including provider-qualified IDs and native defaults such as "auto". */
+export type AcpConfigValues = Partial<Record<keyof WorkerOptions, string>>;
+export type WorkerOptionSources = Partial<Record<keyof WorkerOptions, "template" | "workspace">>;
+
+export interface AcpStartOptions extends WorkerOptions {
+  provider?: string;
 }
 
 export interface AcpLaunchContext {
@@ -137,6 +139,8 @@ export interface AcpHarnessAdapter {
   filterStartOptions?(options: AcpStartOptions): AcpStartOptions;
   validateStartOptions?(options: AcpStartOptions): void;
   prepareLaunch?(context: AcpLaunchContext): Promise<AcpPreparedLaunch> | AcpPreparedLaunch;
+  /** Match a harness-specific missing-session response only for the exact ID being restored. */
+  isMissingSession?(code: number, data: unknown, sessionId: string): boolean;
   parseModelValue?(value: string): { provider?: string; model: string };
   formatModelQuery?(model: string, provider?: string): string | undefined;
   parseCustomNotification?(params: unknown, sessionId: string): { resolvedModel?: string } | undefined;

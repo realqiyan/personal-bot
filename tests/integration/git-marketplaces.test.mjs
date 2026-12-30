@@ -239,7 +239,7 @@ for (const host of ["claude", "codex", "qoder"]) {
       try {
         const hello = await client.request("initialize", { capabilities: {} });
         assert.equal(hello.result.serverInfo.version, version);
-        const { data, isError } = await client.call("worker_discover", { target: "templates" });
+        const { data, isError } = await client.call("worker_list", { kind: "templates" });
         assert.equal(isError, false);
         assert.equal(data.templates[0].description, template);
       } finally { await client.close(); }
@@ -257,7 +257,7 @@ for (const host of ["claude", "codex", "qoder"]) {
     run("sh", [join(plugin.installPath, "bin/pbot.sh"), "plugin", "claude", "init"]);
     assert.equal(native(hooks.SessionStart[0].hooks[0], start).hookSpecificOutput.hookEventName, "SessionStart");
     const tools = native(plugin.mcpServers.pbot, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }).result.tools;
-    assert.ok(tools.some(tool => tool.name === "worker_create"));
+    assert.ok(tools.some(tool => tool.name === "worker_send"));
 
     // Exercise the real npx fallback offline with the release already available to npm.
     const bin = join(root, "npx-bin"), modules = join(workspace, "node_modules");

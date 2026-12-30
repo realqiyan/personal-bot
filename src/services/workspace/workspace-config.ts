@@ -1,16 +1,16 @@
-import { validEmbeddingUrl } from "../../common/validation.js";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { object } from "../../common/json.js";
 import { acpPermissionPolicies } from "../../model/acp.js";
 import {
+  defaultWorkerBackend,
   initializedFeatureDefaults,
   searchEngines,
   searchDefaults,
   workspaceFeatureDefaults,
 } from "../../model/workspace-config.js";
-import { isAcpBackend, isOneOf, requireThat } from "../../common/validation.js";
+import { isAcpBackend, isOneOf, isPositiveInteger, requireThat, validEmbeddingUrl } from "../../common/validation.js";
 import { readJsonFile, updateJsonFile, writeJsonFile } from "../../storage/atomic-json.js";
 import type {
   ResolvedWorkspaceFeatures,
@@ -65,6 +65,20 @@ function config(value: unknown): Record<string, unknown> {
         (!Object.hasOwn(workspaceFeatureDefaults, key) && !legacyFeatureKeys.has(key)) ||
         (entry !== undefined && typeof entry !== "boolean"))) {
       throw new Error(`features 必须是 JSON 对象，仅支持 ${featureKeys.join("、")} 布尔开关。`);
+    }
+  }
+  if (value.workers !== undefined) {
+    const workers = value.workers;
+    requireThat(object(workers), "workers 必须是 JSON 对象。");
+    for (const [key, setting] of Object.entries(workers)) {
+      if (key === "defaultBackend") {
+        requireThat(setting === defaultWorkerBackend || isAcpBackend(setting), "workers.defaultBackend 必须是 @host 或 ACP 后端 ID。");
+      } else if (key === "defaultContextWindow") {
+        requireThat(isPositiveInteger(setting), "workers.defaultContextWindow 必须是正整数。");
+      } else {
+        requireThat(key === "defaultModel" || key === "defaultThinking", "未知的 workers 设置 " + key);
+        requireThat(typeof setting === "string" && setting.trim() && !setting.includes("\0"), `workers.${key} 必须是非空字符串。`);
+      }
     }
   }
   if (value.acp !== undefined) {
@@ -231,6 +245,7 @@ export async function readWorkspaceConfig(root: string): Promise<WorkspaceConfig
       enabled: settings.enabled === true,
       ...(features ? { features } : {}),
       ...(settings.acp ? { acp: settings.acp } : {}),
+      ...(settings.workers ? { workers: settings.workers } : {}),
       ...(settings.search ? { search: settings.search } : {}),
     };
   } catch (error) {

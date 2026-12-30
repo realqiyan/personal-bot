@@ -1,18 +1,175 @@
-# 跨 Harness 专家调度（`worker_*`）
+# 跨 Harness 委派（`worker_*`）
 
-Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`lib/extension/mcp.js` / `pbot mcp`），对外暴露 6 个职责清晰、读写分离的 **`worker_*`** 工具，并在 Pi/dsh 中提供对应的 **`/pbot worker`** 命令。
+主会话用 `worker_send` 把消息交给通用助手、专业成员、指定宿主或已有任务。**每项任务都可以追问。** 第一次派发时无需决定会协作几轮，执行进程由系统按需启动和释放。
+
+## 选择收件人
+
+`worker_list({})` 查看成员、可用宿主和最近任务。已知收件人时可以直接派发。每次都要提供 `message`。
+
+| 目的 | `worker_send` 参数 |
+| --- | --- |
+| 使用通用助手 | `templateId: "general"`，无需创建模板文件 |
+| 点名成员 | `templateId`，使用该模板提供的默认设置 |
+| 指定宿主 | `backend`，例如 `"codex"` 或代表当前宿主的 `"@host"` |
+| 让指定宿主执行模板任务 | 同时传 `templateId` 和 `backend`，请求中的后端优先 |
+| 继续已有任务 | 只传 `taskId` 和 `message`，沿用原工作区、宿主和模型设置 |
+
+### 从通用助手开始
+
+```js
+worker_send({ "templateId": "general", "message": "只读审查 src/refunds/ 的未提交改动，列出重复退款的触发条件。" })
+```
+
+假设回执是 `{"taskId":"T1","turn":1}`，把它原样传给 `worker_result`。下文的 `T1` 代表实际回执中的完整 ID。
+
+```js
+worker_result({ "taskId": "T1", "turn": 1 })
+```
+
+### 看完报告再追问
+
+```js
+worker_send({ "taskId": "T1", "message": "哪些测试覆盖了这些风险？" })
+worker_result({ "taskId": "T1", "turn": 2 })
+```
+
+### 另请其他宿主独立复核
+
+```js
+worker_send({ "backend": "codex", "workspace": "./projects/payments", "message": "只读复核退款重试路径，列出证据。" })
+```
+
+如果已配置[支付审查员模板](#自定义-worker-模板)，可保留模板设置并指定另一个后端。
+
+```js
+worker_send({ "templateId": "payments-review", "backend": "codex", "message": "独立复核退款幂等性。" })
+```
+
+新任务至少要指定模板或后端。每次指定模板或后端都会创建一个独立任务。不同任务可并行执行，同一任务按轮次顺序执行。
+
+## 选择工作区和模型
+
+`workspace` 是任务实际工作的目录。请求中的值优先于模板路径。两处都省略时，使用当前会话目录。两处都支持绝对路径、`~`、`~/…` 和相对路径。相对路径总是从当前会话目录解析。若通过符号链接打开工作区，路径以链接指向的真实目录为基准。例如会话位于 `/work`，模板指定 `./projects/payments`，请求指定 `./orders` 时，任务在 `/work/orders` 工作。传 `"."` 则回到 `/work`。
+
+模板来自当前会话的清单。独立模式 `pbot mcp --standalone` 使用显式指定的工作区，省略时使用启动目录。即使指定的目录里有同名模板，所选成员也不会改变。目录须已存在。已启用 Personal Bot 的目录使用自己的设置和权限。普通目录沿用发起会话允许使用的后端配置。显式停用或配置无效时拒绝派发。
+
+新任务优先使用请求中的 `backend`，随后依次使用模板的后端、[工作区默认后端](workspace-configuration.md#worker-默认设置)和 `@host`。`@host` 在当前宿主类型上启动独立的 ACP 会话。若无法识别当前宿主或对应程序不可用，请显式选择可用后端。
+
+**需要指定模型、思考等级或上下文窗口时，选用对应的[助手模板](#自定义-worker-模板)。** 任务创建后沿用同一套配置。要更换配置，请使用合适的模板新建任务，在首条消息里交接必要的背景和已有成果。
+
+配置模板前，可用 `worker_list({"kind":"models","backend":"codex"})` 查看模型及可用设置。加上 `model` 可探测指定模型。只有支持调节上下文窗口的后端才会返回 `contextWindows`。任务配置不兼容时，查看 `worker_result` 返回的 `error`。用 `selection` 核实后端确认的设置，未公开的字段会省略。
+
+## 派发、排队和收取
+
+`worker_send` 在入队后返回 `{taskId, turn}`。`taskId` 在任务存续期间保持稳定，`turn` 从 1 开始递增。每次发送都新增一轮。只有 `worker_result` 等待结果。宿主取消等待或等待到期时，用原回执续等，避免重复执行。
+
+| 目的 | 调用方式 |
+| --- | --- |
+| 等指定轮次结束或需要答复 | `worker_result({"taskId":"T1","turn":1})` |
+| 等最新一轮 | `worker_result({"taskId":"T1"})` 在查询开始时固定轮次，随后追加的消息不改变这次等待的目标 |
+| 立即查看 | `worker_result({"taskId":"T1","turn":1,"waitMs":0})` |
+| 最多等 30 秒 | `worker_result({"taskId":"T1","turn":1,"waitMs":30000})`。上限为 600000 毫秒 |
+| 续读长报告 | 将 `next` 原样传给 `worker_result`，其中包含 `taskId`、`turn` 和下一页的 `offset`。每页最多 16000 个 UTF-16 单元 |
+| 找回回执 | `worker_list({"kind":"tasks"})` 列任务。`worker_list({"taskId":"T1"})` 查看最新轮次、执行中的 `activeTurn` 和排队的 `queuedTurns` |
+
+### 按本轮状态处理
+
+| `status` | 含义与下一步 |
+| --- | --- |
+| `queued` | 已入队，等待启动或领取。用原回执续等 |
+| `running` | 正在执行，可查看 `activity`。用原回执续等 |
+| `needs_reply` | 本轮等待用户答复，处理 `pendingRequests` |
+| `blocked` | 前一轮等待答复。`pendingRequests` 指向实际被阻塞的交互，答复后继续收取各轮的结果 |
+| `completed` | 本轮完成。阅读 `report` 和续页，按交付要求验收 |
+| `failed` | 启动或执行失败，查看 `error` 并核对已发生的操作 |
+| `cancelled` | 本轮已取消，任务仍可追问 |
+| `interrupted` | 进程异常退出或入队中断。核实文件和外部操作的实际状态后，再决定是否追加新请求 |
+
+参数错误、目标不可用或会话归属错误会返回工具错误。已有回执时，后续执行失败通过该轮的状态返回。即使结果带有部分正文，也应以 `status` 判断是否完成。
+
+### 交互与取消
+
+先向用户展示原始请求和选项，再用 `worker_reply` 提交决定。**从同一条待答项复制 `taskId`、`turn` 和 `requestId`。** 假设第 1 轮等授权、第 2 轮已排队，查第 2 轮会返回 `blocked`，其中的待答项属于第 1 轮。
+
+```js
+worker_reply({
+  "taskId": "T1",
+  "turn": 1,
+  "requestId": "<待答项的 requestId>",
+  "action": "select",
+  "optionId": "<用户选中的 optionId>"
+})
+worker_result({ "taskId": "T1", "turn": 2 })
+```
+
+`worker_reply` 返回交互所属轮次的回执。答复本身不增加轮次。上例中第 2 轮已经入队，无需重发。
+
+| 用户决定 | 操作 |
+| --- | --- |
+| 允许或拒绝权限 | `action: "select"` 并传入用户选择的准确 `optionId`。注意区分一次性选项和长期选项 |
+| 提交表单 | `action: "accept"` 并提供符合 `schema` 的 `content` 对象 |
+| 确认链接 | `action: "accept"` |
+| 拒绝表单或链接 | `action: "decline"` |
+| 只取消当前交互 | `worker_reply` 使用 `action: "cancel"` |
+| 取消任务中所有尚未结束的轮次 | `worker_cancel({"taskId":"T1"})`。返回的 `cancelRequested` 列出收到取消请求的轮次。用 `worker_result` 核实最终状态 |
+
+取消保留已发布的结果。之后仍可用相同的 `taskId` 追问，新消息会获得新的轮次。若只想退出等待，取消当前 `worker_result` 调用即可。
+
+## 查找与续接
+
+默认概况列出成员、可用程序及最近任务。通过 `worker_list` 的 `kind` 缩小返回范围。
+
+| `kind` | 查询内容 |
+| --- | --- |
+| `templates` | 模板 ID、名称和已配置的可选字段。清单损坏时仍可查任务或直接指定后端 |
+| `backends` | 全部内置和自定义程序的可用性、路径、权限策略及 CLI 版本 |
+| `models` | 必填 `backend`，可加 `model` 查询该模型的思考等级和窗口选项 |
+| `tasks` | 当前协调者会话可访问的任务，`turn` 和 `status` 对应最近提交的一轮。指定 `taskId` 时自动选择此项 |
+
+概况和任务列表可传 `activeOnly: true`，只看仍有未结束轮次的任务。`limit` 默认 20，最大 100。将 `next` 原样传回即可续页。默认列出本会话可访问的全部任务，`workspace` 可按实际工作目录过滤。单查任务时省略分页和活动筛选。旧记录缺少可核实的轮次信息时，列表显示 `unavailable`。
+
+执行进程空闲后自动释放。后续追问优先续接原生会话。原生恢复成功时，该轮结果带有 `context: "resumed"`。后端不支持恢复或明确报告该会话已经丢失时，系统使用最近已完成轮次的输入和报告重建上下文，结果带有 `context: "rebuilt"`。重建历史有长度限制，涉及重要决定时应重新核对原始材料。旧操作和审批决定不会自动重放。
+
+任务与报告由当前主会话持有。Pi 重载后可以在相同会话中继续。结束主会话时系统清理任务和报告，需要长期使用的结论和交付物应保存到项目中。
+
+## 自定义 worker 模板
+
+在当前工作区的 `.pbot/worker/templates.json` 中配置助手。顶层键是模板 ID，使用 1–64 个小写英文字母、数字或连字符，首位为字母或数字。省略名称时使用 ID。内置 `general` 无需配置，工作区可以定义同名模板。
+
+```json
+{
+  "helper": { "name": "项目助手" },
+  "payments-review": {
+    "name": "支付审查员",
+    "description": "复核扣款、退款与幂等性",
+    "create": {
+      "workspace": "./projects/payments",
+      "thinking": "high"
+    }
+  },
+  "architect": {
+    "name": "架构师",
+    "create": {
+      "backend": "claude",
+      "model": "opus"
+    }
+  }
+}
+```
+
+`description` 帮助主会话选择成员。`create` 可按需填写 `backend`、`workspace`、`model`、`thinking` 和 `contextWindow`。窗口大小为后端支持的正整数 token 数。修改模板只影响新任务。[模板与任务的设计](../architecture/acp.md)
 
 ## 与宿主原生 Subagent 互补
 
-- **同宿主子任务与团队协作**：完全交给当前宿主的原生能力（例如 Claude 原生 `Agent`/团队、Antigravity 原生 `invoke_subagent`/`/swarm`、dsh 原生 `subagent`）。Personal Bot 不拦截、不覆盖、也不复制宿主原生 subagent 工具。
-- **跨 Harness 专业分工**：当需要调用**另一个 Harness** 发挥其特长（例如在 Antigravity 中委派 Claude/Codex 编码，或在 Pi/dsh 中委派 Antigravity 探索、Claude 审查）时，通过 MCP 的 `worker_*` 工具经标准 ACP v1 协议创建并管理目标 Harness 的独立 worker。
-- **路由分工偏好**：哪些任务优先交给哪个 Harness，由用户在工作区 `AGENTS.md` 或 `agents/coordinator.md` 中自然约定，由主会话协调者自主决策，不在代码中硬编码工作流引擎。
+同宿主子任务与团队协作可直接使用 Claude 原生 `Agent` 和团队、Antigravity 的 `invoke_subagent` 和 `/swarm`、dsh 的 `subagent`。需要另一个 Harness 的能力或点名工作区成员时，用 `worker_send` 派发。指定成员也可与主会话使用同一个 Harness，在自己的执行目录工作。
+
+不同任务应优先交给哪个 Harness，可在主工作区的 `AGENTS.md` 或 `agents/coordinator.md` 中约定。
 
 需要多方权衡设计或核实关键分歧时，主会话可用内置技能 [`design-discussion`](../../resources/skills/design-discussion/SKILL.md) 选择伙伴、交接材料并验证建议。它随 `features.skills` 启用。关闭委派时，主会话仍可按此方法自行核对证据。普通问答直接处理。
 
 ## 多宿主统一挂载方式
 
-主工作区的 `features.workers` 控制下表中的委派工具。省略时默认开启。执行目录有 Personal Bot 配置时也须允许委派。[工作区开关](workspace-configuration.md)
+当前会话的 `features.workers` 控制下表中的委派工具。省略时默认开启。任务的 `workspace` 有 Personal Bot 配置时也须允许委派。[工作区开关](workspace-configuration.md)
 
 | 宿主 | 挂载方式 | 工具名 |
 | --- | --- | --- |
@@ -23,93 +180,22 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 | Codex / Qoder CLI | 插件的 `mcp/codex.json` 或 `mcp/qoder.json` 启动 `pbot mcp` | `worker_*` |
 | Cursor / 其他 MCP 宿主 | 手动配置 stdio MCP 命令 `npx personal-bot@latest mcp`（或 `pbot mcp`），使用客户端提供的单一工作区或设置 `PBOT_WORKSPACE_ROOT` | `worker_*` |
 
-## 自定义 worker 模板
+Pi 和 dsh 的聊天命令与挂载的 MCP 管理同一组任务。可直接使用去掉 `worker_` 前缀的工具名和相同的 JSON 参数，也支持以下简写。请将示例中的 `T1` 换成派发返回的任务 ID。
 
-在主工作区的 `.pbot/worker/templates.json` 中配置可复用的助手模板。每个顶层键是稳定的模板 ID，由 1–64 个小写英文字母、数字或连字符组成，首位为字母或数字。例如，下面的模板可以通过「让支付审查员复核这次退款改动」来选用。
-
-```json
-{
-  "payments-review": {
-    "name": "支付审查员",
-    "description": "复核扣款、退款与幂等性",
-    "create": {
-      "backend": "claude",
-      "workspace": "../payments",
-      "model": "sonnet",
-      "thinking": "high"
-    }
-  }
-}
+```text
+/pbot worker templates
+/pbot worker send {"templateId":"payments-review","message":"只读复核退款重试路径。"}
+/pbot worker result T1 1
+/pbot worker send {"taskId":"T1","message":"哪些用例覆盖了这些风险？"}
+/pbot worker status T1
+/pbot worker result T1 2
 ```
 
-`description` 和 `create.backend` 必填。省略 `name` 时使用 ID，省略模型或思考深度时使用目标 Harness 的默认设置。`workspace` 省略或写为 `.` 时使用主工作区，普通相对路径从主工作区根展开，`~` 和 `~/…` 从本机用户目录展开，也可填写绝对路径。执行目录必须存在。显式停用或无效的配置会阻止启动。已启用 Personal Bot 的目录使用自己的 ACP 配置和工作区资源；普通目录使用主工作区的 ACP 后端和权限设置，直接启动 worker。
-
-工作区开启提示和委派时，协调者会看到成员名称、ID 和职责。用户或工作区分工指定成员时，主 Agent 用 `worker_discover({"target":"templates"})` 查询主工作区，把匹配项的 `create` 原样交给 `worker_create`，再用返回的 `workerId` 调用 `worker_send`。Pi 和 dsh 用户可输入 `/pbot worker discover {"target":"templates"}` 查看当前启动设置。
-
-普通执行目录的实例由主工作区管理。实例数据默认位于 `.pbot/worker/runtime/<workerId>/`。升级后需要重新创建原先位于 `.pbot/subagents/` 的实例。旧目录中的文件保留原位。[模板与实例的设计](../architecture/acp.md)
-
-## 6 个 MCP 工具契约
-
-宿主绑定的 MCP 服务按协调者工作区的开关列出工具。工作区缺少配置、已停用或配置无效时，工具列表为空。关闭委派同样会隐藏 worker 工具，主会话退出时清理所属实例。使用 `pbot mcp --standalone` 时，服务列出各类工具，再按每次调用指定的工作区检查开关。
-
-`worker_create` 的 `backend` 参数列出当前可用的程序标识。用 `worker_discover` 查 `backends` 可以查看各程序的名称、别名、可用状态和[目标 CLI](#检查实际使用的-cli)。
-
-| 工具 | 读写属性 | 必填参数 | 可选参数 | 职责与行为 |
-| --- | --- | --- | --- | --- |
-| `worker_create` | 写 | `backend` | `model`, `thinking`, `workspace` | 创建并启动新 ACP worker（在 `workspace` 目录执行），通常在握手和模型配置完成后返回 `idle` 与 `capabilities.resume`，配置错误时报告失败。超过 45 秒的就绪等待后返回当前状态 |
-| `worker_close` | 销毁写 | `workerId` | 无 | 停止并关闭 worker，释放进程并清理瞬时记录（目标支持恢复时后续仍可由 `worker_send` 自动恢复；会话关闭时删除目录） |
-| `worker_send` | 写，可修改文件 | `workerId`, `message` | `waitMs` | 派发任务或追问。首条消息写清目标、材料位置与版本、操作范围、交付物和验收依据。已关闭的可恢复会话会先启动，再执行任务 |
-| `worker_reply` | 写，可批准修改 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 用 `accept`、`decline` 或 `cancel` 答复挂起的请求，然后继续等待。权限审批可用 `optionId` 指定选项，表单用 `content` 提交答案，URL 确认直接用 `action` |
-| `worker_result` | **只读** | `workerId` | `cycleId`, `offset`, `waitMs` | 等待或读取最新任务的结果，查看待答请求或续读长报告 |
-| `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | `overview`（默认）列出后端与当前会话的实例，`workers` 列出实例或按 `workerId` 查状态和待答请求，`backends` 查目标与权限，`models` 探测模型与思考深度，`templates` 读取工作区模板。查模板时只接受 `target` 和可选的绝对路径 `workspace` |
-
-### 派发、排队和收取
-
-省略 `waitMs` 时，`worker_send` 和 `worker_reply` 等待各自对应的任务结束或需要答复。`worker_send` 传 `waitMs: 0` 时不等待任务结果。恢复已关闭的会话时仍要等待启动，也可能收到待答请求。`worker_result` 默认等最新任务，传 `waitMs: 0` 可立即查看。限时等待可传 1–600000 毫秒，到期仍未结束会返回 `timedOut: true`。宿主也可能限制等待时间。超时或取消等待后，先用原 `workerId` 查结果，避免重复派发。
-
-同一实例按序执行。需要分别收取多个后台报告时，使用不同实例，或在同一实例收完报告再追问。短报告默认只保留最新一份。长报告每页最多 16000 个 UTF-16 单元，返回 `nextOffset` 时，将它作为 `offset`，同时传上页的 `cycleId`。这样即使下一轮已经完成，也能续读原报告。
-
-| 查询时看到的情况 | 下一步 |
-| --- | --- |
-| A 已完成，B 已提交。立即查询返回 `settled: false`、`timedOut: true`，实例仍是 `idle`，活动为“等待领取”，没有 `cycle` 和 `report` | 继续等待 B。列表只用于定位实例，判断任务结果要核对对应的周期和报告 |
-| A 等待权限、表单或 URL 确认，B 已排队 | 默认等待 B 的调用会返回 `settled: false` 和 `blockedByPriorRequest: true`。B 已入队，勿重新派发。用 `worker_result` 查该实例。收到 `needsResponse: true` 时，向用户展示 `pendingRequests`，按用户决定用对应的 `requestId` 调 `worker_reply`。这次答复等待 A，之后再收取 B |
-| `worker_close` 后实例已停止，最新输入尚未领取就被取消 | 默认查询返回 `cycle.state: "cancelled"`，报告正文为空。恢复只执行新提交的输入。没有排队输入时，停止后仍可查询最近结果。已有长报告可用原 `cycleId` 续读 |
-| `settled: true` | 本次等待已结束。新建未派工的实例也会返回此值。先核对 `cycle.state`，再按验收要求检查交付物。遇到 `interrupted` 先核实实际执行结果 |
-
-典型调用示例
-
-```js
-// 1. 发现可用后端与当前会话 worker（本地即时）
-worker_discover({})
-// 查询实际 CLI 的来源、路径和版本
-worker_discover({ "target": "backends" })
-// 探测目标可选模型与思考力度
-worker_discover({ "target": "models", "backend": "claude" })
-
-// 2. 创建 worker（实时创建，返回 workerId 与生效 selection）
-worker_create({ "backend": "codex" })
-worker_create({ "backend": "claude", "model": "opus", "thinking": "high" })
-
-// 3. 派发任务 / 多轮追问（已关闭自动恢复）
-worker_send({ "workerId": "<workerId>", "message": "在当前检出版本中只读检查 src/ 中的退款重试逻辑。给出可能重复扣款的调用路径和对应测试，我会按路径复现。" })
-
-// 4. 收取后台任务、超时续等或长报告翻页
-worker_result({ "workerId": "<workerId>" })
-worker_result({ "workerId": "<workerId>", "cycleId": "<上页的 cycleId>", "offset": 16000 })
-
-// 5. 提交用户选定的权限或表单答案
-worker_reply({ "workerId": "<workerId>", "action": "accept", "optionId": "<用户所选权限的 ID>" })
-worker_reply({ "workerId": "<workerId>", "action": "accept", "content": { "question_0": "方案 B" } })
-
-// 6. 关闭释放
-worker_close({ "workerId": "<workerId>" })
-```
-
-在 Pi 与 dsh 聊天框中，也可直接以 `/pbot worker overview`、`/pbot worker status`、`/pbot worker backends`、`/pbot worker models claude`、`/pbot worker close <workerId>` 或 `/pbot worker create {"backend":"codex"}` 等命令操作当前会话的 worker（与该会话自动挂载的 MCP 服务共享同一会话归属）。
+用 `/pbot worker status` 查看任务列表，`/pbot worker cancel T1` 取消该任务所有尚未结束的轮次。
 
 ## 内置预设与任意自定义 ACP Harness
 
-内置预设开箱即用，支持忽略大小写与常见别名（如 `Claude Code`→`claude`、`OpenAI Codex`→`codex`、`agy`→`antigravity`；工作区自定义同名项优先于内置别名），也可通过 `.pbot/config.json` 的 `acp` 字段覆盖命令或调整权限策略（详见[工作区配置](workspace-configuration.md#acp-harness-配置acp)）：
+后端名支持常见别名并忽略大小写。工作区自定义名称优先于内置别名。可以在 `.pbot/config.json` 的 `acp` 中覆盖命令或调整权限策略。[工作区配置](workspace-configuration.md#acp-harness-配置acp)
 
 | 预设 `backend` | 常用名称 / 别名 | 默认入口 | 安装与认证 |
 | --- | --- | --- | --- |
@@ -125,15 +211,16 @@ worker_close({ "workerId": "<workerId>" })
 
 ### 检查实际使用的 CLI
 
-用 `worker_discover({"target":"backends"})` 或 Pi、dsh 中的 `/pbot worker backends` 查看新建 worker 会使用的程序。`resolvedCommand` 是 ACP 服务入口，`cli.path` 和 `cli.version` 是目标 CLI 的路径和版本。查询会优先读取包清单，只有工作区配置能定位的程序不会被执行。无法确认的路径或版本会省略。默认的 `overview` 只查路径和来源，跳过版本查询。
+用 `worker_list({"kind":"backends"})` 或 Pi、dsh 中的 `/pbot worker backends` 查看新建 worker 会使用的程序。`resolvedCommand` 是 ACP 服务入口，`cli.path` 和 `cli.version` 是目标 CLI 的路径和版本。查询会优先读取包清单，只有工作区配置能定位的程序不会被执行。无法确认的路径或版本会省略。默认的 `overview` 只查路径和来源，跳过版本查询。
 
 `cli.source` 为 `workspace` 时使用工作区指定的程序，为 `environment` 时使用宿主环境变量，为 `path` 时通过 `PATH` 找到程序，为 `bundled` 时交给适配器使用自带版本。缺少必需的 CLI 或显式路径无效时查看 `cli.error`。[选择规则和变量名](workspace-configuration.md#选择目标-cli)
 
-如果终端和 worker 列出的模型或思考等级不同，先核对上述 CLI 路径和版本。更新启动宿主的 `PATH` 后重启宿主，再用 `worker_discover({"target":"models","backend":"codex"})` 查看模型和思考等级。
+如果终端和 worker 列出的模型或思考等级不同，先核对上述 CLI 路径和版本。更新启动宿主的 `PATH` 后重启宿主，再用 `worker_list({"kind":"models","backend":"codex"})` 查看模型和思考等级。
 
-## 执行与安全边界
+## 执行与权限
 
-- **模型与配置独立**：ACP worker 使用目标 Harness 自己的认证、模型、工具与技能，不继承父宿主默认模型；省略 `model`/`thinking` 时沿用目标默认配置；显式指定时支持精确值、忽略大小写的显示名、唯一简名或多提供方格式 `provider/model`，非法值在 `worker_create` 阶段即时报错并列出可用值。
-- **上下文注入**：对于标准 ACP v1 目标，若对端声明 `sessionCapabilities.systemPrompt` 则在建会话时 append 公共约定与 `general-purpose` 职责；否则在首轮消息前自动前置一次，后续轮次不重复。
-- **权限与中途交互转发**：未配置 `acp.<name>.permission` 时默认沿用目标 Harness 原生权限策略，遇到 `session/request_permission` 时以 `ask` 转发给主会话；同时向对端声明 ACP `elicitation`（`form` 与 `url`）能力，使 Claude Code `AskUserQuestion`、MCP 表单采集与 URL 确认均通过统一的 `needsResponse: true` 与 `pendingRequests[]` 转发给主会话，确认后由 `worker_reply` 回复。可在 `.pbot/config.json` 按目标配置 `"permission": "ask" | "allow" | "deny"`。
-- **进程生命周期**：每个 worker 运行在独立进程组中；MCP 服务或宿主会话关闭时自动停止并回收所属 worker 进程组。
+目标 Harness 使用自己的认证、模型、工具和技能。模型可用精确 ID、显示名、唯一简名或多提供方的 `provider/model` 指定。后端是否可执行、能否登录和支持哪些思考等级是不同条件。先查 `backends` 确认程序来源，需要选定模型和思考等级时再探测 `models`。
+
+ACP 后端声明 `sessionCapabilities.systemPrompt` 时，建会话阶段追加公共约定与专家职责。其他标准后端在首条消息前接收一次上下文。Pi 和 dsh 的受管成员由各自的原生入口加载上下文。
+
+工作区可按目标配置 `acp.<name>.permission`。默认 `ask` 转发目标程序发起的权限请求，`allow` 或 `deny` 按配置选择权限选项。表单和 URL 确认由主会话转交用户。工作区共享工具的 `workerTools` 白名单单独生效。[共享工具配置](workspace-configuration.md#统一工作区-mcp-配置pbotmcpjson)

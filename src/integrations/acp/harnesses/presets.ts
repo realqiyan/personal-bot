@@ -1,3 +1,4 @@
+import { object } from "../../../common/json.js";
 import type { AcpHarnessAdapter } from "../../../model/acp.js";
 import { adapterRequire } from "../executable.js";
 import { createGenericAcpHarness } from "./generic.js";
@@ -26,6 +27,9 @@ export const standardAcpPresets: readonly AcpHarnessAdapter[] = [
   }),
   createGenericAcpHarness("codex", {
     label: "OpenAI Codex",
+    isMissingSession(code, data, sessionId) {
+      return code === -32603 && object(data) && data.details === `no rollout found for thread id ${sessionId}`;
+    },
     aliases: ["openai-codex", "codex-cli"],
     defaultCommand: { command: "codex-acp", args: [] },
     cli: {

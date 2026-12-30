@@ -1,15 +1,31 @@
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
-import type { AcpBackend, AcpChoice, AcpModelSelection } from "../../model/acp.js";
-import { requireThat } from "../../common/validation.js";
+import { workerOptionKeys, type AcpBackend, type AcpChoice, type AcpConfigValues, type AcpModelSelection, type WorkerOptions } from "../../model/acp.js";
+import { isPositiveInteger, requireThat } from "../../common/validation.js";
 import { resolveAcpHarness } from "./registry.js";
 
 type SelectOption = Extract<SessionConfigOption, { type: "select" }>;
 
-function optionFor(options: SessionConfigOption[], category: "model" | "thought_level"): SelectOption | undefined {
-  const ids = category === "model" ? ["model"] : ["thought_level", "thinking", "reasoning_effort", "effort"];
+const selectors = {
+  model: { ids: ["model"], category: "model" },
+  thinking: { ids: ["thought_level", "thinking", "reasoning_effort", "effort"], category: "thought_level" },
+  contextWindow: { ids: ["context_window", "contextWindow", "_context_window"], category: "_context_window" },
+};
+
+export function acpOption(options: SessionConfigOption[], field: keyof WorkerOptions): SelectOption | undefined {
+  const { ids, category } = selectors[field];
   return options.find((option): option is SelectOption => option.type === "select" && ids.includes(option.id)) ??
     options.find((option): option is SelectOption => option.type === "select" && option.category === category);
 }
+
+export function acpConfigValues(options: SessionConfigOption[]): AcpConfigValues {
+  const selected: AcpConfigValues = {};
+  for (const key of workerOptionKeys) {
+    const option = acpOption(options, key);
+    if (option) selected[key] = option.currentValue;
+  }
+  return selected;
+}
+
 function values(option: SelectOption) {
   return [...new Map(option.options.flatMap(item => "options" in item ? item.options : [item]).map(item => [item.value, item])).values()];
 }
@@ -24,7 +40,7 @@ const listing = (items: { value: string; name?: string }[]) =>
 
 /** Resolve a native model ID against the peer's advertised values using the harness adapter. */
 export function acpModelValue(backend: AcpBackend, options: SessionConfigOption[], model: string, provider?: string) {
-  const option = optionFor(options, "model");
+  const option = acpOption(options, "model");
   requireThat(option, "ACP 后端未提供可选择的模型。");
   const choices = values(option);
   const harness = resolveAcpHarness(backend);
@@ -80,7 +96,7 @@ export function acpModelValue(backend: AcpBackend, options: SessionConfigOption[
   return { configId: option.id, value: matches[0]!.value };
 }
 export function acpThinkingValue(options: SessionConfigOption[], thinking: string) {
-  const option = optionFor(options, "thought_level");
+  const option = acpOption(options, "thinking");
   requireThat(option, "目标模型未提供可选择的思考等级。");
   const available = values(option);
   const query = compact(thinking);
@@ -89,18 +105,45 @@ export function acpThinkingValue(options: SessionConfigOption[], thinking: strin
   requireThat(chosen, "ACP 思考等级不可用：" + thinking + "；可用值：" + listing(available));
   return { configId: option.id, value: chosen.value };
 }
+function tokenCount(value: string | undefined) {
+  if (!value || !/^[1-9]\d*$/.test(value)) return;
+  const count = Number(value);
+  return isPositiveInteger(count) ? count : undefined;
+}
+
+function contextWindows(option: SelectOption) {
+  return values(option).flatMap(item => tokenCount(item.value) ?? []);
+}
+
+export function acpWindowValue(options: SessionConfigOption[], count: number) {
+  const option = acpOption(options, "contextWindow");
+  requireThat(option, "目标模型未提供可选择的上下文窗口。");
+  const available = contextWindows(option);
+  requireThat(available.includes(count), `上下文窗口 ${count} 不可用。可选 token 数为 ${available.join(", ") || "无"}。`);
+  return { configId: option.id, value: String(count) };
+}
+
 export function acpModelSelection(backend: AcpBackend, options: SessionConfigOption[], effectiveThinking?: string): AcpModelSelection {
-  const model = optionFor(options, "model"), thinking = optionFor(options, "thought_level");
+  const model = acpOption(options, "model"), thinking = acpOption(options, "thinking");
   const selectedThinking = effectiveThinking === "unset" ? effectiveThinking
     : thinking && effectiveThinking && values(thinking).some(item => item.value === effectiveThinking) ? effectiveThinking : thinking?.currentValue;
-  return { ...(model ? modelIdentity(backend, model.currentValue) : {}), ...(selectedThinking ? { thinking: selectedThinking } : {}) };
+  const contextWindow = tokenCount(acpOption(options, "contextWindow")?.currentValue);
+  return {
+    ...(model ? modelIdentity(backend, model.currentValue) : {}),
+    ...(selectedThinking ? { thinking: selectedThinking } : {}),
+    ...(contextWindow ? { contextWindow } : {}),
+  };
 }
 /** Advertised model and thinking choices, for callers that must pick valid values. */
 export function acpChoices(options: SessionConfigOption[]) {
   const choice = (item: { value: string; name: string; description?: string | null }): AcpChoice =>
     ({ value: item.value, name: item.name, ...(item.description ? { description: item.description } : {}) });
-  const model = optionFor(options, "model"), thinking = optionFor(options, "thought_level");
+  const model = acpOption(options, "model"), thinking = acpOption(options, "thinking");
+  const window = acpOption(options, "contextWindow");
+  const currentContextWindow = tokenCount(window?.currentValue);
   return {
+    ...(window ? { contextWindows: contextWindows(window) } : {}),
+    ...(currentContextWindow ? { currentContextWindow } : {}),
     models: model ? values(model).map(choice) : [],
     thinking: thinking ? values(thinking).map(choice) : [],
     ...(model ? { currentModel: model.currentValue } : {}),

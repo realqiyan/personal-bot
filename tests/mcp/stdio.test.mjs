@@ -25,7 +25,7 @@ test("stdio releases the runtime and its process signal handlers after EOF and i
       await serving;
     }
     assert.deepEqual(handlers(), before);
-    await assert.rejects(runtime.callTool("worker_discover", {}), /服务已关闭/);
+    await assert.rejects(runtime.callTool("worker_list", {}), /服务已关闭/);
   `;
   for (const mode of ["eof", "interrupted"]) {
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", program, mode],
@@ -66,7 +66,7 @@ for (const operation of ["stdio bridge", "http bridge", "ACP model probe"]) {
     if (operation === "ACP model probe") {
       const acp = { local: { command: process.execPath, args: ["--import", preload, resolve("bin/pbot-pi-acp.mjs")] } };
       await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, acp }));
-      params = { name: "worker_discover", arguments: { target: "models", backend: "local" } };
+      params = { name: "worker_list", arguments: { kind: "models", backend: "local" } };
     } else {
       const server = operation === "stdio bridge"
         ? { command: process.execPath, args: ["--import", preload, resolve("lib/extension/mcp.js")] }

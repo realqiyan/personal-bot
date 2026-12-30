@@ -12,12 +12,8 @@ import { bundledSkills } from "../helpers/bundled-skills.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const expectedMcpTools = [
-  "mcp__pbot__worker_create",
-  "mcp__pbot__worker_close",
-  "mcp__pbot__worker_send",
-  "mcp__pbot__worker_reply",
-  "mcp__pbot__worker_result",
-  "mcp__pbot__worker_discover",
+  "mcp__pbot__worker_list", "mcp__pbot__worker_send", "mcp__pbot__worker_result",
+  "mcp__pbot__worker_reply", "mcp__pbot__worker_cancel",
 ];
 
 test("one dsh profile applies workspace opt-in independently, mounts split MCP worker_* tools, and leaves native subagents intact", async () => {
@@ -71,8 +67,8 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
       assert.ok((await readFile(skill.path, "utf8")).includes(skill.content.trim()));
     }
     const { results: [{ result }] } = await host.ctx.tools.execute({
-      agent, signal, calls: [{ type: "tool-call", id: randomUUID(), name: "mcp__pbot__worker_discover",
-        arguments: JSON.stringify({ target: "templates" }) }],
+      agent, signal, calls: [{ type: "tool-call", id: randomUUID(), name: "mcp__pbot__worker_list",
+        arguments: JSON.stringify({ kind: "templates" }) }],
     });
     assert.ok(JSON.stringify(result).includes(duty), JSON.stringify(result));
     const nextDuty = randomUUID();
@@ -106,7 +102,7 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
     extension = await host.ctx.plugin(pbot);
     const catalog = await host.ctx.skills.list({ scope: agent, cwd: onebase });
     assert.ok(catalog.every(skill => skill.provider !== "pbot"));
-    assert.ok(host.ctx.tools.getAll(agent).some(tool => tool.name === "mcp__pbot__worker_discover"));
+    assert.ok(host.ctx.tools.getAll(agent).some(tool => tool.name === "mcp__pbot__worker_list"));
     const withoutSkills = await host.ctx.systemPrompt.assemble(assembleContextFor(agent, signal));
     assert.ok(withoutSkills.sections.some(section => section.text.includes(nextDuty)));
     await writeFile(workspaceConfigPath(onebase), '{"enabled":false}');
@@ -199,7 +195,7 @@ process.stdin.on("data", c => {
     assert.equal(fullTools.includes("mcp__mini__ping_tool"), false);
     assert.ok(fullTools.includes("mcp__pbot__shared_tool_discover"));
     assert.ok(fullTools.includes("mcp__pbot__shared_tool_call"));
-    assert.ok(fullTools.includes("mcp__pbot__worker_create"));
+    assert.ok(fullTools.includes("mcp__pbot__worker_send"));
     const { results: [{ result }] } = await host.ctx.tools.execute({
       agent: fullHandle.agent, signal, calls: [{ type: "tool-call", id: randomUUID(), name: "mcp__pbot__shared_tool_call",
         arguments: JSON.stringify({ server: "mini", tool: "ping_tool" }) }],
@@ -209,8 +205,8 @@ process.stdin.on("data", c => {
     // Worker-only workspace: NO prompts, NO pbot skills, NO native mini MCP, NO shared_tool_*; ONLY worker_* stays active.
     const workerOnlyTools = host.ctx.tools.getAll(workerOnlyHandle.agent).map(tool => tool.name);
     assert.equal(workerOnlyTools.includes("mcp__pbot__workspace_search"), false);
-    assert.ok(workerOnlyTools.includes("mcp__pbot__worker_create"));
-    assert.ok(workerOnlyTools.includes("mcp__pbot__worker_discover"));
+    assert.ok(workerOnlyTools.includes("mcp__pbot__worker_send"));
+    assert.ok(workerOnlyTools.includes("mcp__pbot__worker_list"));
     assert.equal(workerOnlyTools.includes("mcp__pbot__shared_tool_discover"), false);
     assert.equal(workerOnlyTools.includes("mcp__mini__ping_tool"), false);
     const workerOnlySkills = await host.ctx.skills.list({ scope: workerOnlyHandle.agent, cwd: workerOnlyWs });
@@ -218,7 +214,7 @@ process.stdin.on("data", c => {
     const workerOnlyPrompt = await host.ctx.systemPrompt.assemble(assembleContextFor(workerOnlyHandle.agent, signal));
     assert.equal(workerOnlyPrompt.sections.some(section => section.name === "pbot:workspace"), false);
     assert.ok(workerOnlyPrompt.sections.every(section => !section.text.includes(duty)));
-    const found = await host.ctx.commands.execute(workerOnlyHandle.agent, '/pbot worker discover {"target":"templates"}', [], signal);
+    const found = await host.ctx.commands.execute(workerOnlyHandle.agent, '/pbot worker list {"kind":"templates"}', [], signal);
     assert.equal(JSON.parse(found.result.text).templates[0].description, duty);
 
     await writeFile(workspaceConfigPath(fullWs), JSON.stringify({ enabled: true, features: { workers: false } }));

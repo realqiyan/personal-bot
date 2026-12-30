@@ -82,6 +82,8 @@ export async function handleMcpRequest(
   try {
     if (message.method === "initialize") {
       const listChanged = roots?.configure(message.params);
+      const client = object(message.params) ? message.params.clientInfo : undefined;
+      if (object(client) && typeof client.name === "string") runtime.identifyClient(client.name);
       const requested = object(message.params) && typeof message.params.protocolVersion === "string"
         ? message.params.protocolVersion
         : protocolVersion;

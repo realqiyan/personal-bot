@@ -57,7 +57,7 @@ test("packaged Antigravity MCP binds to the current client root from outside the
   const client = new McpClient(child, { listRoots: () => roots });
   t.after(() => client.close());
   const list = async () => (await client.request("tools/list")).result.tools.map(tool => tool.name);
-  const discover = target => client.call("worker_discover", { target: "templates", ...(target ? { workspace: target } : {}) });
+  const discover = target => client.call("worker_list", { kind: "templates", ...(target ? { workspace: target } : {}) });
   assert.deepEqual(await list(), []);
   assert.equal((await discover(workspace)).isError, true);
   const init = await client.request("initialize", { capabilities: { roots: { listChanged: true } } });
@@ -72,7 +72,7 @@ test("packaged Antigravity MCP binds to the current client root from outside the
   }
   roots = [project];
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/roots/list_changed"}\n');
-  assert.ok((await list()).includes("worker_discover"));
+  assert.ok((await list()).includes("worker_list"));
   assert.ok(client.notifications.some(message => message.method === "notifications/tools/list_changed"));
   assert.equal((await discover()).isError, false);
   await writeFile(join(workspace, ".pbot/config.json"), '{"enabled":false}');
@@ -332,7 +332,7 @@ test("project-installed Antigravity MCP binds its workspace without waiting for 
   assert.ok(enabledInit.result.instructions.length > 0);
   const tools = (await enabledClient.request("tools/list")).result.tools;
   const names = tools.map(tool => tool.name);
-  assert.ok(names.includes("worker_create"));
+  assert.ok(names.includes("worker_send"));
   assert.ok(names.includes("shared_tool_call"));
   assert.ok(names.includes("workspace_search"));
   await enabledClient.close();
