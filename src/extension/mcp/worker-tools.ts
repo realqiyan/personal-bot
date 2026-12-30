@@ -1,7 +1,7 @@
 import { inspectAcpBackends } from "../../integrations/acp/launch.js";
 import { acpElicitationActions, type AcpCommands } from "../../model/acp.js";
 
-export const workerSummary = "需要另一种 Agent（如 Codex、Claude Code）或工作区的成员模板接手任务、独立复核时，用 worker_send 派发，worker_result 收取，worker_list 查可用模板、后端和已有任务。";
+export const workerSummary = "请 Codex、Claude Code 等 Agent 或指定成员接手任务、独立复核时，worker_send 派发，worker_result 收取，worker_list 查模板、后端和任务，worker_reply 答复，worker_cancel 取消。";
 
 export const maxWaitMs = 600_000;
 export const workerListLimit = 20;
