@@ -42,6 +42,11 @@ export class AgentRun {
   get pending() { return this.#queued.length; }
   accepted(requestId: string) { return this.#accepted.has(requestId); }
 
+  unclaimed() {
+    return this.files.messages(this.id).filter(message =>
+      message.generation === this.generation && !this.accepted(message.requestId));
+  }
+
   setSession(sessionId: string | null, capabilities?: { resume: boolean; load: boolean; close: boolean }) {
     this.#snapshot = {
       ...this.#snapshot,
@@ -162,6 +167,26 @@ export class AgentRun {
     this.#current = undefined;
     delete this.#snapshot.activeRequestId;
     this.save({ state: "idle", activity: finished.state });
+  }
+
+  /** Close after the active turn settles. Publish the queue's cancellation before clearing the inbox. */
+  close(error?: string) {
+    const worker = this.files.worker(this.id);
+    if (worker.generation !== this.generation) return;
+    if (error !== undefined && !worker.stop) {
+      this.save({ state: "error", activity: "ACP 执行失败", error });
+      return;
+    }
+    const requestIds = this.unclaimed().map(message => message.requestId);
+    if (requestIds.length) {
+      const now = Date.now();
+      this.files.publishOutput(this.id, {
+        cycleId: randomUUID(), generation: this.generation, startedAt: now, finishedAt: now,
+        state: "cancelled", requestIds, text: "", error: "worker 在领取消息前已停止。",
+      });
+    }
+    this.save({ state: "stopped", activity: "已停止" });
+    this.files.clearTransient(this.id);
   }
 
   /** Reload seals uncertainty. It never turns a receipt into permission to replay. */

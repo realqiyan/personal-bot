@@ -4,7 +4,7 @@ import type { Lifecycle } from "./lifecycle.js";
 import { readWorkspaceConfig, workspaceFeatures } from "../../../services/workspace/workspace-config.js";
 import { readWorkerTemplates } from "../../../services/workspace/worker-templates.js";
 import { messageStartupNotices } from "../../../services/messages/message-migrate.js";
-import { managedWorkspaceSkillPaths, workspaceSkillPaths } from "../../../integrations/hosts/pi/skills.js";
+import { workspaceSkillPaths } from "../../../integrations/hosts/pi/skills.js";
 import { capturePiUserInput } from "./messages.js";
 
 export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle) {
@@ -34,12 +34,7 @@ export function registerEvents(pi: ExtensionAPI, lifecycle: Lifecycle) {
   });
   pi.on("resources_discover", (_event, ctx) => {
     if (!lifecycle.active || !lifecycle.active.features.skills) return;
-    return {
-      skillPaths: [
-        ...workspaceSkillPaths(pi, ctx.cwd),
-        ...managedWorkspaceSkillPaths(lifecycle.active.root),
-      ],
-    };
+    return { skillPaths: workspaceSkillPaths(pi, ctx.cwd, lifecycle.active.root) };
   });
   pi.on("before_agent_start", async (event, ctx) => {
     const instance = lifecycle.active;

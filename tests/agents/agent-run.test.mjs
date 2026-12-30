@@ -53,6 +53,63 @@ test("a native claim without model admission cannot complete", async t => {
   assert.equal(files.messages(id).length, 0);
 });
 
+test("closing publishes cancellation to every unclaimed waiter and preserves the active turn's result", async t => {
+  const { files, id, generation } = await fixture(t);
+  const execution = new AgentRun(files, id, generation);
+  const [active, next, last] = ["active", "next", "last"].map(text => files.enqueue(id, text, "followUp").requestId);
+  const observers = [active, next, last].map(requestId => files.observeOutput(id, requestId));
+  t.after(() => observers.forEach(observer => observer[Symbol.dispose]()));
+  execution.claim(active);
+  execution.consume(active);
+  execution.begin();
+  execution.finish({ state: "completed", answer: "Active report" });
+  const published = files.output(id);
+  files.write(id, "worker.json", { ...files.worker(id), stop: true }, workerRecord);
+  execution.close();
+
+  const cancelled = files.output(id);
+  assert.equal(cancelled.generation, generation);
+  assert.equal(cancelled.state, "cancelled");
+  assert.deepEqual(cancelled.requestIds, [next, last]);
+  assert.equal(cancelled.text, "");
+  assert.deepEqual(observers[0].read(), published);
+  for (const observer of observers.slice(1)) assert.deepEqual(observer.read(), cancelled);
+  assert.deepEqual(files.messages(id), []);
+  assert.equal(files.read(id, "state.json", status).accepted, undefined);
+});
+
+test("only the active generation can close its queue and publish unclaimed requests", async t => {
+  const { files, id, generation } = await fixture(t);
+  const previous = new AgentRun(files, id, generation);
+  const stale = files.enqueue(id, "stale", "steer");
+  const next = randomUUID();
+  files.write(id, "worker.json", { ...files.worker(id), generation: next, sequence: 0 }, workerRecord);
+  const pending = files.enqueue(id, "pending", "steer");
+  const execution = new AgentRun(files, id, next);
+  previous.close();
+  assert.deepEqual(files.messages(id, stale.requestId), [stale]);
+  assert.deepEqual(files.messages(id, pending.requestId), [pending]);
+  assert.equal(files.output(id), undefined);
+  files.write(id, "worker.json", { ...files.worker(id), stop: true }, workerRecord);
+  execution.close("connection closed during stop");
+  assert.deepEqual(files.output(id).requestIds, [pending.requestId]);
+  assert.equal(files.output(id).state, "cancelled");
+});
+
+test("unexpected failure keeps claimed and queued inputs for reconciliation", async t => {
+  const { files, id, generation } = await fixture(t);
+  const execution = new AgentRun(files, id, generation);
+  const active = files.enqueue(id, "active", "steer");
+  execution.claim(active.requestId);
+  const queued = files.enqueue(id, "pending", "followUp");
+  execution.close("connection failed");
+  const saved = files.read(id, "state.json", status);
+  assert.equal(saved.state, "error");
+  assert.deepEqual(saved.accepted, [active.requestId]);
+  assert.deepEqual(files.messages(id), [active, queued]);
+  assert.equal(files.output(id), undefined);
+});
+
 test("consumed requests complete cleanly, prune inbox, and ignore old generation receipts", async t => {
   const { files, id, generation } = await fixture(t);
   const request = files.enqueue(id, "parent work", "steer");

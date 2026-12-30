@@ -29,6 +29,10 @@ export function reportPage(report: string, offset: number, limit: number) {
   return { report: report.slice(offset, end), totalLength: report.length, nextOffset: end < report.length ? end : null };
 }
 
+function isStopped(view: AgentView) {
+  return view.state === "stopped" || view.state === "error";
+}
+
 /** Recover control roots for one native session from its shared control directory. */
 export function workerControlRoots(directory: string, sessionId: string, id?: string): string[] {
   const files = new AgentFiles(directory);
@@ -79,7 +83,15 @@ export class AgentService {
     return Boolean(w && this.owned(w, owner) && releaseLine(w.release) === releaseLine(packageVersion));
   }
 
-  list(owner: AgentOwner): AgentView[] { return this.records(owner).map(w => this.view(w, owner)); }
+  list(owner: AgentOwner): AgentView[] { return this.records(owner).map(w => this.summary(w, owner)); }
+
+  private summary(w: AgentWorkerRecord, owner: AgentOwner): AgentView {
+    // Listing also checks capacity. Don't read inboxes or reports to infer task results here.
+    const view = this.view(w, owner);
+    if (view.state === "idle") view.activity = "空闲";
+    if (isStopped(view) && view.cycle?.state === "running") delete view.cycle;
+    return view;
+  }
 
   private view(w: AgentWorkerRecord, owner: AgentOwner): AgentView {
     // A worker can persist its final error and exit during the liveness check.
@@ -88,7 +100,11 @@ export class AgentService {
     const current = saved?.generation === w.generation ? saved : undefined;
     const starting = pending && !pending.controller.signal.aborted;
     const selection = current?.selection && Object.keys(current.selection).length ? current.selection : undefined;
-    const pendingRequests: AgentPendingRequest[] = alive
+    const state = alive
+      ? starting ? "starting" : w.stop || pending?.controller.signal.aborted ? "stopping" : current?.state ?? "starting"
+      : current?.state === "error" ? "error" : "stopped";
+    // A stopping worker no longer reads replies, even while its interaction files still exist.
+    const pendingRequests: AgentPendingRequest[] = state === "busy"
       ? this.files.pendingInteractions(w.agentId, w.generation)
         .filter(item => !item.cycleId || item.cycleId === current?.cycle?.cycleId).map(item => (
         item.kind === "permission"
@@ -112,7 +128,7 @@ export class AgentService {
         transcript: false,
       },
       ...(selection ? { selection } : {}),
-      state: alive ? starting ? "starting" : w.stop || pending?.controller.signal.aborted ? "stopping" : current?.state ?? "starting" : current?.state === "error" ? "error" : "stopped",
+      state,
       activity: starting ? "启动" : alive ? current?.activity ?? "启动" : current?.error ?? "已停止",
       ...(current?.cycle ? { cycle: current.cycle } : {}),
       ...(current?.error ? { error: current.error } : {}),
@@ -270,7 +286,7 @@ export class AgentService {
   stop(id: string, owner: AgentOwner) {
     this.get(id, owner);
     this.requestStop(id);
-    return this.view(this.files.worker(id), owner);
+    return this.summary(this.files.worker(id), owner);
   }
 
   private requestStop(id: string) {
@@ -366,11 +382,11 @@ export class AgentService {
       });
     }
     if (view.cycle && !values.some(c => c.cycleId === view.cycle!.cycleId)) {
-      values.push(view.state === "stopped" || view.state === "error"
+      values.push(isStopped(view)
         ? { ...view.cycle, state: "interrupted", finishedAt: view.cycle.finishedAt ?? Date.now() }
         : view.cycle);
     }
-    if (["stopped", "error"].includes(view.state)) {
+    if (isStopped(view)) {
       const w = this.files.worker(id), saved = this.files.optional(id, "state.json", status);
       for (const requestId of saved?.generation === w.generation ? saved.accepted ?? [] : []) {
         if (values.some(c => c.generation === w.generation && c.requestIds.includes(requestId))) continue;
@@ -426,16 +442,19 @@ export class AgentService {
     const cycle = request
       ? cycles.find(item => item.requestIds.includes(request))
       : current.cycle;
-    const stopped = current.state === "stopped" || current.state === "error";
+    const stopped = isStopped(current);
     requireThat(!requestId || queued || cycle || stopped || current.state === "stopping",
       "该请求的结果已不可用。用 worker_result 读取最近一轮结果。");
     const terminal = request ? stopped && !cycle : stopped || (current.state === "idle" && !cycle);
-    if (requestId && !current.cycle?.requestIds.includes(requestId)) {
-      delete current.pendingRequests;
+    if (cycle) current.cycle = cycle;
+    else {
       delete current.cycle;
+      if (queued && current.state === "idle") current.activity = "等待领取";
     }
-    if (requestId && cycle && cycle.state !== "running") delete current.pendingRequests;
-    return { current, cycle, terminal, report: output?.cycleId === cycle?.cycleId ? output?.text : undefined };
+    // A caller waiting on its own queued message can be the only one able to answer an earlier turn.
+    const blockedByPriorRequest = Boolean(requestId && queued && !cycle && current.pendingRequests?.length);
+    if (requestId && cycle?.state !== "running") delete current.pendingRequests;
+    return { current, cycle, terminal, blockedByPriorRequest, report: output?.cycleId === cycle?.cycleId ? output?.text : undefined };
   }
 
   async read(id: string, owner: AgentOwner, cycleId?: string, offset = 0, limit = 16000) {

@@ -33,13 +33,13 @@
 
 | 命令 | 检查内容 |
 | --- | --- |
-| `qodercli plugin validate --strict ./plugin --json` | 校验 Qoder 市场插件、hooks、MCP 与管理技能 |
+| `qodercli plugin validate --strict ./plugin --json` | 校验 Qoder 市场插件、hooks、MCP 与原生技能入口 |
 | `agy plugin validate --strict ./lib/antigravity-plugin --json` | 按 Antigravity 原生加载器严格校验 `plugin.json`、`hooks.json`、`mcp_config.json` 与 `skills/` |
 | `claude plugin validate --json ./plugin` | 校验 Claude 市场插件的清单、hooks、MCP 与技能 |
 | `claude plugin validate --json ./.claude-plugin/marketplace.json` | 校验 Git 市场与 `plugin/` 的原生插件清单 |
-| `node scripts/check-consumer.mjs <tarball>` | 独立 CLI、Pi 扩展、技能、工具与资料初始化（确认不连带安装宿主 SDK） |
+| `node scripts/check-consumer.mjs <tarball>` | 独立 CLI、Pi 扩展、内置技能清单、工具与资料初始化（确认不连带安装宿主 SDK） |
 | `node scripts/check-dsh-consumer.mjs <tarball>` | dsh 原生插件安装、独立 CLI 与 Host 导入 |
-| `node scripts/check-claude-consumer.mjs <tarball>` | 安装实际 tarball 并校验市场插件，在无 `node_modules` 的解包目录执行 CLI、插件 hooks 和 MCP 工具发现 |
+| `node scripts/check-claude-consumer.mjs <tarball>` | 安装实际 tarball 并校验市场插件、技能入口及对应正文，在无 `node_modules` 的解包目录执行 CLI、插件 hooks 和 MCP 工具发现 |
 
 ## 本地测试与真实模型验收
 

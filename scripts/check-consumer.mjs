@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { bundledSkills } from "../tests/helpers/bundled-skills.mjs";
 
 if (!process.argv[2]) throw new Error("Pass a package tarball or npm:personal-bot@<version>.");
 const installation = process.argv[2].startsWith("npm:") ? process.argv[2].slice(4) : resolve(process.argv[2]);
@@ -61,7 +62,7 @@ try {
   assert.equal(session.getAllTools().some(tool => tool.name === "mcp__pbot__workspace_search"), false);
   await session.prompt("/pbot init");
   await session.extensionRunner.emitBeforeAgentStart({ messageType: "user", prompt: "" }, { cwd: session.sessionManager.getCwd() });
-  assert.ok(loader.getSkills().skills.length > 0);
+  assert.deepEqual(loader.getSkills().skills.map(skill => skill.name).sort(), ${JSON.stringify(bundledSkills)});
   assert.deepEqual(session.getAllTools().map(tool => tool.name).filter(name => name === "mcp__pbot__workspace_search").sort(),
     ["mcp__pbot__workspace_search"]);
   assert.ok((await readdir(workspace)).includes("AGENTS.md"));

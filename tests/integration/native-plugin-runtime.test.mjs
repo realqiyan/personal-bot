@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { McpClient } from "../helpers/mcp-client.mjs";
+import { bundledSkills } from "../helpers/bundled-skills.mjs";
 
 const { version } = JSON.parse(await readFile("package.json", "utf8"));
-const bundled = ["project-maintenance", "tool-connections", "workspace-maintenance"];
 
 async function createFixture(t, executable) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot native session ")));
@@ -43,7 +43,7 @@ async function createFixture(t, executable) {
 }
 
 function checkContext(text, fixture, { prompts, skills }) {
-  for (const path of [fixture.managed, ...bundled.map(name => resolve("resources/skills", name, "SKILL.md"))]) {
+  for (const path of [fixture.managed, ...bundledSkills.map(name => resolve("resources/skills", name, "SKILL.md"))]) {
     assert.equal(text.includes(path), skills, path);
   }
   assert.equal(text.split(fixture.role).length - 1, prompts ? 1 : 0);
@@ -58,7 +58,7 @@ test("Claude native session reports connected MCP tools and SessionStart skill a
     const lines = fixture.run("claude", ["--plugin-dir", resolve("plugin"), "--include-hook-events", "--no-session-persistence",
       "--verbose", "--output-format", "stream-json", "-p", "/context"]).trim().split("\n").map(line => JSON.parse(line));
     const init = lines.find(row => row.subtype === "init");
-    for (const name of bundled) {
+    for (const name of bundledSkills) {
       assert.ok(init.skills.includes("personal-bot:" + name));
       assert.ok(init.slash_commands.includes("personal-bot:" + name));
     }
@@ -98,7 +98,7 @@ test("Codex app-server exposes plugin MCP, native skills and trusted SessionStar
     const { data: [catalog] } = await request("skills/list", { cwds: [fixture.cwd] });
     assert.ok(catalog.skills.some(skill => skill.path === join(fixture.cwd, fixture.native) && skill.enabled));
     const entries = catalog.skills.filter(skill => skill.pluginId === "personal-bot@personal-bot" && skill.enabled);
-    assert.deepEqual(entries.map(skill => skill.name).sort(), bundled.map(name => "personal-bot:" + name));
+    assert.deepEqual(entries.map(skill => skill.name).sort(), bundledSkills.map(name => "personal-bot:" + name));
     for (const entry of entries) assert.ok((await readFile(entry.path, "utf8")).trim());
     const hooks = (await request("hooks/list", { cwds: [fixture.cwd] })).data[0].hooks.filter(h => h.pluginId === "personal-bot@personal-bot");
     assert.deepEqual(hooks.map(h => h.eventName).sort(), ["sessionStart", "stop", "userPromptSubmit"]);

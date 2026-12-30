@@ -48,6 +48,7 @@ test("workspace feature combinations independently govern hook context, history 
     const context = event({ hook_event_name: "SessionStart", source: "startup" }).hookSpecificOutput?.additionalContext ?? "";
     assert.equal(context.includes(role), features.prompts, config);
     assert.equal(context.includes(skill), features.skills, config);
+    assert.equal(context.includes(resolve("resources/skills/design-discussion/SKILL.md")), features.skills, config);
     assert.equal(context.includes(duty), features.prompts && features.workers, config);
     event({ hook_event_name: "UserPromptSubmit", prompt: "question" });
     event({ hook_event_name: "Stop", last_assistant_message: "answer" });

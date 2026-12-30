@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { McpWorkerRuntime } from "../../dist/extension/mcp/workers.js";
 import { AgentService } from "../../dist/services/agents/agent-service.js";
 import { AgentRun } from "../../dist/services/agents/agent-run.js";
 import { AcpAnswerBuffer } from "../../dist/services/agents/acp-run.js";
@@ -196,6 +197,63 @@ test("a real missing-model failure seals one ACP cycle and resume never repeats 
   assert.equal(after.length, 1);
   assert.deepEqual(after[0].requestIds, [resumed.requestId]);
   assert.equal(files.messages(created.agentId).length, 0);
+});
+
+for (const phase of ["claimed", "running", "published"]) {
+  test("stopped ACP worker reconciles " + phase + " work without listing a running cycle", async t => {
+    const { root, service, files } = await fixture(t);
+    const id = randomUUID(), generation = randomUUID();
+    files.create({ agentId: id, release: packageVersion, workspace: root, parentSessionId: owner.sessionId, options: {} },
+      { generation, sequence: 0, stop: false, startedAt: Date.now() },
+      { host: "acp", backend: "local", command: process.execPath, args: [], sessionId: null });
+    const execution = new AgentRun(files, id, generation);
+    const { requestId } = files.enqueue(id, "Inspect the project", "steer");
+    execution.claim(requestId);
+    if (phase !== "claimed") {
+      execution.enter(requestId);
+      execution.begin();
+    }
+    const saved = files.read(id, "state.json", status);
+    if (phase === "published") {
+      execution.consume(requestId);
+      execution.finish({ state: "completed", answer: "Published report" });
+      // The process exited after publishing output.json but before persisting idle.
+      files.write(id, "state.json", saved, status);
+    }
+
+    const result = service.outputStatus(id, owner);
+    assert.equal(result.current.state, "stopped");
+    assert.equal(result.cycle.state, phase === "published" ? "completed" : "interrupted");
+    assert.deepEqual(result.cycle.requestIds, [requestId]);
+    if (saved.cycle) assert.equal(result.cycle.cycleId, saved.cycle.cycleId);
+    assert.equal(result.report, phase === "published" ? "Published report" : undefined);
+    const [listed] = service.list(owner);
+    assert.equal(listed.state, "stopped");
+    assert.notEqual(listed.cycle?.state, "running");
+    assert.deepEqual(files.read(id, "state.json", status), saved);
+  });
+}
+
+test("worker_result accepts its own nextOffset beyond ten million UTF-16 units", async t => {
+  const { root, directory, files } = await fixture(t);
+  const workerId = randomUUID(), generation = randomUUID();
+  files.create({ agentId: workerId, release: packageVersion, workspace: root, parentSessionId: owner.sessionId, options: {} },
+    { generation, sequence: 0, stop: false, startedAt: Date.now() },
+    { host: "acp", backend: "local", command: process.execPath, args: [], sessionId: null });
+  const run = new AgentRun(files, workerId, generation);
+  const { requestId } = files.enqueue(workerId, "Large result", "steer");
+  run.claim(requestId); run.consume(requestId); run.begin();
+  run.finish({ state: "completed", answer: "x".repeat(10_016_000) + "tail" });
+  const runtime = new McpWorkerRuntime(directory, owner.sessionId);
+  try {
+    const read = args => runtime.callTool("worker_result", { workerId, ...args }, undefined, root);
+    const page = await read({ offset: 10_000_000 });
+    assert.equal(page.nextOffset, 10_016_000);
+    const last = await read({ cycleId: page.cycleId, offset: page.nextOffset });
+    assert.equal(last.report, "tail");
+    assert.equal(last.nextOffset, undefined);
+    await assert.rejects(read({ offset: page.nextOffset + 5 }));
+  } finally { await runtime.close(true); }
 });
 
 test("ACP latest output paginates cleanly and remains isolated by owner", async t => {

@@ -40,4 +40,5 @@ pi
 
 - Pi 以 `direct` 挂载一个 `pbot` 服务。启用 `features.mcp` 后，用 `mcp__pbot__shared_tool_discover` 浏览工作区服务、筛选工具和读取单个工具的参数，用 `mcp__pbot__shared_tool_call` 调用。Pi ACP 成员通过同一入口访问执行工作区允许的共享工具。[调用示例](../guides/capabilities.md)
 - 用 `pbot mcp add|remove|list` 管理共享服务。全局工具、需交互式 OAuth 或宿主私有的服务用 `pi mcp add [--local] <server> ...` 管理。每个服务只配置一处。Pi 原生 MCP 的暴露方式沿用宿主设置。
-- Personal Bot 管理的工作区技能放在 `.pbot/skills/<name>/SKILL.md`（随 `features.skills` 开关生效）；包内技能遵守 Pi 原生 `--no-skills`、包级过滤及 `.pbot/config.json` 的 `features.skills`。用户维护的 `.agents/skills/` 由 Pi 原生发现。
+- Pi 已加载的原生技能优先，包括用 `--skill` 指定或从 `.agents/skills/` 发现的技能。Personal Bot 管理的工作区技能优先于同名内置技能。名称以 Pi 的解析结果为准。例如，在 `.pbot/skills/team-method/SKILL.md` 中声明 `name: design-discussion`，就能用 `/skill:design-discussion` 调用该工作区方法。移除本地定义后，执行 `/reload` 可恢复符合包过滤设置的内置方法。
+- `features.skills: false` 或 Pi 的 `--no-skills` 会关闭 Personal Bot 的技能注册。Pi 包级技能过滤只影响内置方法。

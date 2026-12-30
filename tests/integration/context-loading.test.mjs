@@ -1,15 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { host } from "../helpers/pi-host.mjs";
+import { bundledSkills } from "../helpers/bundled-skills.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 import { resourceRoot } from "../../dist/common/paths.js";
 
 for (const [filter, expected] of [
   [{ skills: [] }, []],
-  [{ skills: ["!resources/skills/tool-connections"] }, ["project-maintenance", "workspace-maintenance"]],
+  [{ skills: ["!resources/skills/tool-connections"] }, bundledSkills.filter(name => name !== "tool-connections")],
   [{ skills: ["plugin/skills/shared/tool-connections"] }, ["tool-connections"]],
   [{ skills: ["!**", "+plugin/skills/shared/tool-connections"] }, ["tool-connections"]],
   [{ autoload: false, extensions: ["+src/pbot.ts"], skills: ["+plugin/skills/shared/tool-connections"] }, ["tool-connections"]],
@@ -22,6 +23,48 @@ for (const [filter, expected] of [
   });
 }
 
+test("Pi expands the managed skill by name without a collision and restores the bundle on reload", async t => {
+  const name = "design-discussion", marker = randomUUID();
+  const { root, loader, session } = await host(t, { prepare: async root => {
+    const dir = join(root, ".pbot/skills", name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: Local method\n---\n${marker}\n`);
+  } });
+  const check = (dir, local) => {
+    const { skills, diagnostics } = loader.getSkills();
+    const path = join(dir, "SKILL.md");
+    assert.deepEqual(skills.filter(skill => skill.name === name).map(skill => skill.filePath), [path]);
+    assert.deepEqual(diagnostics.filter(item => item.type === "collision"), []);
+    const expanded = session._expandSkillCommand("/skill:" + name);
+    assert.ok(expanded.includes(path));
+    assert.equal(expanded.includes(marker), local);
+  };
+  const managed = join(root, ".pbot/skills", name);
+  check(managed, true);
+  const renamed = join(root, ".pbot/skills/team-method");
+  await rename(managed, renamed);
+  await session.reload();
+  check(renamed, true);
+  await unlink(join(renamed, "SKILL.md"));
+  await session.reload();
+  check(join(resourceRoot, "skills", name), false);
+});
+
+test("Pi keeps an already loaded native skill ahead of same-name managed and bundled methods", async t => {
+  const name = "design-discussion", native = randomUUID(), managed = randomUUID();
+  const { loader, session } = await host(t, { prepare: async root => {
+    for (const [source, marker] of [[".agents", native], [".pbot", managed]]) {
+      const dir = join(root, source, "skills", name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: Selected method\n---\n${marker}\n`);
+    }
+  } });
+  const expanded = session._expandSkillCommand("/skill:" + name);
+  assert.ok(expanded.includes(native));
+  assert.equal(expanded.includes(managed), false);
+  assert.deepEqual(loader.getSkills().diagnostics.filter(item => item.type === "collision"), []);
+});
+
 test("Pi prepares managed and bundled skill paths in the model context only when enabled", async t => {
   const method = randomUUID(), role = randomUUID();
   const managed = ".pbot/skills/local-check";
@@ -32,8 +75,7 @@ test("Pi prepares managed and bundled skill paths in the model context only when
     await writeFile(join(root, managed, "SKILL.md"), `---\nname: local-check\ndescription: Local fixture\n---\n${method}\n`);
   } });
   const { root, loader, session } = pi;
-  const paths = [join(root, managed, "SKILL.md"), ...["project-maintenance", "tool-connections", "workspace-maintenance"]
-    .map(name => join(resourceRoot, "skills", name, "SKILL.md"))];
+  const paths = [join(root, managed, "SKILL.md"), ...bundledSkills.map(name => join(resourceRoot, "skills", name, "SKILL.md"))];
   for (const enabled of [true, false]) {
     if (!enabled) {
       await writeFile(join(root, ".pbot/config.json"), JSON.stringify({ enabled: true, features: { skills: false } }));

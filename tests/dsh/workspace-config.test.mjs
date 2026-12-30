@@ -8,6 +8,7 @@ import { assembleContextFor } from "@deepseek-ai/dsh-agent";
 import * as pbot from "../../dist/dsh.js";
 import { initializeWorkspaceConfig, workspaceConfigPath } from "../../dist/services/workspace/workspace-config.js";
 import { dshHost } from "../helpers/dsh-host.mjs";
+import { bundledSkills } from "../helpers/bundled-skills.mjs";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
 
 const expectedMcpTools = [
@@ -63,7 +64,7 @@ test("one dsh profile applies workspace opt-in independently, mounts split MCP w
       assert.equal(agent.session.snapshotEvents().some(event => event.type === "turn/start"), false);
     }
     const agent = handles[0].agent;
-    for (const name of ["project-maintenance", "tool-connections", "workspace-maintenance"]) {
+    for (const name of bundledSkills) {
       const skill = await host.ctx.skills.get(name, { scope: agent, cwd: onebase });
       assert.equal(skill.provider, "pbot");
       assert.ok(skill.content.trim());

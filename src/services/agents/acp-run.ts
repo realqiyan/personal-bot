@@ -67,7 +67,7 @@ export class AcpAgentRun {
       while (!signal.aborted && !this.#stopping && this.current() && !this.files.worker(this.id).stop) {
         const reply = this.files.optional(this.id, "interactions/" + requestId + "-reply.json", acpInteractionReply);
         if (reply?.generation === this.generation && reply.kind === "permission") {
-          this.execution.save({ state: this.#stopping ? "stopping" : "busy", activity: reply.optionId ? "已获确认" : "确认被拒绝" });
+          this.execution.save({ state: this.#stopping ? "stopping" : "busy", activity: "已答复权限请求" });
           return reply.optionId;
         }
         await delay(100);
@@ -113,7 +113,7 @@ export class AcpAgentRun {
       this.files.check(); if (this.#failure) throw this.#failure;
       if (this.files.worker(this.id).stop) { await this.stop(); break; }
       if (!this.#work) {
-        const request = this.files.messages(this.id).find(message => message.generation === this.generation && !this.execution.accepted(message.requestId));
+        const [request] = this.execution.unclaimed();
         if (request) {
           const pending = this.perform(request).finally(() => { if (this.#work === pending) this.#work = undefined; });
           this.#work = pending;

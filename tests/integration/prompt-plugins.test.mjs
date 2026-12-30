@@ -9,9 +9,9 @@ import { MessageFiles } from "../../dist/storage/message-files.js";
 import { recordMessageCapture } from "../../dist/services/messages/message-capture.js";
 import { checkMessageMigrationNotice } from "../../dist/services/messages/message-migrate.js";
 import { writeWorkerTemplates } from "../helpers/worker-templates.mjs";
+import { bundledSkills } from "../helpers/bundled-skills.mjs";
 
 const bundle = "plugin";
-const bundledSkills = ["project-maintenance", "tool-connections", "workspace-maintenance"];
 const hookEvents = ["SessionStart", "Stop", "UserPromptSubmit"];
 for (const host of ["codex", "qoder"]) {
   test(host + " installed hooks honor root opt-in, feature flags and main-session history", async t => {
@@ -113,6 +113,7 @@ for (const host of ["codex", "qoder"]) {
     const withoutWorkers = run("SessionStart", { source: "clear" }).hookSpecificOutput.additionalContext;
     assert.ok(withoutWorkers.includes(role));
     assert.ok(!withoutWorkers.includes(duty));
+    assert.ok(withoutWorkers.includes(resolve(environment.resourceRoot, "skills/design-discussion/SKILL.md")));
     await writeFile(config, JSON.stringify({ enabled: true, features: { skills: false, prompts: false, messages: false, mcp: false, search: false } }));
     assert.deepEqual(run("SessionStart"), {});
     assert.deepEqual(run("UserPromptSubmit", { prompt: "ignore" }), {});

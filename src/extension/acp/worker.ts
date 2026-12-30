@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
-import { AgentFiles, status, toDescriptor } from "../../storage/agent-files.js";
+import { AgentFiles, toDescriptor } from "../../storage/agent-files.js";
 import { acpReference } from "../../storage/acp-files.js";
 import type { AcpModelSelection, AcpSessionReference } from "../../model/acp.js";
 import { AcpAgentRun } from "../../services/agents/acp-run.js";
@@ -238,19 +238,10 @@ async function runWorker(args: string[]) {
 
   try {
     await main();
-    if (!validating && files.worker(id).generation === generation) {
-      agentRun!.save({ state: "stopped", activity: "已停止" });
-      files.clearTransient(id);
-    }
+    agentRun?.close();
   } catch (error) {
-    if (validating) { await sendIpc({ type: "error", error: errorMessage(error) }); }
-    else if (files.worker(id).generation === generation) {
-      const stopped = files.worker(id).stop;
-      const patch = { state: stopped ? "stopped" as const : "error" as const, activity: stopped ? "已停止" : "ACP 执行失败", ...(stopped ? {} : { error: errorMessage(error) }) };
-      if (agentRun) agentRun.save(patch);
-      else files.write(id, "state.json", { generation, ...patch, updatedAt: Date.now() }, status);
-      if (stopped) files.clearTransient(id);
-    }
+    if (agentRun) agentRun.close(errorMessage(error));
+    else await sendIpc({ type: "error", error: errorMessage(error) });
     process.exitCode = 1;
   } finally {
     lifetime.abort();

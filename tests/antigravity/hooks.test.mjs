@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import { McpClient } from "../helpers/mcp-client.mjs";
+import { bundledSkills } from "../helpers/bundled-skills.mjs";
 import { pluginHook, pluginCommand } from "../../dist/extension/hosts/plugin-runtime.js";
 import { pluginHosts, registerPluginHost } from "../../dist/integrations/hosts/plugin-registry.js";
 import { AgentFiles } from "../../dist/storage/agent-files.js";
@@ -127,7 +128,7 @@ test("Antigravity native skill entries resolve through the enabled workspace ind
   const { pluginDir, workspace, run, hook } = await fixture(t);
   await run(["init"]);
   const names = (await readdir(join(pluginDir, "skills"))).sort();
-  assert.deepEqual(names, ["project-maintenance", "tool-connections", "workspace-maintenance"]);
+  assert.deepEqual(names, bundledSkills);
   const context = async () => (await hook("SessionStart")).injectSteps?.[0].systemMessage.systemMessage ?? "";
   const enabled = await context();
   for (const name of names) {

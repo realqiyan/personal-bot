@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -287,6 +287,164 @@ test("a native chat command and its stdio mount resolve each other's workers in 
   await assert.rejects(access(control), { code: "ENOENT" });
 });
 
+async function queuedWorker(t) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-queued-")));
+  const program = join(root, "acp.mjs");
+  await mkdir(join(root, ".pbot"));
+  await writeFile(program, acpServerScript);
+  await writeFile(join(root, ".pbot/config.json"), JSON.stringify({
+    enabled: true, features: { prompts: false },
+    acp: { local: { command: process.execPath, args: [program], env: { TEST_SUPPORTS_RESUME: "1" } } },
+  }));
+  const child = spawn(process.execPath, [resolve("lib/extension/mcp.js")], {
+    cwd: root, env: { PATH: process.env.PATH, HOME: root, PBOT_WORKSPACE_ROOT: root },
+  });
+  const mcp = new McpClient(child);
+  t.after(async () => {
+    try { await mcp.close(); } finally { await rm(root, { recursive: true, force: true }); }
+  });
+  const call = async (name, args) => {
+    const result = await mcp.call(name, args);
+    assert.equal(result.isError, false, result.text);
+    return result.data;
+  };
+  const { workerId } = await call("worker_create", { backend: "local" });
+  const directory = join(root, ".pbot/worker/runtime", workerId);
+  const record = async name => JSON.parse(await readFile(join(directory, name), "utf8"));
+  // Hold this fixture's worker at a known point while its MCP controller remains live.
+  const pause = async (state, work) => {
+    await t.waitFor(async () => assert.equal((await record("state.json")).state, state));
+    const { pid, generation } = await record("worker.json");
+    assert.ok(Number.isInteger(pid) && pid > 1);
+    const ps = field => execFileSync("ps", ["-ww", "-p", String(pid), "-o", field + "="], { encoding: "utf8" }).trim();
+    assert.equal(Number(ps("ppid")), child.pid);
+    assert.ok(ps("args").endsWith(`acp-worker.js --pbot-acp-agent ${workerId} --generation ${generation} --directory ${directory}`));
+    process.kill(pid, "SIGSTOP");
+    try {
+      await t.waitFor(() => assert.match(ps("stat"), /^T/));
+      await work();
+    } finally { process.kill(pid, "SIGCONT"); }
+  };
+  return { mcp, call, workerId, directory, record, pause };
+}
+
+test("worker queries hide the previous result while the next input awaits pickup", async t => {
+  const { mcp, call, workerId, record, pause } = await queuedWorker(t);
+  const empty = await call("worker_result", { workerId, waitMs: 0 });
+  assert.equal(empty.settled, true);
+  assert.equal(empty.cycle, undefined);
+  assert.equal(empty.report, undefined);
+  assert.equal((await mcp.call("worker_result", { workerId, offset: 1 })).isError, true);
+  const first = await call("worker_send", { workerId, message: "first task" });
+  assert.equal(first.cycle.state, "completed");
+  assert.ok(first.report.includes("first task"));
+
+  await pause("idle", async () => {
+    const sent = await call("worker_send", { workerId, message: "second task", waitMs: 0 });
+    const pending = await call("worker_result", { workerId, waitMs: 0 });
+    assert.equal(pending.settled, false);
+    assert.equal(pending.timedOut, true);
+    const single = await call("worker_discover", { target: "workers", workerId });
+    const list = await call("worker_discover", { target: "workers" });
+    for (const view of [pending, sent, single.workers[0], list.workers[0]]) {
+      assert.equal(view.state, "idle");
+      assert.equal(view.cycle, undefined);
+      assert.equal(view.report, undefined);
+      assert.ok(view.activity);
+      assert.notEqual(view.activity, first.cycle.state);
+    }
+    assert.equal((await record("state.json")).activity, first.cycle.state);
+  });
+  const second = await call("worker_result", { workerId });
+  assert.equal(second.settled, true);
+  assert.equal(second.cycle.state, "completed");
+  assert.ok(second.report.includes("second task"));
+  assert.equal(second.report.includes("first task"), false);
+});
+
+test("a default send queued behind an interaction yields control without claiming the earlier request", async t => {
+  const { call, workerId } = await queuedWorker(t);
+  await call("worker_send", { workerId, message: "REQUEST_PERMISSION", waitMs: 0 });
+  const paused = await call("worker_result", { workerId });
+  assert.equal(paused.needsResponse, true);
+  const queued = await call("worker_send", { workerId, message: "continue after input" });
+  assert.equal(queued.settled, false);
+  assert.equal(queued.blockedByPriorRequest, true);
+  for (const field of ["cycle", "report", "needsResponse", "pendingRequests", "timedOut"]) {
+    assert.equal(queued[field], undefined, field);
+  }
+  const waiting = await call("worker_result", { workerId });
+  assert.deepEqual(waiting.pendingRequests, paused.pendingRequests);
+  const response = await call("worker_reply", { workerId, requestId: waiting.pendingRequests[0].requestId, action: "decline" });
+  assert.ok(response.report.includes("PERM=selected:reject"));
+  const next = await call("worker_result", { workerId });
+  assert.match(next.report, /^TURN=2 .*\ncontinue after input$/);
+});
+
+test("worker_close retires a blocking interaction before the worker clears its queue", async t => {
+  const { mcp, call, workerId, pause } = await queuedWorker(t);
+  const waiting = await call("worker_send", { workerId, message: "REQUEST_PERMISSION" });
+  const { requestId } = waiting.pendingRequests[0];
+  await call("worker_send", { workerId, message: "queued task", waitMs: 0 });
+  await pause("busy", async () => {
+    const closing = await call("worker_close", { workerId });
+    const result = await call("worker_result", { workerId, waitMs: 0 });
+    const { workers } = await call("worker_discover", { target: "workers", workerId });
+    for (const view of [closing, result, workers[0]]) {
+      assert.equal(view.state, "stopping");
+      assert.equal(view.pendingRequests, undefined);
+    }
+    assert.equal(result.needsResponse, undefined);
+    assert.equal(result.timedOut, true);
+    const late = await mcp.call("worker_reply", { workerId, requestId, action: "decline", waitMs: 0 });
+    assert.equal(late.isError, true);
+  });
+  const cancelled = await call("worker_result", { workerId });
+  assert.equal(cancelled.cycle.state, "cancelled");
+  assert.equal(cancelled.report, "");
+});
+
+test("worker_close cancels unclaimed input, preserves report pages and resumes with only new work", async t => {
+  const { call, workerId, directory, record, pause } = await queuedWorker(t);
+  const stopped = async () => {
+    const discover = async () => (await call("worker_discover", { target: "workers", workerId })).workers[0];
+    await t.waitFor(async () => assert.equal((await discover()).alive, false), { timeout: 5000 });
+    const result = await call("worker_result", { workerId, waitMs: 0 });
+    assert.equal(result.state, "stopped");
+    assert.equal(result.settled, true);
+    assert.deepEqual((await discover()).cycle, result.cycle);
+    return result;
+  };
+  const long = await call("worker_send", { workerId, message: "LONG_REPORT" });
+  const page = () => call("worker_result", { workerId, cycleId: long.cycleId, offset: long.nextOffset });
+  const previous = await call("worker_send", { workerId, message: "previous completed task" });
+  assert.ok(previous.report.includes("previous completed task"));
+  const { generation } = await record("worker.json");
+  await pause("idle", async () => {
+    await call("worker_send", { workerId, message: "never picked up", waitMs: 0 });
+    const closing = await call("worker_close", { workerId });
+    assert.equal(closing.state, "stopping");
+    assert.notEqual(closing.activity, previous.cycle.state);
+  });
+  const cancelled = await stopped();
+  assert.equal(cancelled.cycle?.state, "cancelled");
+  assert.ok(!cancelled.report);
+  assert.equal(cancelled.pendingRequests, undefined);
+  await assert.rejects(access(join(directory, "inbox")), { code: "ENOENT" });
+  const tail = await page();
+  assert.equal(tail.cycle.state, "completed");
+  assert.ok(tail.report.endsWith(":LONG_END"));
+
+  const resumed = await call("worker_send", { workerId, message: "new task" });
+  assert.notEqual((await record("worker.json")).generation, generation);
+  assert.match(resumed.report, /^TURN=1 .*\nnew task$/);
+  await call("worker_close", { workerId });
+  const completed = await stopped();
+  assert.equal(completed.cycle.state, "completed");
+  assert.equal(completed.report, resumed.report);
+  assert.equal((await page()).report, tail.report);
+});
+
 test("bundled MCP server exposes 6 split worker_* tools with strict schemas, annotations, elicitation, permissions, pagination, and parallel calls", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-mcp-")));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -521,6 +679,16 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   const queued = await mcp.call("worker_send", { workerId, message: "queued after approval", waitMs: 150 });
   assert.equal(queued.data.timedOut, true);
   assert.equal(queued.data.pendingRequests, undefined);
+  assert.equal(queued.data.cycle, undefined);
+  const blocked = await mcp.call("worker_result", { workerId, waitMs: 0 });
+  assert.equal(blocked.data.settled, false);
+  assert.equal(blocked.data.needsResponse, true);
+  assert.deepEqual(blocked.data.pendingRequests, needAllow.data.pendingRequests);
+  assert.equal(blocked.data.cycle, undefined);
+  assert.equal(blocked.data.report, undefined);
+  const [waiting] = (await mcp.call("worker_discover", { target: "workers", workerId })).data.workers;
+  assert.deepEqual(waiting.pendingRequests, needAllow.data.pendingRequests);
+  assert.equal(waiting.cycle, undefined);
   const approvedAlways = await mcp.call("worker_reply", {
     workerId,
     requestId: needAllow.data.pendingRequests[0].requestId,
@@ -577,6 +745,13 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   // Validation rejects optionId on form elicitation and content on decline.
   assert.equal((await mcp.call("worker_reply", { workerId, action: "accept", optionId: "allow" })).isError, true);
   assert.equal((await mcp.call("worker_reply", { workerId, action: "decline", content: { question_0: "Plan A" } })).isError, true);
+  const afterForm = await mcp.call("worker_send", { workerId, message: "queued after form", waitMs: 0 });
+  assert.equal(afterForm.data.pendingRequests, undefined);
+  assert.equal(afterForm.data.cycle, undefined);
+  const formBlocked = await mcp.call("worker_result", { workerId });
+  assert.equal(formBlocked.data.needsResponse, true);
+  assert.deepEqual(formBlocked.data.pendingRequests, needForm.data.pendingRequests);
+  assert.equal(formBlocked.data.cycle, undefined);
   const answeredForm = await mcp.call("worker_reply", {
     workerId,
     requestId: needForm.data.pendingRequests[0].requestId,
@@ -586,6 +761,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(answeredForm.isError, false, answeredForm.text);
   assert.equal(answeredForm.data.settled, true);
   assert.ok(answeredForm.data.report.includes('ELICIT=accept:{"question_0":"Plan B","question_0_custom":"Port 8080"}'));
+  assert.ok((await mcp.call("worker_result", { workerId })).data.report.includes("queued after form"));
 
   // Form elicitation declined.
   const needFormDecline = await mcp.call("worker_send", { workerId, message: "REQUEST_FORM" });
@@ -608,13 +784,13 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   assert.equal(acceptedUrl.data.settled, true);
   assert.ok(acceptedUrl.data.report.includes("ELICIT_URL=accept"));
 
-  // Transient inbox and interaction directories are cleaned up after turns settle.
-  for (let i = 0; i < 30; i++) {
-    const entries = (await readdir(join(controlDir, workerId))).sort();
-    if (entries.length === 3 && entries[0] === "output.json" && entries[1] === "state.json" && entries[2] === "worker.json") break;
-    await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
-  }
-  assert.deepEqual((await readdir(join(controlDir, workerId))).sort(), ["output.json", "state.json", "worker.json"]);
+  // The output can arrive just before the final atomic state write. Check one settled snapshot.
+  await t.waitFor(async () => {
+    const directory = join(controlDir, workerId);
+    const state = JSON.parse(await readFile(join(directory, "state.json"), "utf8"));
+    assert.equal(state.state, "idle");
+    assert.deepEqual((await readdir(directory)).sort(), ["output.json", "state.json", "worker.json"]);
+  });
 
   // Long report returns nextOffset and paginates immediately via worker_result + offset.
   const longTurn = await mcp.call("worker_send", { workerId, message: "LONG_REPORT" });
@@ -633,6 +809,7 @@ test("bundled MCP server exposes 6 split worker_* tools with strict schemas, ann
   const retained = await mcp.call("worker_result", { workerId, cycleId: longTurn.data.cycleId, offset: longTurn.data.nextOffset });
   assert.equal(retained.isError, false, retained.text);
   assert.equal(retained.data.report, page2.data.report);
+  assert.equal((await mcp.call("worker_result", { workerId, cycleId: longTurn.data.cycleId, offset: longTurn.data.totalLength + 1 })).isError, true);
 
   // Workspace-configured permission: "allow" and "deny" settle without interrupting the parent session.
   const allowWorker = await mcp.call("worker_create", { workspace, backend: "local-allow" });

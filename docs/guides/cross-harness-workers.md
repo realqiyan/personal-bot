@@ -8,6 +8,8 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 - **跨 Harness 专业分工**：当需要调用**另一个 Harness** 发挥其特长（例如在 Antigravity 中委派 Claude/Codex 编码，或在 Pi/dsh 中委派 Antigravity 探索、Claude 审查）时，通过 MCP 的 `worker_*` 工具经标准 ACP v1 协议创建并管理目标 Harness 的独立 worker。
 - **路由分工偏好**：哪些任务优先交给哪个 Harness，由用户在工作区 `AGENTS.md` 或 `agents/coordinator.md` 中自然约定，由主会话协调者自主决策，不在代码中硬编码工作流引擎。
 
+需要多方权衡设计或核实关键分歧时，主会话可用内置技能 [`design-discussion`](../../resources/skills/design-discussion/SKILL.md) 选择伙伴、交接材料并验证建议。它随 `features.skills` 启用。关闭委派时，主会话仍可按此方法自行核对证据。普通问答直接处理。
+
 ## 多宿主统一挂载方式
 
 主工作区的 `features.workers` 控制下表中的委派工具。省略时默认开启。执行目录有 Personal Bot 配置时也须允许委派。[工作区开关](workspace-configuration.md)
@@ -56,14 +58,23 @@ Personal Bot 将跨 Harness 专家调度统一为单一的 stdio MCP 服务（`l
 | --- | --- | --- | --- | --- |
 | `worker_create` | 写 | `backend` | `model`, `thinking`, `workspace` | 创建并启动新 ACP worker（在 `workspace` 目录执行），通常在握手和模型配置完成后返回 `idle` 与 `capabilities.resume`，配置错误时报告失败。超过 45 秒的就绪等待后返回当前状态 |
 | `worker_close` | 销毁写 | `workerId` | 无 | 停止并关闭 worker，释放进程并清理瞬时记录（目标支持恢复时后续仍可由 `worker_send` 自动恢复；会话关闭时删除目录） |
-| `worker_send` | 写，可修改文件 | `workerId`, `message` | `waitMs` | 派发任务或追问。已关闭的可恢复会话会先启动，再执行任务 |
+| `worker_send` | 写，可修改文件 | `workerId`, `message` | `waitMs` | 派发任务或追问。首条消息写清目标、材料位置与版本、操作范围、交付物和验收依据。已关闭的可恢复会话会先启动，再执行任务 |
 | `worker_reply` | 写，可批准修改 | `workerId`, `action` | `requestId`, `optionId`, `content`, `waitMs` | 用 `accept`、`decline` 或 `cancel` 答复挂起的请求，然后继续等待。权限审批可用 `optionId` 指定选项，表单用 `content` 提交答案，URL 确认直接用 `action` |
-| `worker_result` | **只读** | `workerId` | `cycleId`, `offset`, `waitMs` | 等待或读取最近一轮结果。报告每页最多 16000 个 UTF-16 单元。长报告续读时传上页的 `cycleId`，并将 `nextOffset` 作为 `offset` |
-| `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | `overview`（默认）列出后端与当前会话的实例，`workers` 查实例状态，`backends` 查目标与权限，`models` 探测模型与思考深度，`templates` 读取工作区模板。查模板时只接受 `target` 和可选的绝对路径 `workspace` |
+| `worker_result` | **只读** | `workerId` | `cycleId`, `offset`, `waitMs` | 等待或读取最新任务的结果，查看待答请求或续读长报告 |
+| `worker_discover` | **只读** | 无 | `target`, `workerId`, `backend`, `model`, `workspace` | `overview`（默认）列出后端与当前会话的实例，`workers` 列出实例或按 `workerId` 查状态和待答请求，`backends` 查目标与权限，`models` 探测模型与思考深度，`templates` 读取工作区模板。查模板时只接受 `target` 和可选的绝对路径 `workspace` |
 
-派发、答复及收取结果时，省略 `waitMs` 即在同一次调用内安静等待。worker 完成、失败或停止时返回结果，等待输入或授权时返回 `needsResponse: true` 和 `pendingRequests`。需要查看当前活动时，可主动用 `worker_discover` 查 `workers`。
+### 派发、排队和收取
 
-并行派发可传 `waitMs: 0` 跳过结果等待。需要限时等待时，可传 1–600000 毫秒，到期仍在运行会返回 `timedOut: true`。宿主也可能设有自己的工具时限。同一实例按队列顺序执行。默认派发或答复等待它所对应的任务。后台任务或等待超时后可用原 `workerId` 调用 `worker_result` 查询当前最新一轮。需要分别收取多个后台任务时，可各自使用独立实例。
+省略 `waitMs` 时，`worker_send` 和 `worker_reply` 等待各自对应的任务结束或需要答复。`worker_send` 传 `waitMs: 0` 时不等待任务结果。恢复已关闭的会话时仍要等待启动，也可能收到待答请求。`worker_result` 默认等最新任务，传 `waitMs: 0` 可立即查看。限时等待可传 1–600000 毫秒，到期仍未结束会返回 `timedOut: true`。宿主也可能限制等待时间。超时或取消等待后，先用原 `workerId` 查结果，避免重复派发。
+
+同一实例按序执行。需要分别收取多个后台报告时，使用不同实例，或在同一实例收完报告再追问。短报告默认只保留最新一份。长报告每页最多 16000 个 UTF-16 单元，返回 `nextOffset` 时，将它作为 `offset`，同时传上页的 `cycleId`。这样即使下一轮已经完成，也能续读原报告。
+
+| 查询时看到的情况 | 下一步 |
+| --- | --- |
+| A 已完成，B 已提交。立即查询返回 `settled: false`、`timedOut: true`，实例仍是 `idle`，活动为“等待领取”，没有 `cycle` 和 `report` | 继续等待 B。列表只用于定位实例，判断任务结果要核对对应的周期和报告 |
+| A 等待权限、表单或 URL 确认，B 已排队 | 默认等待 B 的调用会返回 `settled: false` 和 `blockedByPriorRequest: true`。B 已入队，勿重新派发。用 `worker_result` 查该实例。收到 `needsResponse: true` 时，向用户展示 `pendingRequests`，按用户决定用对应的 `requestId` 调 `worker_reply`。这次答复等待 A，之后再收取 B |
+| `worker_close` 后实例已停止，最新输入尚未领取就被取消 | 默认查询返回 `cycle.state: "cancelled"`，报告正文为空。恢复只执行新提交的输入。没有排队输入时，停止后仍可查询最近结果。已有长报告可用原 `cycleId` 续读 |
+| `settled: true` | 本次等待已结束。新建未派工的实例也会返回此值。先核对 `cycle.state`，再按验收要求检查交付物。遇到 `interrupted` 先核实实际执行结果 |
 
 典型调用示例
 
@@ -80,7 +91,7 @@ worker_create({ "backend": "codex" })
 worker_create({ "backend": "claude", "model": "opus", "thinking": "high" })
 
 // 3. 派发任务 / 多轮追问（已关闭自动恢复）
-worker_send({ "workerId": "<workerId>", "message": "完成模块 A 并运行测试" })
+worker_send({ "workerId": "<workerId>", "message": "在当前检出版本中只读检查 src/ 中的退款重试逻辑。给出可能重复扣款的调用路径和对应测试，我会按路径复现。" })
 
 // 4. 收取后台任务、超时续等或长报告翻页
 worker_result({ "workerId": "<workerId>" })

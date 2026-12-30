@@ -34,7 +34,7 @@
 
 | 宿主 | 根与材料的加载时机 |
 | --- | --- |
-| Pi | 按会话目录读取开关。每次 `before_agent_start` 更新角色和工作区段。`resources_discover` 注册包内及工作区受管技能，包内技能遵守 Pi 包过滤。Pi 自行加载根指令 |
+| Pi | 按会话目录读取开关。每次 `before_agent_start` 更新角色和工作区段。Pi 自行加载根指令和原生技能。`resources_discover` 按 Pi 解析的技能名跳过已有技能，优先注册 `.pbot/skills/` 中的定义，再按包过滤设置补入内置技能 |
 | dsh | 绑定根 agent 的初始目录，打开实例时安装提示段和技能 provider。`system-prompt/assemble` 重新读取角色和成员职责。根指令及已有技能由宿主管理 |
 | Claude Code | 优先绑定 `CLAUDE_PROJECT_DIR`，回退到事件目录。主会话在 `SessionStart`（含恢复与压缩）刷新上下文，并在启用提示时补入已有根 `AGENTS.md` |
 | Codex、Qoder CLI | Codex 使用事件目录。Qoder 优先使用 `QODER_PROJECT_DIR`，其次使用 `PBOT_WORKSPACE_ROOT`，再回退到事件目录。主会话在 `SessionStart`（含恢复与压缩）刷新上下文，根指令由宿主加载 |

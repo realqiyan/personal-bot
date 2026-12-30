@@ -1,24 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { initializeWorkspaceConfig } from "../../dist/services/workspace/workspace-config.js";
+import { bundledSkills } from "../helpers/bundled-skills.mjs";
 
-for (const { name, noSkills = false, globalSkills, projectPackages, expected } of [
-  { name: "enabled", expected: ["skill:project-maintenance", "skill:tool-connections", "skill:workspace-maintenance"] },
-  { name: "--no-skills", noSkills: true, expected: [] },
-  { name: "global filter with project packages", globalSkills: [], projectPackages: [], expected: [] },
+for (const { name, noSkills = false, managed = false, globalSkills, projectPackages, expected } of [
+  { name: "enabled", expected: bundledSkills.map(name => "skill:" + name) },
+  { name: "managed skill overrides the matching bundle", managed: true,
+    expected: bundledSkills.filter(name => name !== "design-discussion").map(name => "skill:" + name) },
+  { name: "--no-skills", noSkills: true, managed: true, expected: [] },
+  { name: "global filter with project packages", globalSkills: [], projectPackages: [], managed: true, expected: [] },
   { name: "project delta over a global filter", globalSkills: [],
     projectPackages: [{ source: resolve("."), autoload: false, skills: ["+plugin/skills/shared/tool-connections"] }],
     expected: ["skill:tool-connections"] },
 ]) test("real Pi CLI applies native skill settings: " + name, { timeout: 30000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "pbot-cli-skills-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pbot-cli-skills-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, "workspace"), agentDir = join(root, "agent"), output = join(root, "observed.json");
   await mkdir(workspace); await mkdir(agentDir);
   await initializeWorkspaceConfig(workspace);
+  const local = join(workspace, ".pbot/skills/team-method");
+  if (managed) {
+    await mkdir(local, { recursive: true });
+    await writeFile(join(local, "SKILL.md"), "---\nname: design-discussion\ndescription: Local method\n---\n");
+  }
   await writeFile(join(agentDir, "settings.json"), JSON.stringify({
     defaultProjectTrust: "always",
     packages: [globalSkills === undefined ? resolve(".") : { source: resolve("."), skills: globalSkills }],
@@ -36,9 +44,10 @@ export default function(pi) {
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     const prefix = ${JSON.stringify(resolve("resources/skills") + "/")};
-    const skills = pi.getCommands().filter(command => command.source === "skill" && command.sourceInfo.path.startsWith(prefix));
+    const skills = pi.getCommands().filter(command => command.source === "skill");
     await writeFile(${JSON.stringify(output)}, JSON.stringify({
-      skills: skills.map(command => command.name).sort(),
+      skills: skills.filter(command => command.sourceInfo.path.startsWith(prefix)).map(command => command.name).sort(),
+      managed: skills.some(command => command.name === "skill:design-discussion" && command.sourceInfo.path === ${JSON.stringify(join(local, "SKILL.md"))}),
       tools: pi.getAllTools().filter(tool => tool.name === "mcp__pbot__workspace_search").map(tool => tool.name).sort(),
       assistantMessages: ctx.sessionManager.getEntries().filter(entry => entry.type === "message" && entry.message.role === "assistant").length,
     }));
@@ -59,6 +68,7 @@ export default function(pi) {
   assert.equal(code, 0, diagnostic);
   const observed = JSON.parse(await readFile(output, "utf8"));
   assert.deepEqual(observed.skills, expected);
+  assert.equal(observed.managed, managed && !noSkills);
   assert.deepEqual(observed.tools, ["mcp__pbot__workspace_search"]);
   assert.equal(observed.assistantMessages, 0);
 });

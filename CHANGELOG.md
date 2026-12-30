@@ -1,5 +1,12 @@
 # Personal Bot 更新日志
 
+## 0.6.6 · 2026-12-30
+
+- 新增内置技能 [`design-discussion`](resources/skills/design-discussion/SKILL.md)，帮助主会话组织设计评估、核实分歧并比较方案。
+- Pi 优先使用已加载的原生技能，其次使用 `.pbot/skills/` 中的同名技能，最后加载符合包过滤设置的内置技能。
+- `worker_result` 和按 ID 查询的 `worker_discover` 跟踪最新提交的任务，排队期间不再显示上一轮结果。若前一轮正在等待答复，默认等待的 `worker_send` 会返回 `blockedByPriorRequest`。请用原实例查收并答复，避免重复派发。[排队与收取](docs/guides/cross-harness-workers.md#派发排队和收取)
+- 关闭 worker 后，已失效的交互不再要求答复，未领取的任务会标记为 `cancelled`。长报告超过一千万个 UTF-16 单元后也能继续翻页。
+
 ## 0.6.5 · 2026-12-28
 
 - 各宿主统一通过 `pbot` 访问工作区共享 MCP 工具。Pi 和 dsh 的主会话与受派助手改用 `shared_tool_discover` 查服务、工具和参数，用 `shared_tool_call` 调用。请同步更新手册或脚本中通过 Pi `codemode` 或宿主直连共享服务的用法。[调用示例](docs/guides/capabilities.md#工作区共享-mcp-工具)

@@ -6,7 +6,7 @@ export const workerSummary = "跨宿主委派或点名工作区成员时，可�
 
 export const defaultWaitMs = Infinity;
 export const maxWaitMs = 600_000;
-export const maxOffset = 10_000_000;
+export const maxOffset = Number.MAX_SAFE_INTEGER;
 export const discoverTargets = ["overview", "workers", "backends", "models", "templates"] as const;
 
 export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?: string, workspaceBound = false, root?: string) {
@@ -75,7 +75,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     },
     {
       name: "worker_send" as const,
-      description: "派发任务或追问。助手可按任务修改文件。后台派发或超时后用 worker_result 取结果。",
+      description: "派发任务或追问。助手可按任务修改文件。waitMs=0 不等任务结果，恢复时仍需等待启动。后台派发、超时或收到 blockedByPriorRequest 后用 worker_result 查原实例，勿重复派发。要分别收取报告，用不同实例或收完再追问。",
       annotations: {
         title: "Send Message to Worker",
         readOnlyHint: false,
@@ -91,7 +91,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
           workerId,
           message: {
             type: "string",
-            description: "首条消息写明目标、背景、资料位置、约束和交付物。",
+            description: "首条消息写明目标、背景、资料位置与版本、操作范围、约束、交付物和验收依据。",
           },
           waitMs,
         },
@@ -142,7 +142,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     },
     {
       name: "worker_result" as const,
-      description: "等待最近一轮的结果或待答请求，也可续读长报告。",
+      description: "默认查询最新提交的任务。遇到 needsResponse，用 worker_reply 处理 pendingRequests 中阻塞队列的请求，再收取结果。长报告有 nextOffset 时用 cycleId 和 offset 续读。",
       annotations: {
         title: "Get Worker Result",
         readOnlyHint: true,
@@ -169,7 +169,7 @@ export function buildPbotWorkerTools(commands: AcpCommands = {}, defaultBackend?
     },
     {
       name: "worker_discover" as const,
-      description: "查可用程序、模型和已有会话。点名成员时用 target=templates，将匹配项的 create 原样传给 worker_create。成员不可用时向用户说明原因。",
+      description: "查可用程序、模型和已有会话。列表用于定位实例，指定 workerId 查状态和待答请求，收取报告用 worker_result。点名成员时用 target=templates，将匹配项的 create 原样传给 worker_create。成员不可用时向用户说明原因。",
       annotations: {
         title: "Discover Workers, Templates, Backends & Models",
         readOnlyHint: true,

@@ -55,7 +55,7 @@ function presentWorker(value: AgentView & {
     workerId: value.agentId,
     backend: value.backend,
     state: value.state,
-    activity: value.activity,
+    activity: value.state === "stopping" ? "正在停止" : !relevant && value.state === "idle" ? "已提交" : value.activity,
     alive: value.alive,
     ...(selection ? { selection } : {}),
     ...(relevant && value.pendingRequests?.length ? { pendingRequests: value.pendingRequests } : {}),
@@ -178,13 +178,13 @@ export class WorkerSessions {
     for (;;) {
       signal?.throwIfAborted();
       this.lifetime.throwIfAborted();
-      const { current, cycle, terminal, report = "" } = service.outputStatus(workerId, owner, requestId, observed);
-      if (cycle && cycle.state !== "running") {
-        return { settled: true, ...presentWorker({ ...current, cycle, ...reportPage(report, offset, reportPageSize) }) };
+      const { current, cycle, terminal, blockedByPriorRequest, report = "" } = service.outputStatus(workerId, owner, requestId, observed);
+      if (terminal || (cycle && cycle.state !== "running")) {
+        const page = reportPage(report, offset, reportPageSize);
+        return { settled: true, ...presentWorker(cycle ? { ...current, ...page } : current) };
       }
-      if (terminal) {
-        if (offset > 0) await service.read(workerId, owner, undefined, offset, reportPageSize);
-        return { settled: true, ...presentWorker(current) };
+      if (blockedByPriorRequest && !Number.isFinite(timeoutMs)) {
+        return { settled: false, blockedByPriorRequest: true, ...presentWorker(current) };
       }
       if (current.pendingRequests?.length) {
         return {
@@ -238,7 +238,7 @@ export class WorkerSessions {
         else if (!config.enabled || config.features?.workers === false) continue;
       }
       const selected = control === root ? service : this.workerService(control).service;
-      const views = workerId ? [selected.status(workerId, owner)] : selected.list(owner);
+      const views = workerId ? [selected.outputStatus(workerId, owner).current] : selected.list(owner);
       for (const view of views) this.#workerWorkspaces.set(view.agentId, control);
       workers.push(...views);
     }

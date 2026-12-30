@@ -3,11 +3,26 @@ import { getAgentDir, loadSkillsFromDir, parseArgs, SettingsManager } from "@ear
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { bundledSkillsRoot, resourceRoot } from "../../../common/paths.js";
 
-/** Dynamic resources follow the owning package's native include/exclude settings. */
-export function workspaceSkillPaths(pi: ExtensionAPI, cwd: string): string[] {
+/** Pi appends extension resources to its loaded skills and diagnoses duplicate names. */
+export function workspaceSkillPaths(pi: ExtensionAPI, cwd: string, workspaceRoot: string): string[] {
   if (parseArgs(process.argv.slice(2)).noSkills) return [];
-  const root = resolve(resourceRoot, ".."), origin = pi.getCommands().find(command => command.name === "pbot")?.sourceInfo;
-  const files = loadSkillsFromDir({ dir: bundledSkillsRoot, source: "pbot" }).skills.map(skill => skill.filePath);
+  const commands = pi.getCommands();
+  const registered = new Set(commands.filter(command => command.source === "skill").map(command => command.name));
+  const collect = (dir: string) => {
+    const paths: string[] = [];
+    for (const skill of loadSkillsFromDir({ dir, source: "pbot" }).skills) {
+      const command = `skill:${skill.name}`;
+      if (registered.has(command)) continue;
+      registered.add(command);
+      paths.push(skill.filePath);
+    }
+    return paths;
+  };
+  const managed = collect(join(workspaceRoot, ".pbot", "skills"));
+  const files = collect(bundledSkillsRoot);
+
+  // Package include/exclude settings apply only to the remaining bundled methods.
+  const root = resolve(resourceRoot, ".."), origin = commands.find(command => command.name === "pbot")?.sourceInfo;
   const posix = (path: string) => normalize(path).split(sep).join("/");
   const matches = (file: string, pattern: string, exact = false) => {
     const target = posix(pattern), parent = dirname(file);
@@ -50,11 +65,5 @@ export function workspaceSkillPaths(pi: ExtensionAPI, cwd: string): string[] {
       }
     }
   }
-  return [...selected];
-}
-
-/** Return `<workspace>/.pbot/skills/<name>/SKILL.md` entries controlled by Personal Bot's skills toggle. */
-export function managedWorkspaceSkillPaths(root: string): string[] {
-  if (parseArgs(process.argv.slice(2)).noSkills) return [];
-  return loadSkillsFromDir({ dir: join(root, ".pbot", "skills"), source: "pbot" }).skills.map(skill => skill.filePath);
+  return [...managed, ...selected];
 }
