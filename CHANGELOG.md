@@ -1,11 +1,16 @@
 # Personal Bot 更新日志
 
-## 0.6.6 · 2026-12-30
+## 0.7.0 · 2026-12-31
 
-- 新增内置技能 [`design-discussion`](resources/skills/design-discussion/SKILL.md)，帮助主会话组织设计评估、核实分歧并比较方案。
-- Pi 优先使用已加载的原生技能，其次使用 `.pbot/skills/` 中的同名技能，最后加载符合包过滤设置的内置技能。
-- `worker_result` 和按 ID 查询的 `worker_discover` 跟踪最新提交的任务，排队期间不再显示上一轮结果。若前一轮正在等待答复，默认等待的 `worker_send` 会返回 `blockedByPriorRequest`。请用原实例查收并答复，避免重复派发。[排队与收取](docs/guides/cross-harness-workers.md#派发排队和收取)
-- 关闭 worker 后，已失效的交互不再要求答复，未领取的任务会标记为 `cancelled`。长报告超过一千万个 UTF-16 单元后也能继续翻页。
+- 跨 Harness 委派改围绕可续接任务组织：MCP 工具精简为 `worker_list`、`worker_send`、`worker_result`、`worker_reply` 和 `worker_cancel`，取代旧的 `worker_discover`、`worker_create` 与 `worker_close`，`/pbot worker` 子命令同步更新。[跨 Harness 委派](docs/guides/cross-harness-workers.md)
+- `worker_send` 统一承担新建任务（传 `templateId`、`backend` 或两者，支持 `@host` 选用当前宿主类型）与追问（传 `taskId` 和 `message`），立即返回 `{taskId, turn}`；`worker_result` 按轮次收取结果、处理本轮或前置轮次的待答交互（`needs_reply` / `blocked`），并支持超长报告翻页。
+- 执行进程空闲后自动释放，追问时沿用已固定的模型与推理设置自动恢复 ACP 会话或按任务历史重建上下文。`.pbot/config.json` 新增 `workers` 默认配置（`defaultBackend`、`defaultModel`、`defaultThinking`、`defaultContextWindow`）。
+- 新增内置技能 [`design-discussion`](resources/skills/design-discussion/SKILL.md)，帮助主会话在多方案间取舍、请其他 Agent 独立评估或核实关键分歧。
+- Pi 优先保留已加载的原生技能，其次使用 `.pbot/skills/` 中的同名技能，最后加载符合包过滤设置的内置技能。
+
+**升级注意**
+
+- `0.6.x` 遗留的 worker 运行记录不跨次版本复用，升级后直接用 `worker_send` 派发新任务。若自定义提示词或脚本调用了 `worker_discover`、`worker_create` 或 `worker_close`，请迁移至 `worker_list`、`worker_send` 与 `worker_cancel`。
 
 ## 0.6.5 · 2026-12-28
 
