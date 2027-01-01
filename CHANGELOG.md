@@ -1,5 +1,11 @@
 # Personal Bot 更新日志
 
+## 0.7.1 · 2027-01-02
+
+- 精简并对齐 `pbot` MCP 服务说明、9 个工具与参数描述，统一“受派助手 / 成员模板 / 新任务”术语，明确 `workspace_search` 默认预览已含 `read`、`worker_reply` 与 `worker_result` 在 `blocked` 场景的续收方式、`worker_cancel` 覆盖全部未结束轮次，以及 `worker_send.backend` 的本机探测状态。
+- 精简工作区、协调者与受派助手常驻提示词，将“不再自行委派其他助手”和默认只读边界归位到受派助手角色，并统一会话上下文中 `# Personal Bot 技能索引` 与插件技能入口的引用名称。
+- 完善内置技能指引：`tool-connections` 调整环境变量转发与 `workerTools` 配置顺序并补齐未知工具原名的发现路径、全宿主生效方式及白名单验证方法；`project-maintenance` 与 `workspace-maintenance` 统一项目默认形态与导航登记口径，补齐归档脚本后的路径检查与离线验证；`design-discussion` 补充无原生子代理时的 `@host` 兜底。
+
 ## 0.7.0 · 2026-12-31
 
 - 跨 Harness 委派改围绕可续接任务组织：MCP 工具精简为 `worker_list`、`worker_send`、`worker_result`、`worker_reply` 和 `worker_cancel`，取代旧的 `worker_discover`、`worker_create` 与 `worker_close`，`/pbot worker` 子命令同步更新。[跨 Harness 委派](docs/guides/cross-harness-workers.md)
