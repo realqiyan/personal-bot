@@ -5,7 +5,7 @@ import { executeSearch } from "../../tools/search/actions.js";
 import { searchDescription, searchFields, threadDescription, threadFields } from "../../tools/search/descriptions.js";
 import { booleanArgument, integerArgument, stringArgument, workspaceProperty } from "./tool-arguments.js";
 
-export const searchSummary = "workspace_search 查文档和历史对话，workspace_thread 按分支回读。";
+export const searchSummary = "检索工作区文档和历史对话：workspace_search 搜索，workspace_thread 回读。";
 
 export function buildSearchMcpTools(workspaceBound = false) {
   const workspace = workspaceProperty(workspaceBound);

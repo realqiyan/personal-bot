@@ -16,7 +16,7 @@ export async function readOptionalFile(path: string): Promise<string> {
 
 export async function readLocalRole(agent: WorkspaceRole, root: string): Promise<string> {
   const local = await readOptionalFile(join(root, "agents", agent + ".md"));
-  return local.trim() ? "工作区职责补充：\n" + local : "";
+  return local.trim() ? "## 工作区职责补充\n\n" + local.trim() : "";
 }
 
 export async function agentText(
@@ -39,16 +39,16 @@ export async function agentText(
 export function formatWorkspaceSkills(skills: readonly WorkspaceSkillMeta[]): string {
   if (!skills.length) return "";
   const lines = skills.map(skill => `- **${skill.name}**（\`${skill.path}\`）：${skill.description}`);
-  return "## 按需读取的技能\n\n" + lines.join("\n");
+  return "# Personal Bot 技能索引\n\n" + lines.join("\n");
 }
 
 function formatWorkerTemplates(templates: readonly WorkerTemplate[]): string {
   if (!templates.length) return "";
   const lines = templates.map(({ templateId: id, name, description }) => {
     const label = name === id ? id : `${name}（${id}）`;
-    return description ? `- ${label}　${description}` : `- ${label}`;
+    return description ? `- ${label}：${description}` : `- ${label}`;
   });
-  return "## 工作区成员\n\n" + lines.join("\n");
+  return "## 可委派成员（templateId）\n\n" + lines.join("\n");
 }
 
 export async function loadWorkspaceContext(options: {
@@ -83,18 +83,19 @@ export async function loadWorkspaceContext(options: {
     ])
     : ["", "", "", undefined];
   const roleText = [baseRole, formatWorkerTemplates(catalog?.templates ?? [])].filter(Boolean).join("\n\n");
+  const rootAgentsSection = rootAgents.trim() ? "# 工作区根目录 AGENTS.md（已加载）\n\n" + rootAgents.trim() : "";
   const skillsSection = formatWorkspaceSkills(workspaceSkills);
   const noticesSection = notices.length
-    ? "## 维护提醒\n\n告知用户，按用户要求执行。\n\n" + notices.map(item => `- ${item}`).join("\n")
+    ? "# 维护提醒\n\n告知用户，按用户要求执行。\n\n" + notices.map(item => `- ${item}`).join("\n")
     : "";
   const environment = { host, workspaceRoot: root, resourceRoot };
   const text = [
     workspace,
     roleText,
-    rootAgents,
+    rootAgentsSection,
     skillsSection,
     noticesSection,
-    "## 环境\n\n" + JSON.stringify(environment),
+    "# 环境\n\n" + JSON.stringify(environment),
   ].filter(Boolean).join("\n\n");
   return { workspace, role: roleText, rootAgents, workspaceSkills: [...workspaceSkills], environment, text };
 }

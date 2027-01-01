@@ -9,7 +9,7 @@ export async function resolveWorkspace(supplied = process.cwd()): Promise<string
   return root;
 }
 
-export function workspaceProperty(workspaceBound: boolean, directory = "已启用的工作区根目录") {
+export function workspaceProperty(workspaceBound: boolean, directory = "工作区根目录") {
   return {
     type: "string",
     description: `${directory}的绝对路径，默认${workspaceBound ? "当前工作区" : "启动目录"}。`,
